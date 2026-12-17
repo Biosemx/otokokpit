@@ -205,7 +205,6 @@ class BridgeService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    // ================= HTTP SERVER =================
     private fun startHttpServer() {
         pool.execute {
             try {
@@ -247,14 +246,23 @@ class BridgeService : Service(), TextToSpeech.OnInitListener {
                         writeResponse(s.getOutputStream(), "200 OK", "application/json; charset=utf-8", json)
                     }
                     "/api/limits" -> {
-                        query["maxTemp"]?.toIntOrNull()?.let { maxTemp = it.coerceIn(70, 130); prefs.edit().putInt("max_temp", maxTemp).apply() }
-                        query["maxSpeed"]?.toIntOrNull()?.let { maxSpeed = it.coerceIn(40, 240); prefs.edit().putInt("max_speed", maxSpeed).apply() }
-                        query["alerts"]?.let { voiceAlertsEnabled = (it == "1" || it == "true"); prefs.edit().putBoolean("voice_alerts", voiceAlertsEnabled).apply() }
+                        query["maxTemp"]?.toIntOrNull()?.let {
+                            maxTemp = it.coerceIn(70, 130)
+                            prefs.edit().putInt("max_temp", maxTemp).apply()
+                        }
+                        query["maxSpeed"]?.toIntOrNull()?.let {
+                            maxSpeed = it.coerceIn(40, 240)
+                            prefs.edit().putInt("max_speed", maxSpeed).apply()
+                        }
+                        query["alerts"]?.let {
+                            voiceAlertsEnabled = (it == "1" || it == "true")
+                            prefs.edit().putBoolean("voice_alerts", voiceAlertsEnabled).apply()
+                        }
                         writeJsonOk(s.getOutputStream())
                     }
                     "/api/demo" -> {
                         demoMode = query["on"] == "1"
-                        if (demoMode) obdStatusText = "Demo Modu Aktif" else obdStatusText = "Bağlanıyor..."
+                        obdStatusText = if (demoMode) "Demo Modu Aktif" else "Bağlanıyor..."
                         writeJsonOk(s.getOutputStream())
                     }
                     "/api/radio/play" -> {
@@ -356,7 +364,6 @@ class BridgeService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    // ================= OBD2 BLUETOOTH ENGINE =================
     @SuppressLint("MissingPermission")
     private fun startObdLoop() {
         pool.execute {
@@ -465,18 +472,16 @@ class BridgeService : Service(), TextToSpeech.OnInitListener {
                 if (b == -1) break
                 val ch = b.toChar()
                 if (ch == '>') break
-                sb.append(ch)
+                if (!ch.isWhitespace()) sb.append(ch.uppercaseChar())
             } else {
                 Thread.sleep(15)
             }
         }
-        return sb.toString().replace("\\s+".toRegex(), "").uppercase(Locale.US)
+        return sb.toString()
     }
 
     private fun parseHexBytes(raw: String, prefix: String, count: Int): List<Int>? {
         val idx = raw.indexOf(prefix)
         if (idx < 0) return null
         val start = idx + prefix.length
-        if (raw.length < start + count * 2) return null
-        return try {
-            (0 until
+       
