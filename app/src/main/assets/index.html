@@ -37,24 +37,24 @@
   .limit-group { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
   .mini-btn { padding: 7px 12px; border-radius: 10px; border: none; background: #1E293B; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
   .mini-btn.on { background: #16A34A; }
-  .split { display: grid; grid-template-columns: 1.35fr 0.75fr; gap: 12px; height: 100%; }
+  .split { display: grid; grid-template-columns: 1.4fr 0.72fr; gap: 12px; height: 100%; }
   .box { background: #0F172A; border: 1px solid #1E293B; border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-  .radio-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; flex: 1; overflow-y: auto; }
-  .rad-btn { border: 1px solid #1E293B; border-radius: 12px; background: #162033; color: #fff; padding: 8px 10px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 700; text-align: left; }
+  .radio-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; flex: 1; overflow-y: auto; }
+  .rad-btn { border: 1px solid #1E293B; border-radius: 11px; background: #162033; color: #fff; padding: 8px 9px; display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 13px; font-weight: 700; text-align: left; }
   .rad-btn.playing { border-color: #22C55E; background: #064E3B; }
-  .rad-badge { width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 11px; flex-shrink: 0; }
-  .now-playing { display: flex; align-items: center; justify-content: space-between; background: #1E293B; padding: 8px 12px; border-radius: 10px; font-size: 13px; }
+  .rad-badge { width: 26px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 11px; flex-shrink: 0; }
+  .now-playing { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #1E293B; padding: 7px 10px; border-radius: 10px; font-size: 13px; }
   .weather-box { background: linear-gradient(155deg, #1E3A8A, #0F172A 75%); justify-content: space-between; }
   .w-top { display: flex; justify-content: space-between; align-items: center; }
-  .w-city { font-size: 16px; font-weight: 700; color: #BFDBFE; }
+  .w-city { font-size: 15px; font-weight: 700; color: #BFDBFE; }
   .w-main { display: flex; align-items: center; justify-content: space-between; margin: 4px 0; }
-  .w-temp { font-size: 50px; font-weight: 800; line-height: 1; }
-  .w-icon { font-size: 48px; }
-  .w-desc { font-size: 17px; font-weight: 600; color: #E2E8F0; }
+  .w-temp { font-size: 48px; font-weight: 800; line-height: 1; }
+  .w-icon { font-size: 46px; }
+  .w-desc { font-size: 16px; font-weight: 600; color: #E2E8F0; }
   .w-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .w-stat { background: rgba(255,255,255,0.08); border-radius: 10px; padding: 8px; text-align: center; }
+  .w-stat { background: rgba(255,255,255,0.08); border-radius: 10px; padding: 7px; text-align: center; }
   .w-stat small { display: block; color: #93C5FD; font-size: 10px; }
-  .w-stat strong { font-size: 14px; }
+  .w-stat strong { font-size: 13px; }
   .yt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; flex: 1; }
   .yt-card { border-radius: 20px; border: none; color: #fff; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 24px; font-weight: 800; padding: 18px; }
   .yt-red { background: linear-gradient(145deg, #DC2626, #7F1D1D); }
@@ -98,7 +98,13 @@
     <div class="split">
       <div class="box">
         <div id="radioGrid" class="radio-grid"></div>
-        <div class="now-playing"><span>🎵 <strong id="nowPlayingTxt">Radyo seçin</strong></span><button class="mini-btn" style="background:#991B1B" onclick="stopRadio()">⏹ Durdur</button></div>
+        <div class="now-playing">
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🎵 <strong id="nowPlayingTxt">Radyo seçin</strong></span>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button class="mini-btn" style="background:#0369A1" onclick="refreshRadios()">🔄 Güncelle</button>
+            <button class="mini-btn" style="background:#991B1B" onclick="stopRadio()">⏹ Durdur</button>
+          </div>
+        </div>
       </div>
       <div class="box weather-box">
         <div>
@@ -156,6 +162,7 @@
   async function toggleAlerts() { await fetch('/api/limits?alerts=' + (state.voiceAlerts?'0':'1')); poll(); }
   async function toggleDemo() { await fetch('/api/demo?on=' + (state.demoMode?'0':'1')); poll(); }
   async function stopRadio() { await fetch('/api/radio/stop'); poll(); }
+  async function refreshRadios() { await fetch('/api/radio/refresh'); poll(); }
   async function refreshWeather() { await fetch('/api/weather/refresh'); poll(); }
   async function triggerVoice() { await fetch('/api/voice/start'); poll(); }
   async function toggleAuto() { await fetch('/api/voice/auto?on=' + (state.autoListen?'0':'1')); poll(); }
@@ -206,7 +213,7 @@
 
       if (!radiosBuilt && state.stations) buildRadios(state.stations);
       document.querySelectorAll('.rad-btn').forEach(b => b.classList.toggle('playing', state.radioPlaying && b.id === 'rad_' + state.activeRadioId));
-      document.getElementById('nowPlayingTxt').textContent = state.radioPlaying ? state.activeRadioName : 'Radyo seçin';
+      document.getElementById('nowPlayingTxt').textContent = state.radioPlaying ? state.activeRadioName : (state.activeRadioName || 'Radyo seçin');
 
       document.getElementById('wCity').textContent = '📍 ' + state.city;
       document.getElementById('wTemp').textContent = state.weatherTemp;
