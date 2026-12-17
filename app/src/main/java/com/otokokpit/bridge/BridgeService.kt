@@ -42,6 +42,7 @@ class BridgeService : Service() {
     private var serverSocket: ServerSocket? = null
     private lateinit var obd: ObdEngine
     private lateinit var aiBrain: AiBrain
+    private lateinit var radioDir: RadioDirectory
     private lateinit var mwv: MediaWeatherVoice
 
     @Volatile private var voiceAlertsEnabled = true
@@ -57,14 +58,15 @@ class BridgeService : Service() {
         voiceAlertsEnabled = prefs.getBoolean("voice_alerts", true)
 
         createNotificationChannel()
-        startForegroundCompat("OtoKokpit v2 hazır (Port 8765)")
+        startForegroundCompat("OtoKokpit v2.1 hazır")
 
         aiBrain = AiBrain(prefs)
+        radioDir = RadioDirectory(prefs)
         obd = ObdEngine(this, prefs) {
             syncStats()
             checkAndSpeakAlerts()
         }
-        mwv = MediaWeatherVoice(this, mainHandler, pool, aiBrain) {
+        mwv = MediaWeatherVoice(this, mainHandler, pool, aiBrain, radioDir) {
             val ctx = "Hız: ${obd.speed} km/s, Motor suyu: ${obd.coolantTemp} °C, Devir: ${obd.rpm} RPM, Akü: ${"%.1f".format(Locale.US, obd.voltage)} V, Konum: ${mwv.cityName}, Hava: ${mwv.weatherTemp} °C (${mwv.weatherDesc}), Çalan Radyo: ${mwv.activeRadioName}"
             Triple(obd.coolantTemp, obd.speed, ctx)
         }
@@ -84,22 +86,17 @@ class BridgeService : Service() {
     }
 
     override fun onDestroy() {
-        alive.set(false)
-        isRunning = false
+        alive.set(false); isRunning = false
         try { serverSocket?.close() } catch (_: Exception) {}
-        obd.stop()
-        mwv.destroy()
-        pool.shutdownNow()
+        obd.stop(); mwv.destroy(); pool.shutdownNow()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun syncStats() {
-        obdStatusText = obd.statusText
-        coolantTemp = obd.coolantTemp
-        speed = obd.speed
-        cityName = mwv.cityName
+        obdStatusText = obd.statusText; coolantTemp = obd.coolantTemp
+        speed = obd.speed; cityName = mwv.cityName
     }
 
     private fun hasPerm(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -112,30 +109,18 @@ class BridgeService : Service() {
     private fun startForegroundCompat(text: String) {
         val openIntent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notif = Notification.Builder(this, channelId)
-            .setContentTitle("OtoKokpit Çalışıyor")
-            .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentIntent(openIntent)
-            .setOngoing(true)
-            .build()
+            .setContentTitle("OtoKokpit Çalışıyor").setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(openIntent).setOngoing(true).build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            if (hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) || hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)) {
-                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            }
+            if (hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) || hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                if (Build.VERSION.SDK_INT < 31 || hasPerm(Manifest.permission.BLUETOOTH_CONNECT)) {
-                    types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-                }
-                if (hasPerm(Manifest.permission.RECORD_AUDIO)) {
-                    types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                }
+                if (Build.VERSION.SDK_INT < 31 || hasPerm(Manifest.permission.BLUETOOTH_CONNECT)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                if (hasPerm(Manifest.permission.RECORD_AUDIO)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             }
             startForeground(notifId, notif, types)
-        } else {
-            startForeground(notifId, notif)
-        }
+        } else startForeground(notifId, notif)
     }
 
     private fun checkAndSpeakAlerts() {
@@ -169,10 +154,7 @@ class BridgeService : Service() {
                 s.soTimeout = 5000
                 val reader = BufferedReader(InputStreamReader(s.getInputStream()))
                 val reqLine = reader.readLine() ?: return
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    if (line.isEmpty()) break
-                }
+                while (true) { val line = reader.readLine() ?: break; if (line.isEmpty()) break }
                 val parts = reqLine.split(" ")
                 if (parts.size < 2) return
                 val fullPath = parts[1]
@@ -182,10 +164,7 @@ class BridgeService : Service() {
 
                 when (path) {
                     "/", "/index.html" -> writeResponse(s.getOutputStream(), "200 OK", "text/html; charset=utf-8", assets.open("index.html").readBytes())
-                    "/api/state" -> {
-                        syncStats()
-                        writeResponse(s.getOutputStream(), "200 OK", "application/json; charset=utf-8", buildStateJson().toString().toByteArray(Charsets.UTF_8))
-                    }
+                    "/api/state" -> { syncStats(); writeResponse(s.getOutputStream(), "200 OK", "application/json; charset=utf-8", buildStateJson().toString().toByteArray(Charsets.UTF_8)) }
                     "/api/limits" -> {
                         query["maxTemp"]?.toIntOrNull()?.let { maxTemp = it.coerceIn(70, 130); prefs.edit().putInt("max_temp", maxTemp).apply() }
                         query["maxSpeed"]?.toIntOrNull()?.let { maxSpeed = it.coerceIn(40, 240); prefs.edit().putInt("max_speed", maxSpeed).apply() }
@@ -199,6 +178,7 @@ class BridgeService : Service() {
                     }
                     "/api/radio/play" -> { mwv.playRadio(query["id"] ?: ""); writeJsonOk(s.getOutputStream()) }
                     "/api/radio/stop" -> { mwv.stopRadio(); writeJsonOk(s.getOutputStream()) }
+                    "/api/radio/refresh" -> { mwv.refreshAllRadios(); writeJsonOk(s.getOutputStream()) }
                     "/api/weather/refresh" -> { pool.execute { mwv.fetchWeatherAndCity(true) }; writeJsonOk(s.getOutputStream()) }
                     "/api/voice/start" -> { mwv.startVoiceRecognition(false); writeJsonOk(s.getOutputStream()) }
                     "/api/voice/auto" -> { mwv.setAutoListenMode(query["on"] == "1"); writeJsonOk(s.getOutputStream()) }
@@ -217,14 +197,11 @@ class BridgeService : Service() {
         return map
     }
 
-    private fun writeJsonOk(out: OutputStream) =
-        writeResponse(out, "200 OK", "application/json; charset=utf-8", "{\"ok\":true}".toByteArray())
+    private fun writeJsonOk(out: OutputStream) = writeResponse(out, "200 OK", "application/json; charset=utf-8", "{\"ok\":true}".toByteArray())
 
     private fun writeResponse(out: OutputStream, status: String, contentType: String, body: ByteArray) {
         val headers = "HTTP/1.1 $status\r\nContent-Type: $contentType\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
-        out.write(headers.toByteArray(Charsets.US_ASCII))
-        out.write(body)
-        out.flush()
+        out.write(headers.toByteArray(Charsets.US_ASCII)); out.write(body); out.flush()
     }
 
     private fun buildStateJson(): JSONObject {
@@ -234,40 +211,26 @@ class BridgeService : Service() {
         if (obd.voltage in 0.1..11.6) alerts.put("DÜŞÜK AKÜ VOLTAJI: ${"%.1f".format(Locale.US, obd.voltage)} V!")
 
         val stationsArr = JSONArray()
-        for (st in mwv.stations) {
+        for (st in radioDir.stations) {
             stationsArr.put(JSONObject().apply { put("id", st.id); put("name", st.name); put("color", st.color) })
         }
 
         return JSONObject().apply {
-            put("obdStatus", obd.statusText)
-            put("demoMode", obd.demoMode)
-            put("speed", obd.speed)
-            put("rpm", obd.rpm)
-            put("coolantTemp", obd.coolantTemp)
-            put("throttle", obd.throttle)
+            put("obdStatus", obd.statusText); put("demoMode", obd.demoMode)
+            put("speed", obd.speed); put("rpm", obd.rpm)
+            put("coolantTemp", obd.coolantTemp); put("throttle", obd.throttle)
             put("voltage", "%.1f".format(Locale.US, obd.voltage))
-            put("maxTemp", maxTemp)
-            put("maxSpeed", maxSpeed)
-            put("voiceAlerts", voiceAlertsEnabled)
-            put("alerts", alerts)
-            put("radioPlaying", mwv.radioPlaying)
-            put("activeRadioId", mwv.activeRadioId)
-            put("activeRadioName", mwv.activeRadioName)
-            put("stations", stationsArr)
-            put("city", mwv.cityName)
-            put("weatherTemp", mwv.weatherTemp)
-            put("weatherFeels", mwv.weatherFeels)
-            put("weatherHumidity", mwv.weatherHumidity)
-            put("weatherWind", mwv.weatherWind)
-            put("weatherCode", mwv.weatherCode)
-            put("weatherDesc", mwv.weatherDesc)
-            put("voiceState", mwv.voiceState)
-            put("autoListen", mwv.autoListen)
-            put("lastTranscript", mwv.lastTranscript)
-            put("lastAiReply", mwv.lastAiReply)
-            put("pendingTab", mwv.pendingTab)
-            put("pendingUrl", mwv.pendingUrl)
-            put("pendingActionId", mwv.pendingActionId)
+            put("maxTemp", maxTemp); put("maxSpeed", maxSpeed)
+            put("voiceAlerts", voiceAlertsEnabled); put("alerts", alerts)
+            put("radioPlaying", mwv.radioPlaying); put("activeRadioId", mwv.activeRadioId)
+            put("activeRadioName", mwv.activeRadioName); put("stations", stationsArr)
+            put("city", mwv.cityName); put("weatherTemp", mwv.weatherTemp)
+            put("weatherFeels", mwv.weatherFeels); put("weatherHumidity", mwv.weatherHumidity)
+            put("weatherWind", mwv.weatherWind); put("weatherCode", mwv.weatherCode)
+            put("weatherDesc", mwv.weatherDesc); put("voiceState", mwv.voiceState)
+            put("autoListen", mwv.autoListen); put("lastTranscript", mwv.lastTranscript)
+            put("lastAiReply", mwv.lastAiReply); put("pendingTab", mwv.pendingTab)
+            put("pendingUrl", mwv.pendingUrl); put("pendingActionId", mwv.pendingActionId)
         }
     }
 }
