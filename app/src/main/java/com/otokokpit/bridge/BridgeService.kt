@@ -41,6 +41,7 @@ class BridgeService : Service() {
 
     private var serverSocket: ServerSocket? = null
     private lateinit var obd: ObdEngine
+    private lateinit var aiBrain: AiBrain
     private lateinit var mwv: MediaWeatherVoice
 
     @Volatile private var voiceAlertsEnabled = true
@@ -56,14 +57,16 @@ class BridgeService : Service() {
         voiceAlertsEnabled = prefs.getBoolean("voice_alerts", true)
 
         createNotificationChannel()
-        startForegroundCompat("OtoKokpit hazır (Port 8765)")
+        startForegroundCompat("OtoKokpit v2 hazır (Port 8765)")
 
+        aiBrain = AiBrain(prefs)
         obd = ObdEngine(this, prefs) {
             syncStats()
             checkAndSpeakAlerts()
         }
-        mwv = MediaWeatherVoice(this, mainHandler, pool) {
-            Pair(obd.coolantTemp, obd.speed)
+        mwv = MediaWeatherVoice(this, mainHandler, pool, aiBrain) {
+            val ctx = "Hız: ${obd.speed} km/s, Motor suyu: ${obd.coolantTemp} °C, Devir: ${obd.rpm} RPM, Akü: ${"%.1f".format(Locale.US, obd.voltage)} V, Konum: ${mwv.cityName}, Hava: ${mwv.weatherTemp} °C (${mwv.weatherDesc}), Çalan Radyo: ${mwv.activeRadioName}"
+            Triple(obd.coolantTemp, obd.speed, ctx)
         }
 
         alive.set(true)
@@ -103,14 +106,11 @@ class BridgeService : Service() {
 
     private fun createNotificationChannel() {
         val nm = getSystemService(NotificationManager::class.java)
-        val ch = NotificationChannel(channelId, "OtoKokpit Arka Plan", NotificationManager.IMPORTANCE_LOW)
-        nm.createNotificationChannel(ch)
+        nm.createNotificationChannel(NotificationChannel(channelId, "OtoKokpit Arka Plan", NotificationManager.IMPORTANCE_LOW))
     }
 
     private fun startForegroundCompat(text: String) {
-        val openIntent = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
-        )
+        val openIntent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notif = Notification.Builder(this, channelId)
             .setContentTitle("OtoKokpit Çalışıyor")
             .setContentText(text)
@@ -120,8 +120,7 @@ class BridgeService : Service() {
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             if (hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) || hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)) {
                 types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             }
@@ -155,9 +154,7 @@ class BridgeService : Service() {
     private fun startHttpServer() {
         pool.execute {
             try {
-                serverSocket = ServerSocket(8765, 32, InetAddress.getByName("127.0.0.1")).apply {
-                    reuseAddress = true
-                }
+                serverSocket = ServerSocket(8765, 32, InetAddress.getByName("127.0.0.1")).apply { reuseAddress = true }
                 while (alive.get()) {
                     val client = serverSocket?.accept() ?: break
                     pool.execute { handleHttp(client) }
@@ -184,25 +181,15 @@ class BridgeService : Service() {
                 val query = if (qIdx >= 0) parseQuery(fullPath.substring(qIdx + 1)) else emptyMap()
 
                 when (path) {
-                    "/", "/index.html" -> {
-                        val html = assets.open("index.html").readBytes()
-                        writeResponse(s.getOutputStream(), "200 OK", "text/html; charset=utf-8", html)
-                    }
+                    "/", "/index.html" -> writeResponse(s.getOutputStream(), "200 OK", "text/html; charset=utf-8", assets.open("index.html").readBytes())
                     "/api/state" -> {
                         syncStats()
-                        val json = buildStateJson().toString().toByteArray(Charsets.UTF_8)
-                        writeResponse(s.getOutputStream(), "200 OK", "application/json; charset=utf-8", json)
+                        writeResponse(s.getOutputStream(), "200 OK", "application/json; charset=utf-8", buildStateJson().toString().toByteArray(Charsets.UTF_8))
                     }
                     "/api/limits" -> {
-                        query["maxTemp"]?.toIntOrNull()?.let {
-                            maxTemp = it.coerceIn(70, 130); prefs.edit().putInt("max_temp", maxTemp).apply()
-                        }
-                        query["maxSpeed"]?.toIntOrNull()?.let {
-                            maxSpeed = it.coerceIn(40, 240); prefs.edit().putInt("max_speed", maxSpeed).apply()
-                        }
-                        query["alerts"]?.let {
-                            voiceAlertsEnabled = (it == "1" || it == "true"); prefs.edit().putBoolean("voice_alerts", voiceAlertsEnabled).apply()
-                        }
+                        query["maxTemp"]?.toIntOrNull()?.let { maxTemp = it.coerceIn(70, 130); prefs.edit().putInt("max_temp", maxTemp).apply() }
+                        query["maxSpeed"]?.toIntOrNull()?.let { maxSpeed = it.coerceIn(40, 240); prefs.edit().putInt("max_speed", maxSpeed).apply() }
+                        query["alerts"]?.let { voiceAlertsEnabled = (it == "1" || it == "true"); prefs.edit().putBoolean("voice_alerts", voiceAlertsEnabled).apply() }
                         writeJsonOk(s.getOutputStream())
                     }
                     "/api/demo" -> {
@@ -210,22 +197,11 @@ class BridgeService : Service() {
                         obd.statusText = if (obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."
                         writeJsonOk(s.getOutputStream())
                     }
-                    "/api/radio/play" -> {
-                        mwv.playRadio(query["id"] ?: "")
-                        writeJsonOk(s.getOutputStream())
-                    }
-                    "/api/radio/stop" -> {
-                        mwv.stopRadio()
-                        writeJsonOk(s.getOutputStream())
-                    }
-                    "/api/weather/refresh" -> {
-                        pool.execute { mwv.fetchWeatherAndCity(true) }
-                        writeJsonOk(s.getOutputStream())
-                    }
-                    "/api/voice/start" -> {
-                        mwv.startVoiceRecognition()
-                        writeJsonOk(s.getOutputStream())
-                    }
+                    "/api/radio/play" -> { mwv.playRadio(query["id"] ?: ""); writeJsonOk(s.getOutputStream()) }
+                    "/api/radio/stop" -> { mwv.stopRadio(); writeJsonOk(s.getOutputStream()) }
+                    "/api/weather/refresh" -> { pool.execute { mwv.fetchWeatherAndCity(true) }; writeJsonOk(s.getOutputStream()) }
+                    "/api/voice/start" -> { mwv.startVoiceRecognition(false); writeJsonOk(s.getOutputStream()) }
+                    "/api/voice/auto" -> { mwv.setAutoListenMode(query["on"] == "1"); writeJsonOk(s.getOutputStream()) }
                     else -> writeResponse(s.getOutputStream(), "404 Not Found", "text/plain", "Not Found".toByteArray())
                 }
             } catch (_: Exception) {}
@@ -259,9 +235,7 @@ class BridgeService : Service() {
 
         val stationsArr = JSONArray()
         for (st in mwv.stations) {
-            stationsArr.put(JSONObject().apply {
-                put("id", st.id); put("name", st.name); put("color", st.color)
-            })
+            stationsArr.put(JSONObject().apply { put("id", st.id); put("name", st.name); put("color", st.color) })
         }
 
         return JSONObject().apply {
@@ -288,7 +262,9 @@ class BridgeService : Service() {
             put("weatherCode", mwv.weatherCode)
             put("weatherDesc", mwv.weatherDesc)
             put("voiceState", mwv.voiceState)
+            put("autoListen", mwv.autoListen)
             put("lastTranscript", mwv.lastTranscript)
+            put("lastAiReply", mwv.lastAiReply)
             put("pendingTab", mwv.pendingTab)
             put("pendingUrl", mwv.pendingUrl)
             put("pendingActionId", mwv.pendingActionId)
