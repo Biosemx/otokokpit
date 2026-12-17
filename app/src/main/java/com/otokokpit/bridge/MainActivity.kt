@@ -24,6 +24,7 @@ class MainActivity : Activity() {
 
     private lateinit var statusText: TextView
     private lateinit var obdSpinner: Spinner
+    private lateinit var aiKeyInput: EditText
     private val deviceMacs = mutableListOf<String>()
     private val deviceLabels = mutableListOf<String>()
     private val handler = Handler(Looper.getMainLooper())
@@ -48,16 +49,16 @@ class MainActivity : Activity() {
         scroll.addView(root)
 
         val title = TextView(this).apply {
-            text = "OtoKokpit Köprüsü"
-            textSize = 24f
+            text = "OtoKokpit v2 (AI + ExoPlayer)"
+            textSize = 22f
             setTextColor(Color.WHITE)
             setTypeface(null, Typeface.BOLD)
         }
         val sub = TextView(this).apply {
-            text = "Fermata Auto tarayıcısı için arka plan OBD2, Radyo, Hava Durumu ve Sesli Komut servisi"
+            text = "OBD2, Radyo, Hava Durumu ve Yapay Zeka Sesli Asistan"
             textSize = 13f
             setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 8, 0, 28)
+            setPadding(0, 8, 0, 24)
         }
         root.addView(title)
         root.addView(sub)
@@ -70,21 +71,46 @@ class MainActivity : Activity() {
         }
         root.addView(statusText)
 
-        val permBtn = makeBtn("1. İzinleri Ver (Bluetooth / Konum / Mikrofon)", "#2563EB") {
+        root.addView(makeBtn("1. İzinleri Ver (Bluetooth / Konum / Mikrofon)", "#2563EB") {
             requestAllPermissions()
-        }
-        root.addView(permBtn)
+        })
 
-        val batBtn = makeBtn("2. Xiaomi Pil Kısıtlamasını Kaldır", "#D97706") {
+        root.addView(makeBtn("2. Xiaomi Pil Kısıtlamasını Kaldır", "#D97706") {
             openBatterySettings()
-        }
-        root.addView(batBtn)
+        })
 
-        val obdLabel = TextView(this).apply {
-            text = "3. Vgate iCar Pro 2S (Eşleşmiş Cihaz Seç):"
+        val prefs = getSharedPreferences("otokokpit", MODE_PRIVATE)
+
+        val aiLabel = TextView(this).apply {
+            text = "3. Yapay Zeka API Anahtarı (Gemini / Groq / OpenAI):"
             textSize = 14f
             setTextColor(Color.WHITE)
-            setPadding(0, 28, 0, 8)
+            setPadding(0, 26, 0, 8)
+        }
+        root.addView(aiLabel)
+
+        aiKeyInput = EditText(this).apply {
+            hint = "AIza... veya gsk_... anahtarını yapıştır"
+            setText(prefs.getString("ai_key", ""))
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setPadding(24, 24, 24, 24)
+        }
+        root.addView(aiKeyInput)
+
+        root.addView(makeBtn("API Anahtarını Kaydet", "#7C3AED") {
+            val key = aiKeyInput.text.toString().trim()
+            prefs.edit().putString("ai_key", key).apply()
+            Toast.makeText(this, if (key.isEmpty()) "Anahtar temizlendi" else "Yapay Zeka anahtarı kaydedildi!", Toast.LENGTH_SHORT).show()
+        })
+
+        val obdLabel = TextView(this).apply {
+            text = "4. Vgate iCar Pro 2S (Eşleşmiş Cihaz Seç):"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(0, 26, 0, 8)
         }
         root.addView(obdLabel)
 
@@ -94,45 +120,40 @@ class MainActivity : Activity() {
         }
         root.addView(obdSpinner)
 
-        val connectBtn = makeBtn("Cihazı Kaydet ve Servisi Başlat", "#16A34A") {
-            val prefs = getSharedPreferences("otokokpit", MODE_PRIVATE)
+        root.addView(makeBtn("Cihazı Kaydet ve Servisi Başlat", "#16A34A") {
             val idx = obdSpinner.selectedItemPosition
             if (idx in deviceMacs.indices && deviceMacs[idx].isNotEmpty()) {
                 prefs.edit().putString("obd_mac", deviceMacs[idx]).apply()
             }
             startBridgeService()
             Toast.makeText(this, "Servis başlatıldı!", Toast.LENGTH_SHORT).show()
-        }
-        root.addView(connectBtn)
+        })
 
         val urlBox = TextView(this).apply {
-            text = "\nFermata Auto Tarayıcısına Yazılacak Adres:\nhttp://127.0.0.1:8765"
+            text = "\nFermata Auto Tarayıcı Adresi:\nhttp://127.0.0.1:8765"
             textSize = 15f
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#22C55E"))
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 24, 0, 12)
+            setPadding(0, 20, 0, 10)
         }
         root.addView(urlBox)
 
-        val copyBtn = makeBtn("Adresi Kopyala (http://127.0.0.1:8765)", "#334155") {
+        root.addView(makeBtn("Adresi Kopyala (http://127.0.0.1:8765)", "#334155") {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("url", "http://127.0.0.1:8765"))
             Toast.makeText(this, "Adres kopyalandı!", Toast.LENGTH_SHORT).show()
-        }
-        root.addView(copyBtn)
+        })
 
-        val openWebBtn = makeBtn("Telefonda Önizle (Tarayıcıda Aç)", "#0F766E") {
+        root.addView(makeBtn("Telefonda Önizle (Tarayıcıda Aç)", "#0F766E") {
             startBridgeService()
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:8765")))
-        }
-        root.addView(openWebBtn)
+        })
 
-        val stopBtn = makeBtn("Arka Plan Servisini Durdur", "#991B1B") {
+        root.addView(makeBtn("Arka Plan Servisini Durdur", "#991B1B") {
             stopService(Intent(this, BridgeService::class.java))
             Toast.makeText(this, "Servis durduruldu", Toast.LENGTH_SHORT).show()
-        }
-        root.addView(stopBtn)
+        })
 
         setContentView(scroll)
         loadPairedDevices()
@@ -154,13 +175,13 @@ class MainActivity : Activity() {
         val lp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = 20 }
+        ).apply { topMargin = 16 }
         return Button(this).apply {
             text = label
             textSize = 14f
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor(colorHex))
-            setPadding(24, 28, 24, 28)
+            setPadding(24, 24, 24, 24)
             layoutParams = lp
             setOnClickListener { onClick() }
         }
@@ -226,7 +247,7 @@ class MainActivity : Activity() {
                 val paired = bm.adapter?.bondedDevices ?: emptySet()
                 if (paired.isEmpty()) {
                     deviceMacs.add("")
-                    deviceLabels.add("Eşleşmiş cihaz yok (Önce Android-Vlink eşleştirin)")
+                    deviceLabels.add("Eşleşmiş cihaz yok (Android-Vlink eşleştirin)")
                 } else {
                     for (d in paired) {
                         deviceMacs.add(d.address)
@@ -252,8 +273,7 @@ class MainActivity : Activity() {
     }
 
     private fun startBridgeService() {
-        val intent = Intent(this, BridgeService::class.java)
-        startForegroundService(intent)
+        startForegroundService(Intent(this, BridgeService::class.java))
     }
 
     private fun updateStatusUi() {
