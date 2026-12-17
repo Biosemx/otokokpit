@@ -36,59 +36,9 @@ class MediaWeatherVoice(
     private val mainHandler: Handler,
     private val pool: ExecutorService,
     private val aiBrain: AiBrain,
+    private val radioDir: RadioDirectory,
     private val getObdStats: () -> Triple<Int, Int, String>
 ) : TextToSpeech.OnInitListener {
-
-    data class RadioStation(val id: String, val name: String, val urls: List<String>, val color: String)
-
-    val stations = listOf(
-        RadioStation("powerturk", "PowerTürk", listOf(
-            "https://listen.powerapp.com.tr/powerturk/mpeg/icecast.audio",
-            "https://listen.powerapp.com.tr/powerturk/abr/powerturk/128/playlist.m3u8"
-        ), "#E11D48"),
-        RadioStation("powerfm", "Power FM", listOf(
-            "https://listen.powerapp.com.tr/powerfm/mpeg/icecast.audio",
-            "https://listen.powerapp.com.tr/powerfm/abr/powerfm/128/playlist.m3u8"
-        ), "#DB2777"),
-        RadioStation("superfm", "Süper FM", listOf(
-            "https://playerservices.streamtheworld.com/api/livestream-redirect/SUPER_FM.mp3",
-            "https://playerservices.streamtheworld.com/api/livestream-redirect/SUPER_FMAAC.aac"
-        ), "#DC2626"),
-        RadioStation("joyturk", "JoyTürk", listOf(
-            "https://playerservices.streamtheworld.com/api/livestream-redirect/JOY_TURK.mp3",
-            "https://playerservices.streamtheworld.com/api/livestream-redirect/JOY_TURKAAC.aac"
-        ), "#F59E0B"),
-        RadioStation("metrofm", "Metro FM", listOf(
-            "https://playerservices.streamtheworld.com/api/livestream-redirect/METRO_FM.mp3",
-            "https://playerservices.streamtheworld.com/api/livestream-redirect/METRO_FMAAC.aac"
-        ), "#2563EB"),
-        RadioStation("slowturk", "Slow Türk", listOf(
-            "https://r3.rocketcdn.com/slowturk/abr/playlist.m3u8",
-            "https://radyo.dogannet.tv/slowturk",
-            "https://radyo.duhnet.tv/slowturk"
-        ), "#7C3AED"),
-        RadioStation("trtfm", "TRT FM", listOf(
-            "https://trt.radyotvonline.net/trtfm",
-            "https://radio-trtfm.live.trt.com.tr/master.m3u8"
-        ), "#0284C7"),
-        RadioStation("kafaradyo", "Kafa Radyo", listOf(
-            "https://moondigitalmaster.radyotvonline.net/kafaradyo/playlist.m3u8",
-            "http://37.247.98.17/;stream.mp3"
-        ), "#059669"),
-        RadioStation("voyage", "Radyo Voyage", listOf(
-            "https://ssldyg.radyotvonline.com/pozitif/smil:voyage.smil/playlist.m3u8",
-            "http://voyagewmp.radyotvonline.com/"
-        ), "#0D9488"),
-        RadioStation("radyo2000", "Radyo 2000", listOf(
-            "http://stream.taksimbilisim.com:8004/;stream.mp3",
-            "https://vofile.ru/turkey/radyo2000_90_6/icecast.audio",
-            "https://vofile.ru/turkey/radyo2000_90_6/playlist.m3u8"
-        ), "#B45309"),
-        RadioStation("istanbulfm", "İstanbul FM", listOf(
-            "https://stream2.rtvtakip.com:7000/stream?icy=http",
-            "http://45.32.154.169:9300/;"
-        ), "#4F46E5")
-    )
 
     @Volatile var activeRadioId = ""
     @Volatile var activeRadioName = "Seçilmedi"
@@ -113,8 +63,10 @@ class MediaWeatherVoice(
     private var tts: TextToSpeech? = TextToSpeech(context, this)
     private var ttsReady = false
     private var exoPlayer: ExoPlayer? = null
-    private var currentStation: RadioStation? = null
+    private var currentStation: RadioDirectory.RadioStation? = null
+    private var candidateUrls: List<String> = emptyList()
     private var currentUrlIdx = 0
+    private var triedLiveLookup = false
     private var speechRecognizer: SpeechRecognizer? = null
     private var isAutoSession = false
 
@@ -143,8 +95,8 @@ class MediaWeatherVoice(
         exoPlayer?.let { return it }
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
-            .setConnectTimeoutMs(10000)
-            .setReadTimeoutMs(15000)
+            .setConnectTimeoutMs(8000)
+            .setReadTimeoutMs(12000)
             .setAllowCrossProtocolRedirects(true)
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -159,18 +111,41 @@ class MediaWeatherVoice(
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY && player.playWhenReady) {
-                    activeRadioName = currentStation?.name ?: "Çalıyor"
-                    radioPlaying = true
+                    val st = currentStation
+                    val okUrl = candidateUrls.getOrNull(currentUrlIdx)
+                    if (st != null && okUrl != null) {
+                        activeRadioName = st.name
+                        radioPlaying = true
+                        pool.execute { radioDir.saveWorkingUrl(st.id, okUrl) }
+                    }
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                val st = currentStation
-                if (st != null && currentUrlIdx + 1 < st.urls.size) {
+                val st = currentStation ?: return
+                if (currentUrlIdx + 1 < candidateUrls.size) {
                     currentUrlIdx++
-                    activeRadioName = "${st.name} (Yedek deneniyor...)"
+                    activeRadioName = "${st.name} (Alternatif ${currentUrlIdx + 1}...)"
                     startCurrentUrl()
+                } else if (!triedLiveLookup) {
+                    triedLiveLookup = true
+                    activeRadioName = "${st.name} (Canlı adres aranıyor...)"
+                    pool.execute {
+                        val live = radioDir.fetchLiveUrlsFromApi(st)
+                            .map { radioDir.resolvePlsOrM3u(it) }
+                            .filter { it !in candidateUrls }
+                        mainHandler.post {
+                            if (currentStation?.id == st.id && live.isNotEmpty()) {
+                                candidateUrls = live
+                                currentUrlIdx = 0
+                                startCurrentUrl()
+                            } else if (currentStation?.id == st.id) {
+                                activeRadioName = "${st.name} (Bağlanamadı)"
+                                radioPlaying = false
+                            }
+                        }
+                    }
                 } else {
-                    activeRadioName = "${st?.name ?: "Radyo"} (Yayın hatası)"
+                    activeRadioName = "${st.name} (Bağlanamadı)"
                     radioPlaying = false
                 }
             }
@@ -180,20 +155,27 @@ class MediaWeatherVoice(
     }
 
     fun playRadio(id: String) {
-        val station = stations.firstOrNull { it.id == id } ?: stations.first()
-        mainHandler.post {
-            currentStation = station
-            currentUrlIdx = 0
-            activeRadioId = station.id
-            activeRadioName = "${station.name} (Bağlanıyor...)"
-            radioPlaying = true
-            startCurrentUrl()
+        val st = radioDir.stations.firstOrNull { it.id == id } ?: radioDir.stations.first()
+        currentStation = st
+        activeRadioId = st.id
+        activeRadioName = "${st.name} (Bağlanıyor...)"
+        radioPlaying = true
+        triedLiveLookup = false
+
+        pool.execute {
+            val resolved = radioDir.getUrlsFor(st).map { radioDir.resolvePlsOrM3u(it) }.distinct()
+            mainHandler.post {
+                if (currentStation?.id != st.id) return@post
+                candidateUrls = resolved
+                currentUrlIdx = 0
+                startCurrentUrl()
+            }
         }
     }
 
     private fun startCurrentUrl() {
         val st = currentStation ?: return
-        val url = st.urls.getOrNull(currentUrlIdx) ?: return
+        val url = candidateUrls.getOrNull(currentUrlIdx) ?: return
         try {
             val player = ensurePlayer()
             player.volume = 1.0f
@@ -208,6 +190,7 @@ class MediaWeatherVoice(
 
     fun stopRadio() {
         mainHandler.post {
+            currentStation = null
             try {
                 exoPlayer?.stop()
                 exoPlayer?.clearMediaItems()
@@ -215,6 +198,15 @@ class MediaWeatherVoice(
             radioPlaying = false
             activeRadioId = ""
             activeRadioName = "Durduruldu"
+        }
+    }
+
+    fun refreshAllRadios() {
+        if (!radioPlaying) activeRadioName = "Canlı linkler taranıyor..."
+        pool.execute {
+            val count = radioDir.refreshAll()
+            if (!radioPlaying) activeRadioName = "$count kanal güncellendi ✓"
+            speak("$count radyo kanalı güncellendi")
         }
     }
 
@@ -318,11 +310,8 @@ class MediaWeatherVoice(
                         override fun onError(error: Int) {
                             exoPlayer?.volume = 1.0f
                             voiceState = "idle"
-                            if (autoListen) {
-                                mainHandler.postDelayed({ if (autoListen) startVoiceRecognition(true) }, 900L)
-                            } else {
-                                lastTranscript = "Anlaşılamadı (Kod: $error)"
-                            }
+                            if (autoListen) mainHandler.postDelayed({ if (autoListen) startVoiceRecognition(true) }, 900L)
+                            else lastTranscript = "Anlaşılamadı (Kod: $error)"
                         }
                         override fun onResults(results: Bundle?) {
                             exoPlayer?.volume = 1.0f
@@ -371,8 +360,7 @@ class MediaWeatherVoice(
         if (text.isBlank()) return
         pool.execute {
             if (aiBrain.hasKey()) {
-                val ctx = getObdStats().third
-                val res = aiBrain.ask(text, ctx)
+                val res = aiBrain.ask(text, getObdStats().third)
                 if (res != null) {
                     executeAction(res.action, res.target)
                     lastAiReply = res.reply
@@ -386,10 +374,7 @@ class MediaWeatherVoice(
 
     private fun executeAction(action: String, target: String) {
         when (action) {
-            "play_radio" -> {
-                pendingTab = 2; pendingUrl = ""; pendingActionId = System.currentTimeMillis()
-                playRadio(target)
-            }
+            "play_radio" -> { pendingTab = 2; pendingUrl = ""; pendingActionId = System.currentTimeMillis(); playRadio(target) }
             "stop_radio" -> stopRadio()
             "tab_obd" -> { pendingTab = 1; pendingUrl = ""; pendingActionId = System.currentTimeMillis() }
             "tab_radio" -> { pendingTab = 2; pendingUrl = ""; pendingActionId = System.currentTimeMillis() }
@@ -413,21 +398,21 @@ class MediaWeatherVoice(
             cmd.contains("slow") -> { executeAction("play_radio", "slowturk"); reply = "Slow Türk açılıyor" }
             cmd.contains("trt") -> { executeAction("play_radio", "trtfm"); reply = "TRT FM açılıyor" }
             cmd.contains("kafa") -> { executeAction("play_radio", "kafaradyo"); reply = "Kafa Radyo açılıyor" }
-            cmd.contains("voyage") || cmd.contains("voyager") -> { executeAction("play_radio", "voyage"); reply = "Radyo Voyage açılıyor" }
+            cmd.contains("best") -> { executeAction("play_radio", "bestfm"); reply = "Best FM açılıyor" }
+            cmd.contains("alem") -> { executeAction("play_radio", "alemfm"); reply = "Alem FM açılıyor" }
+            cmd.contains("kral pop") || cmd.contains("pop") -> { executeAction("play_radio", "kralpop"); reply = "Kral Pop açılıyor" }
+            cmd.contains("fenomen") -> { executeAction("play_radio", "fenomen"); reply = "Radyo Fenomen açılıyor" }
+            cmd.contains("voyage") || cmd.contains("voyager") -> { executeAction("play_radio", "voyage"); reply = "Voyage açılıyor" }
             cmd.contains("2000") || cmd.contains("iki bin") -> { executeAction("play_radio", "radyo2000"); reply = "Radyo 2000 açılıyor" }
             cmd.contains("istanbul") -> { executeAction("play_radio", "istanbulfm"); reply = "İstanbul FM açılıyor" }
             cmd.contains("radyo") -> { executeAction("play_radio", "powerturk"); reply = "Radyo açılıyor" }
             cmd.contains("hava") -> { executeAction("tab_radio", ""); reply = "$cityName hava durumu $weatherDesc, $weatherTemp derece" }
             cmd.contains("sıcaklık") || cmd.contains("hararet") || cmd.contains("hız") || cmd.contains("araç") || cmd.contains("obd") -> {
-                val stats = getObdStats()
-                executeAction("tab_obd", "")
+                val stats = getObdStats(); executeAction("tab_obd", "")
                 reply = "Motor suyu ${stats.first} derece, hızınız ${stats.second} kilometre"
             }
         }
-        if (reply.isNotEmpty()) {
-            lastAiReply = reply
-            speak(reply)
-        }
+        if (reply.isNotEmpty()) { lastAiReply = reply; speak(reply) }
     }
 
     fun destroy() {
