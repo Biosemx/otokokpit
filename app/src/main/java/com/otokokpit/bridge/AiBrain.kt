@@ -18,14 +18,14 @@ class AiBrain(private val prefs: SharedPreferences) {
         if (key.isEmpty()) return null
 
         val systemPrompt = """
-Sen OtoKokpit araç içi Türkçe sesli asistanısın. Cevapların kısa, samimi, sürüş güvenliğine uygun ve sesli okunmaya elverişli olsun (en fazla 2 cümle).
-Kullanıcıya yardımcı olurken şu anlık araç ve hava verilerini kullan:
+Sen OtoKokpit araç içi Türkçe sesli asistanısın. Cevapların kısa, samimi, sürüş güvenliğine uygun ve en fazla 2 cümle olsun.
+Anlık araç ve hava verileri:
 $liveContext
 
 Kullanılabilir radyo ID listesi:
-powerturk (PowerTürk - Türkçe pop), powerfm (Power FM - yabancı pop), superfm (Süper FM - Türkçe pop), joyturk (JoyTürk - Türkçe slow), metrofm (Metro FM - yabancı pop), slowturk (Slow Türk - Türkçe slow), trtfm (TRT FM - karışık Türkçe), kafaradyo (Kafa Radyo - sohbet ve müzik), voyage (Radyo Voyage - ambient ve dünya müziği), radyo2000 (Radyo 2000 - arabesk fantezi), istanbulfm (İstanbul FM - Türkçe pop/slow).
+powerturk (PowerTürk), powerfm (Power FM), superfm (Süper FM), joyturk (JoyTürk), metrofm (Metro FM), slowturk (Slow Türk), trtfm (TRT FM), kafaradyo (Kafa Radyo), bestfm (Best FM), alemfm (Alem FM), kralpop (Kral Pop), fenomen (Radyo Fenomen), voyage (Radyo Voyage), radyo2000 (Radyo 2000), istanbulfm (İstanbul FM).
 
-SADECE aşağıdaki JSON formatında cevap ver, başka metin ekleme:
+SADECE aşağıdaki JSON formatında cevap ver:
 {"action":"play_radio|stop_radio|tab_obd|tab_radio|open_youtube|open_yt_music|none","target":"radyo_id_yada_bos","reply":"Türkçe kısa sesli yanıt"}
         """.trimIndent()
 
@@ -47,13 +47,12 @@ SADECE aşağıdaki JSON formatında cevap ver, başka metin ekleme:
     }
 
     private fun callGemini(key: String, systemPrompt: String, userText: String): String? {
-        val models = listOf("gemini-2.5-flash", "gemini-2.0-flash")
-        for (model in models) {
+        for (model in listOf("gemini-2.5-flash", "gemini-2.0-flash")) {
             try {
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
                 val body = JSONObject().apply {
                     put("contents", JSONArray().put(JSONObject().apply {
-                        put("parts", JSONArray().put(JSONObject().put("text", "$systemPrompt\n\nSürücü dedi ki: $userText")))
+                        put("parts", JSONArray().put(JSONObject().put("text", "$systemPrompt\n\nSürücü: $userText")))
                     }))
                     put("generationConfig", JSONObject().apply {
                         put("temperature", 0.3)
@@ -61,8 +60,7 @@ SADECE aşağıdaki JSON formatında cevap ver, başka metin ekleme:
                     })
                 }
                 val resp = postJson(url, body.toString(), null)
-                val json = JSONObject(resp)
-                val cand = json.getJSONArray("candidates").getJSONObject(0)
+                val cand = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
                 return cand.getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
             } catch (_: Exception) {}
         }
@@ -70,26 +68,20 @@ SADECE aşağıdaki JSON formatında cevap ver, başka metin ekleme:
     }
 
     private fun callOpenAiStyle(endpoint: String, key: String, model: String, systemPrompt: String, userText: String): String? {
-        val url = URL(endpoint)
         val body = JSONObject().apply {
-            put("model", model)
-            put("temperature", 0.3)
+            put("model", model); put("temperature", 0.3)
             put("messages", JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", systemPrompt))
                 put(JSONObject().put("role", "user").put("content", userText))
             })
         }
-        val resp = postJson(url, body.toString(), "Bearer $key")
-        val json = JSONObject(resp)
-        return json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+        val resp = postJson(URL(endpoint), body.toString(), "Bearer $key")
+        return JSONObject(resp).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
     }
 
     private fun postJson(url: URL, payload: String, authHeader: String?): String {
         val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 9000
-            readTimeout = 12000
-            doOutput = true
+            requestMethod = "POST"; connectTimeout = 9000; readTimeout = 12000; doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             if (authHeader != null) setRequestProperty("Authorization", authHeader)
         }
@@ -102,15 +94,10 @@ SADECE aşağıdaki JSON formatında cevap ver, başka metin ekleme:
 
     private fun parseAiJson(raw: String): AiResult {
         return try {
-            val s = raw.indexOf('{')
-            val e = raw.lastIndexOf('}')
+            val s = raw.indexOf('{'); val e = raw.lastIndexOf('}')
             val clean = if (s >= 0 && e > s) raw.substring(s, e + 1) else raw
             val j = JSONObject(clean)
-            AiResult(
-                j.optString("action", "none"),
-                j.optString("target", ""),
-                j.optString("reply", "Tamamdır.")
-            )
+            AiResult(j.optString("action", "none"), j.optString("target", ""), j.optString("reply", "Tamamdır."))
         } catch (_: Exception) {
             AiResult("none", "", raw.replace("{", "").replace("}", "").take(160))
         }
