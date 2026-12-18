@@ -58,16 +58,24 @@ class BridgeService : Service() {
         voiceAlertsEnabled = prefs.getBoolean("voice_alerts", true)
 
         createNotificationChannel()
-        startForegroundCompat("OtoKokpit v2.1 hazır")
+        startForegroundCompat("OtoKokpit v3.1 hazır")
 
         aiBrain = AiBrain(prefs)
         radioDir = RadioDirectory(prefs)
-        obd = ObdEngine(this, prefs) {
-            syncStats()
-            checkAndSpeakAlerts()
-        }
-        mwv = MediaWeatherVoice(this, mainHandler, pool, aiBrain, radioDir) {
-            val ctx = "Hız: ${obd.speed} km/s, Motor suyu: ${obd.coolantTemp} °C, Devir: ${obd.rpm} RPM, Akü: ${"%.1f".format(Locale.US, obd.voltage)} V, Konum: ${mwv.cityName}, Hava: ${mwv.weatherTemp} °C (${mwv.weatherDesc}), Çalan Radyo: ${mwv.activeRadioName}"
+        obd = ObdEngine(
+            context = this,
+            prefs = prefs,
+            onAlertCheck = {
+                syncStats()
+                checkAndSpeakAlerts()
+            },
+            onDiagComplete = { type, summary ->
+                mwv.onObdDiagComplete(type, summary)
+            }
+        )
+        mwv = MediaWeatherVoice(this, mainHandler, pool, aiBrain, radioDir, obd) {
+            val dtcsStr = if (obd.dtcList.isEmpty()) "Yok" else obd.dtcList.joinToString(", ") { "${it.code} (${it.desc})" }
+            val ctx = "Araç: 2006 Hyundai Getz 1.5 CRDi VGT | Hız: ${obd.speed} km/s, Su: ${obd.coolantTemp} °C, Devir: ${obd.rpm} RPM, Akü: ${"%.1f".format(Locale.US, obd.voltage)} V, Turbo MAP: ${obd.mapKpa} kPa, Yakıt Rayı: ${obd.railBar} bar, MAF: ${"%.1f".format(Locale.US, obd.mafGs)} g/s, Emme Havası: ${obd.iatTemp} °C, MIL Lambası: ${if (obd.milOn) "YANIK" else "Sönük"}, Arıza Kodları: $dtcsStr | Konum: ${mwv.cityName}, Hava: ${mwv.weatherTemp} °C (${mwv.weatherDesc}), Çalan Radyo: ${mwv.activeRadioName}"
             Triple(obd.coolantTemp, obd.speed, ctx)
         }
 
@@ -176,6 +184,10 @@ class BridgeService : Service() {
                         obd.statusText = if (obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."
                         writeJsonOk(s.getOutputStream())
                     }
+                    "/api/obd/scan" -> { obd.requestDiag("SCAN", false); writeJsonOk(s.getOutputStream()) }
+                    "/api/obd/clear" -> { obd.requestDiag("CLEAR", false); writeJsonOk(s.getOutputStream()) }
+                    "/api/obd/health" -> { obd.requestDiag("HEALTH", false); writeJsonOk(s.getOutputStream()) }
+                    "/api/obd/explain" -> { mwv.explainWithAi(query["mode"] ?: "dtc"); writeJsonOk(s.getOutputStream()) }
                     "/api/radio/play" -> { mwv.playRadio(query["id"] ?: ""); writeJsonOk(s.getOutputStream()) }
                     "/api/radio/stop" -> { mwv.stopRadio(); writeJsonOk(s.getOutputStream()) }
                     "/api/radio/refresh" -> { mwv.refreshAllRadios(); writeJsonOk(s.getOutputStream()) }
@@ -211,15 +223,20 @@ class BridgeService : Service() {
         if (obd.voltage in 0.1..11.6) alerts.put("DÜŞÜK AKÜ VOLTAJI: ${"%.1f".format(Locale.US, obd.voltage)} V!")
 
         val stationsArr = JSONArray()
-        for (st in radioDir.stations) {
-            stationsArr.put(JSONObject().apply { put("id", st.id); put("name", st.name); put("color", st.color) })
-        }
+        for (st in radioDir.stations) stationsArr.put(JSONObject().apply { put("id", st.id); put("name", st.name); put("color", st.color) })
+
+        val dtcsArr = JSONArray()
+        for (d in obd.dtcList) dtcsArr.put(JSONObject().apply { put("code", d.code); put("desc", d.desc); put("pending", d.pending) })
 
         return JSONObject().apply {
             put("obdStatus", obd.statusText); put("demoMode", obd.demoMode)
             put("speed", obd.speed); put("rpm", obd.rpm)
             put("coolantTemp", obd.coolantTemp); put("throttle", obd.throttle)
             put("voltage", "%.1f".format(Locale.US, obd.voltage))
+            put("mapKpa", obd.mapKpa); put("mafGs", "%.1f".format(Locale.US, obd.mafGs))
+            put("railBar", obd.railBar); put("iatTemp", obd.iatTemp)
+            put("milOn", obd.milOn); put("protocolName", obd.protocolName)
+            put("diagBusy", obd.diagBusy); put("diagMessage", obd.diagMessage); put("dtcs", dtcsArr)
             put("maxTemp", maxTemp); put("maxSpeed", maxSpeed)
             put("voiceAlerts", voiceAlertsEnabled); put("alerts", alerts)
             put("radioPlaying", mwv.radioPlaying); put("activeRadioId", mwv.activeRadioId)
