@@ -8,6 +8,8 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -40,6 +42,8 @@ class MediaWeatherVoice(
     private val getObdStats: () -> Triple<Int, Int, String>
 ) : TextToSpeech.OnInitListener {
 
+    private val prefs = context.getSharedPreferences("otokokpit", Context.MODE_PRIVATE)
+
     @Volatile var activeRadioId = ""
     @Volatile var activeRadioName = "Seçilmedi"
     @Volatile var radioPlaying = false
@@ -53,7 +57,7 @@ class MediaWeatherVoice(
     @Volatile var weatherDesc = "Güncelleniyor..."
 
     @Volatile var voiceState = "idle"
-    @Volatile var autoListen = false
+    @Volatile var autoListen = prefs.getBoolean("kral_auto", true)
     @Volatile var lastTranscript = ""
     @Volatile var lastAiReply = ""
     @Volatile var pendingTab = 0
@@ -68,7 +72,7 @@ class MediaWeatherVoice(
     private var currentUrlIdx = 0
     private var triedLiveLookup = false
     private var speechRecognizer: SpeechRecognizer? = null
-    private var isAutoSession = false
+    private var wakeEngine: WakeWordEngine? = null
 
     @Volatile private var lat = 41.0082
     @Volatile private var lon = 28.9784
@@ -135,18 +139,14 @@ class MediaWeatherVoice(
                             .filter { it !in candidateUrls }
                         mainHandler.post {
                             if (currentStation?.id == st.id && live.isNotEmpty()) {
-                                candidateUrls = live
-                                currentUrlIdx = 0
-                                startCurrentUrl()
+                                candidateUrls = live; currentUrlIdx = 0; startCurrentUrl()
                             } else if (currentStation?.id == st.id) {
-                                activeRadioName = "${st.name} (Bağlanamadı)"
-                                radioPlaying = false
+                                activeRadioName = "${st.name} (Bağlanamadı)"; radioPlaying = false
                             }
                         }
                     }
                 } else {
-                    activeRadioName = "${st.name} (Bağlanamadı)"
-                    radioPlaying = false
+                    activeRadioName = "${st.name} (Bağlanamadı)"; radioPlaying = false
                 }
             }
         })
@@ -156,19 +156,14 @@ class MediaWeatherVoice(
 
     fun playRadio(id: String) {
         val st = radioDir.stations.firstOrNull { it.id == id } ?: radioDir.stations.first()
-        currentStation = st
-        activeRadioId = st.id
-        activeRadioName = "${st.name} (Bağlanıyor...)"
-        radioPlaying = true
-        triedLiveLookup = false
+        currentStation = st; activeRadioId = st.id
+        activeRadioName = "${st.name} (Bağlanıyor...)"; radioPlaying = true; triedLiveLookup = false
 
         pool.execute {
             val resolved = radioDir.getUrlsFor(st).map { radioDir.resolvePlsOrM3u(it) }.distinct()
             mainHandler.post {
                 if (currentStation?.id != st.id) return@post
-                candidateUrls = resolved
-                currentUrlIdx = 0
-                startCurrentUrl()
+                candidateUrls = resolved; currentUrlIdx = 0; startCurrentUrl()
             }
         }
     }
@@ -183,21 +178,15 @@ class MediaWeatherVoice(
             player.prepare()
             player.playWhenReady = true
         } catch (_: Exception) {
-            activeRadioName = "${st.name} (Açılamadı)"
-            radioPlaying = false
+            activeRadioName = "${st.name} (Açılamadı)"; radioPlaying = false
         }
     }
 
     fun stopRadio() {
         mainHandler.post {
             currentStation = null
-            try {
-                exoPlayer?.stop()
-                exoPlayer?.clearMediaItems()
-            } catch (_: Exception) {}
-            radioPlaying = false
-            activeRadioId = ""
-            activeRadioName = "Durduruldu"
+            try { exoPlayer?.stop(); exoPlayer?.clearMediaItems() } catch (_: Exception) {}
+            radioPlaying = false; activeRadioId = ""; activeRadioName = "Durduruldu"
         }
     }
 
@@ -212,23 +201,18 @@ class MediaWeatherVoice(
 
     @SuppressLint("MissingPermission")
     fun startLocationUpdates() {
+        if (autoListen) setAutoListenMode(true)
         mainHandler.post {
             try {
                 if (!hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) && !hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)) {
-                    cityName = "Konum İzni Yok"
-                    pool.execute { fetchWeatherAndCity(true) }
-                    return@post
+                    cityName = "Konum İzni Yok"; pool.execute { fetchWeatherAndCity(true) }; return@post
                 }
                 val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
                 val last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
                     ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
                 if (last != null) updateLocation(last) else pool.execute { fetchWeatherAndCity(true) }
-                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 45000L, 250f, locationListener, Looper.getMainLooper())
-                }
-                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 60000L, 400f, locationListener, Looper.getMainLooper())
-                }
+                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 45000L, 250f, locationListener, Looper.getMainLooper())
+                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 60000L, 400f, locationListener, Looper.getMainLooper())
             } catch (_: Exception) {
                 pool.execute { fetchWeatherAndCity(true) }
             }
@@ -278,9 +262,21 @@ class MediaWeatherVoice(
 
     fun setAutoListenMode(enabled: Boolean) {
         autoListen = enabled
-        mainHandler.post {
-            if (enabled) startVoiceRecognition(true)
-            else {
+        prefs.edit().putBoolean("kral_auto", enabled).apply()
+        if (enabled) {
+            if (wakeEngine == null) {
+                wakeEngine = WakeWordEngine(
+                    context = context,
+                    onStatus = { msg -> lastAiReply = msg },
+                    onWakeDetected = {
+                        mainHandler.post { onKralWakeTriggered() }
+                    }
+                )
+            }
+            wakeEngine?.start()
+        } else {
+            wakeEngine?.stop()
+            mainHandler.post {
                 try { speechRecognizer?.cancel() } catch (_: Exception) {}
                 exoPlayer?.volume = 1.0f
                 voiceState = "idle"
@@ -288,87 +284,102 @@ class MediaWeatherVoice(
         }
     }
 
+    private fun onKralWakeTriggered() {
+        if (radioPlaying) exoPlayer?.volume = 0.08f
+        lastTranscript = "Kral algılandı..."
+        lastAiReply = "Sizi dinliyorum..."
+        try {
+            ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75).startTone(ToneGenerator.TONE_PROP_BEEP, 130)
+        } catch (_: Exception) {}
+        mainHandler.postDelayed({ startSingleCommandCapture() }, 200L)
+    }
+
     fun startVoiceRecognition(fromAuto: Boolean = false) {
+        wakeEngine?.pause()
         mainHandler.post {
-            if (!hasPerm(Manifest.permission.RECORD_AUDIO) || !SpeechRecognizer.isRecognitionAvailable(context)) {
-                voiceState = "error"; autoListen = false
-                lastTranscript = "Mikrofon veya Google ses servisi yok"
-                return@post
-            }
-            if (fromAuto && !autoListen) return@post
-            isAutoSession = fromAuto
-            if (!fromAuto && radioPlaying) exoPlayer?.volume = 0.08f
-            try {
-                speechRecognizer?.destroy()
-                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
-                    setRecognitionListener(object : RecognitionListener {
-                        override fun onReadyForSpeech(params: Bundle?) { voiceState = if (fromAuto) "auto" else "listening" }
-                        override fun onBeginningOfSpeech() {}
-                        override fun onRmsChanged(rmsdB: Float) {}
-                        override fun onBufferReceived(buffer: ByteArray?) {}
-                        override fun onEndOfSpeech() { if (!fromAuto) voiceState = "processing" }
-                        override fun onError(error: Int) {
-                            exoPlayer?.volume = 1.0f
-                            voiceState = "idle"
-                            if (autoListen) mainHandler.postDelayed({ if (autoListen) startVoiceRecognition(true) }, 900L)
-                            else lastTranscript = "Anlaşılamadı (Kod: $error)"
-                        }
-                        override fun onResults(results: Bundle?) {
-                            exoPlayer?.volume = 1.0f
-                            voiceState = "idle"
-                            val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-                            if (isAutoSession) {
-                                val low = spoken.lowercase(Locale("tr", "TR"))
-                                if (low.contains("kral") || low.contains("kıral")) {
-                                    val cleaned = low.replace("kıral", "").replace("kral", "").trim()
-                                    lastTranscript = spoken
-                                    if (cleaned.isEmpty()) {
-                                        lastAiReply = "Efendim, dinliyorum..."
-                                        speak("Efendim")
-                                        mainHandler.postDelayed({ if (autoListen) startVoiceRecognition(true) }, 1800L)
-                                    } else {
-                                        handleSpokenCommand(cleaned)
-                                        mainHandler.postDelayed({ if (autoListen) startVoiceRecognition(true) }, 4500L)
-                                    }
-                                } else if (autoListen) {
-                                    mainHandler.postDelayed({ if (autoListen) startVoiceRecognition(true) }, 600L)
-                                }
-                            } else {
-                                lastTranscript = spoken
-                                handleSpokenCommand(spoken)
-                            }
-                        }
-                        override fun onPartialResults(partialResults: Bundle?) {}
-                        override fun onEvent(eventType: Int, params: Bundle?) {}
-                    })
-                }
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                }
-                voiceState = if (fromAuto) "auto" else "listening"
-                speechRecognizer?.startListening(intent)
-            } catch (_: Exception) {
-                exoPlayer?.volume = 1.0f
-                voiceState = "idle"
-            }
+            if (radioPlaying) exoPlayer?.volume = 0.08f
+            startSingleCommandCapture()
         }
     }
 
+    private fun startSingleCommandCapture() {
+        if (!hasPerm(Manifest.permission.RECORD_AUDIO) || !SpeechRecognizer.isRecognitionAvailable(context)) {
+            voiceState = "error"; lastTranscript = "Mikrofon veya Google ses servisi yok"
+            resumeWakeAfterDelay(500L)
+            return
+        }
+        try {
+            speechRecognizer?.destroy()
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
+                setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) { voiceState = "listening" }
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() { voiceState = "processing" }
+                    override fun onError(error: Int) {
+                        exoPlayer?.volume = 1.0f
+                        voiceState = "idle"
+                        lastTranscript = "Komut algılanmadı"
+                        resumeWakeAfterDelay(600L)
+                    }
+                    override fun onResults(results: Bundle?) {
+                        voiceState = "idle"
+                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                        lastTranscript = spoken
+                        handleSpokenCommand(spoken)
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+            }
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            voiceState = "listening"
+            speechRecognizer?.startListening(intent)
+        } catch (_: Exception) {
+            exoPlayer?.volume = 1.0f
+            voiceState = "idle"
+            resumeWakeAfterDelay(600L)
+        }
+    }
+
+    private fun resumeWakeAfterDelay(ms: Long) {
+        if (!autoListen) return
+        mainHandler.postDelayed({
+            if (tts?.isSpeaking == true) {
+                resumeWakeAfterDelay(800L)
+            } else {
+                exoPlayer?.volume = 1.0f
+                if (autoListen) wakeEngine?.resume()
+            }
+        }, ms)
+    }
+
     private fun handleSpokenCommand(text: String) {
-        if (text.isBlank()) return
+        if (text.isBlank()) {
+            exoPlayer?.volume = 1.0f
+            resumeWakeAfterDelay(400L)
+            return
+        }
         pool.execute {
+            val cleaned = text.replace(Regex("\\b(kral|kıral)\\b", RegexOption.IGNORE_CASE), "").trim()
+            val query = cleaned.ifEmpty { text }
             if (aiBrain.hasKey()) {
-                val res = aiBrain.ask(text, getObdStats().third)
+                val res = aiBrain.ask(query, getObdStats().third)
                 if (res != null) {
                     executeAction(res.action, res.target)
                     lastAiReply = res.reply
                     speak(res.reply)
+                    resumeWakeAfterDelay(1500L)
                     return@execute
                 }
             }
-            processKeywordCommand(text)
+            processKeywordCommand(query)
+            resumeWakeAfterDelay(1500L)
         }
     }
 
@@ -417,6 +428,7 @@ class MediaWeatherVoice(
 
     fun destroy() {
         autoListen = false
+        wakeEngine?.stop()
         try { exoPlayer?.release() } catch (_: Exception) {}
         exoPlayer = null
         try {
