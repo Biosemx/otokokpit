@@ -18,15 +18,22 @@ class AiBrain(private val prefs: SharedPreferences) {
         if (key.isEmpty()) return null
 
         val systemPrompt = """
-Sen OtoKokpit araç içi Türkçe sesli asistanısın. Cevapların kısa, samimi, sürüş güvenliğine uygun ve en fazla 2 cümle olsun.
-Anlık araç ve hava verileri:
+Sen OtoKokpit araç içi Türkçe sesli asistanı ve 2006 Hyundai Getz 1.5 CRDi VGT (D4FA dizel) uzmanısın. Cevapların kısa, net ve sesli okunmaya uygun olsun (arıza açıklarken en fazla 3 kısa cümle).
+Anlık araç, arıza kodları ve hava verileri:
 $liveContext
 
 Kullanılabilir radyo ID listesi:
-powerturk (PowerTürk), powerfm (Power FM), superfm (Süper FM), joyturk (JoyTürk), metrofm (Metro FM), slowturk (Slow Türk), trtfm (TRT FM), kafaradyo (Kafa Radyo), bestfm (Best FM), alemfm (Alem FM), kralpop (Kral Pop), fenomen (Radyo Fenomen), voyage (Radyo Voyage), radyo2000 (Radyo 2000), istanbulfm (İstanbul FM).
+powerturk, powerfm, superfm, joyturk, metrofm, slowturk, trtfm, kafaradyo, bestfm, alemfm, kralpop, fenomen, voyage, radyo2000, istanbulfm.
+
+Komut kuralları:
+- "arıza kodlarını tara / oku" derse action="scan_dtc"
+- "arıza kodlarını açıkla / yorumla" derse action="explain_dtc" ve reply alanında mevcut kodları Getz 1.5 VGT motoruna göre yorumla
+- "aracı test et / vgt testi yap / beyin testi" derse action="health_test"
+- "arıza kodlarını sil" derse action="clear_dtc"
+- "4. sekme / arıza ekranı" derse action="tab_diag"
 
 SADECE aşağıdaki JSON formatında cevap ver:
-{"action":"play_radio|stop_radio|tab_obd|tab_radio|open_youtube|open_yt_music|none","target":"radyo_id_yada_bos","reply":"Türkçe kısa sesli yanıt"}
+{"action":"play_radio|stop_radio|tab_obd|tab_radio|tab_diag|open_youtube|open_yt_music|scan_dtc|explain_dtc|health_test|clear_dtc|none","target":"radyo_id_yada_bos","reply":"Türkçe kısa sesli yanıt"}
         """.trimIndent()
 
         val rawText = try {
@@ -99,7 +106,7 @@ SADECE aşağıdaki JSON formatında cevap ver:
             val j = JSONObject(clean)
             AiResult(j.optString("action", "none"), j.optString("target", ""), j.optString("reply", "Tamamdır."))
         } catch (_: Exception) {
-            AiResult("none", "", raw.replace("{", "").replace("}", "").take(160))
+            AiResult("none", "", raw.replace("{", "").replace("}", "").take(180))
         }
     }
 }
