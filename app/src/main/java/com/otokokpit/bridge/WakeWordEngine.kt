@@ -24,7 +24,10 @@ class WakeWordEngine(
     private val onStatus: (String) -> Unit,
     private val onWakeDetected: () -> Unit
 ) {
-    private val modelUrl = "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip"
+    private val modelUrls = listOf(
+        "https://huggingface.co/rhasspy/vosk-models/resolve/main/tr/vosk-model-small-tr-0.3.zip",
+        "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip"
+    )
     private val modelDir = File(context.filesDir, "vosk-model-small-tr-0.3")
     private val doneMarker = File(modelDir, ".ok")
 
@@ -33,7 +36,10 @@ class WakeWordEngine(
     private var worker: Thread? = null
     private var lastTriggerMs = 0L
 
-    fun isModelReady(): Boolean = doneMarker.exists() && File(modelDir, "am/final.mdl").exists()
+    private fun hasModelFiles(): Boolean =
+        File(modelDir, "final.mdl").exists() || File(modelDir, "am/final.mdl").exists()
+
+    fun isModelReady(): Boolean = doneMarker.exists() && hasModelFiles()
 
     fun start() {
         if (shouldRun.getAndSet(true)) {
@@ -72,7 +78,6 @@ class WakeWordEngine(
 
         if (!isModelReady()) {
             if (!downloadAndUnzipModel()) {
-                onStatus("Kral ses modeli indirilemedi (İnternet kontrol)")
                 shouldRun.set(false)
                 return
             }
@@ -154,8 +159,8 @@ class WakeWordEngine(
                     Thread.sleep(20)
                 }
             }
-        } catch (_: Exception) {
-            onStatus("Kral dinleme hatası")
+        } catch (e: Exception) {
+            onStatus("Kral dinleme hatası: ${e.message ?: "bilinmiyor"}")
         } finally {
             try { aec?.release() } catch (_: Exception) {}
             try { recorder?.stop(); recorder?.release() } catch (_: Exception) {}
@@ -164,67 +169,96 @@ class WakeWordEngine(
         }
     }
 
-    private fun downloadAndUnzipModel(): Boolean {
-        return try {
-            onStatus("Kral Türkçe ses modeli indiriliyor (%0)...")
-            modelDir.deleteRecursively()
-            val conn = (URL(modelUrl).openConnection() as HttpURLConnection).apply {
+    private fun openWithRedirects(startUrl: String): HttpURLConnection {
+        var current = startUrl
+        for (i in 0 until 6) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 30000
-                instanceFollowRedirects = true
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "Mozilla/5.0")
             }
-            val total = conn.contentLength.coerceAtLeast(35_000_000)
-            val tmpZip = File(context.cacheDir, "vosk_tr.zip")
-
-            conn.inputStream.use { inp ->
-                FileOutputStream(tmpZip).use { out ->
-                    val buf = ByteArray(16384)
-                    var downloaded = 0L
-                    var lastPct = -1
-                    while (true) {
-                        val n = inp.read(buf)
-                        if (n <= 0) break
-                        out.write(buf, 0, n)
-                        downloaded += n
-                        val pct = ((downloaded * 100) / total).toInt().coerceIn(0, 99)
-                        if (pct >= lastPct + 10) {
-                            lastPct = pct
-                            onStatus("Kral Türkçe ses modeli indiriliyor (%$pct)...")
-                        }
-                    }
-                }
+            val code = conn.responseCode
+            if (code in 301..308) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrEmpty()) throw RuntimeException("Redirect boş ($code)")
+                current = URL(URL(current), loc).toString()
+                continue
             }
+            if (code !in 200..299) {
+                conn.disconnect()
+                throw RuntimeException("HTTP $code")
+            }
+            return conn
+        }
+        throw RuntimeException("Çok fazla yönlendirme")
+    }
 
-            onStatus("Kral ses modeli kuruluyor...")
-            val baseCanonical = context.filesDir.canonicalPath
-            ZipInputStream(BufferedInputStream(tmpZip.inputStream())).use { zis ->
-                val buf = ByteArray(16384)
-                while (true) {
-                    val entry = zis.nextEntry ?: break
-                    val outFile = File(context.filesDir, entry.name)
-                    if (!outFile.canonicalPath.startsWith(baseCanonical)) continue
-                    if (entry.isDirectory) {
-                        outFile.mkdirs()
-                    } else {
-                        outFile.parentFile?.mkdirs()
-                        FileOutputStream(outFile).use { fos ->
-                            while (true) {
-                                val n = zis.read(buf)
-                                if (n <= 0) break
-                                fos.write(buf, 0, n)
+    private fun downloadAndUnzipModel(): Boolean {
+        var lastErr = "Bilinmeyen hata"
+        for (url in modelUrls) {
+            try {
+                onStatus("Kral Türkçe ses modeli indiriliyor (%0)...")
+                modelDir.deleteRecursively()
+                val conn = openWithRedirects(url)
+                val total = conn.contentLengthLong.coerceAtLeast(35_000_000L)
+                val tmpZip = File(context.cacheDir, "vosk_tr.zip")
+
+                conn.inputStream.use { inp ->
+                    FileOutputStream(tmpZip).use { out ->
+                        val buf = ByteArray(16384)
+                        var downloaded = 0L
+                        var lastPct = -1
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                            downloaded += n
+                            val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 99)
+                            if (pct >= lastPct + 10) {
+                                lastPct = pct
+                                onStatus("Kral Türkçe ses modeli indiriliyor (%$pct)...")
                             }
                         }
                     }
-                    zis.closeEntry()
                 }
+                conn.disconnect()
+
+                onStatus("Kral ses modeli kuruluyor...")
+                val baseCanonical = context.filesDir.canonicalPath
+                ZipInputStream(BufferedInputStream(tmpZip.inputStream())).use { zis ->
+                    val buf = ByteArray(16384)
+                    while (true) {
+                        val entry = zis.nextEntry ?: break
+                        val outFile = File(context.filesDir, entry.name)
+                        if (!outFile.canonicalPath.startsWith(baseCanonical)) continue
+                        if (entry.isDirectory) {
+                            outFile.mkdirs()
+                        } else {
+                            outFile.parentFile?.mkdirs()
+                            FileOutputStream(outFile).use { fos ->
+                                while (true) {
+                                    val n = zis.read(buf)
+                                    if (n <= 0) break
+                                    fos.write(buf, 0, n)
+                                }
+                            }
+                        }
+                        zis.closeEntry()
+                    }
+                }
+                tmpZip.delete()
+                if (hasModelFiles()) {
+                    doneMarker.createNewFile()
+                    return true
+                }
+                lastErr = "Model dosyaları eksik"
+            } catch (e: Exception) {
+                lastErr = e.message ?: e.javaClass.simpleName
             }
-            tmpZip.delete()
-            if (File(modelDir, "am/final.mdl").exists()) {
-                doneMarker.createNewFile()
-                true
-            } else false
-        } catch (_: Exception) {
-            false
         }
+        onStatus("Kral ses modeli indirilemedi ($lastErr)")
+        return false
     }
 }
