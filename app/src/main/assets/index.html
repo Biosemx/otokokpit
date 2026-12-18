@@ -7,17 +7,17 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #070B14; color: #F8FAFC; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: #0F172A; border-bottom: 1px solid #1E293B; gap: 8px; }
-  .tabs { display: flex; gap: 6px; flex: 1; }
-  .tab-btn { flex: 1; max-width: 170px; padding: 10px 8px; border: none; border-radius: 12px; background: #1E293B; color: #94A3B8; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; background: #0F172A; border-bottom: 1px solid #1E293B; gap: 6px; }
+  .tabs { display: flex; gap: 5px; flex: 1; }
+  .tab-btn { flex: 1; max-width: 145px; padding: 9px 6px; border: none; border-radius: 10px; background: #1E293B; color: #94A3B8; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
   .tab-btn.active { background: #2563EB; color: #FFF; box-shadow: 0 0 12px rgba(37,99,235,0.45); }
-  .right-tools { display: flex; align-items: center; gap: 8px; }
-  .status-pill { padding: 6px 10px; border-radius: 20px; background: #1E293B; font-size: 12px; color: #CBD5E1; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .right-tools { display: flex; align-items: center; gap: 6px; }
+  .status-pill { padding: 5px 9px; border-radius: 20px; background: #1E293B; font-size: 11px; color: #CBD5E1; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #F59E0B; }
   .dot.ok { background: #22C55E; }
-  .mic-btn { padding: 9px 13px; border-radius: 12px; border: none; background: #0EA5E9; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .mic-btn { padding: 8px 11px; border-radius: 10px; border: none; background: #0EA5E9; color: #fff; font-weight: 700; font-size: 12px; cursor: pointer; white-space: nowrap; }
   .mic-btn.listening { background: #EF4444; animation: pulse 1s infinite; }
-  .auto-btn { padding: 9px 12px; border-radius: 12px; border: none; background: #1E293B; color: #CBD5E1; font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .auto-btn { padding: 8px 10px; border-radius: 10px; border: none; background: #1E293B; color: #CBD5E1; font-weight: 700; font-size: 12px; cursor: pointer; white-space: nowrap; }
   .auto-btn.on { background: #7C3AED; color: #fff; }
   @keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.06)} }
   .alert-bar { display: none; background: #DC2626; color: #fff; text-align: center; padding: 7px; font-weight: 800; font-size: 15px; }
@@ -35,7 +35,7 @@
   .bar-fill { height: 100%; width: 0%; background: #22C55E; transition: width 0.25s; }
   .obd-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; background: #0F172A; border: 1px solid #1E293B; border-radius: 14px; padding: 9px 12px; }
   .limit-group { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
-  .mini-btn { padding: 7px 12px; border-radius: 10px; border: none; background: #1E293B; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .mini-btn { padding: 7px 12px; border-radius: 10px; border: none; background: #1E293B; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
   .mini-btn.on { background: #16A34A; }
   .split { display: grid; grid-template-columns: 1.4fr 0.72fr; gap: 12px; height: 100%; }
   .box { background: #0F172A; border: 1px solid #1E293B; border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
@@ -60,15 +60,27 @@
   .yt-red { background: linear-gradient(145deg, #DC2626, #7F1D1D); }
   .yt-music { background: linear-gradient(145deg, #EA580C, #991B1B); }
   .yt-sub { font-size: 13px; font-weight: 500; opacity: 0.9; text-align: center; }
-  @media (max-width: 760px) { .gauges { grid-template-columns: repeat(2, 1fr); } .split { grid-template-columns: 1fr; } .radio-grid { grid-template-columns: repeat(2, 1fr); } }
+  .diag-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .diag-btn { padding: 12px 8px; border: none; border-radius: 12px; color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; }
+  .diag-status { display: flex; justify-content: space-between; align-items: center; background: #0F172A; border: 1px solid #1E293B; border-radius: 12px; padding: 8px 12px; font-size: 13px; }
+  .diag-split { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 10px; flex: 1; min-height: 0; }
+  .dtc-list { overflow-y: auto; display: flex; flex-direction: column; gap: 7px; flex: 1; }
+  .dtc-item { background: #1E1B2E; border-left: 4px solid #EF4444; border-radius: 10px; padding: 9px 11px; font-size: 13px; }
+  .dtc-item strong { color: #FCA5A5; font-size: 15px; margin-right: 6px; }
+  .vgt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; }
+  .vgt-card { background: #162033; border: 1px solid #1E293B; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; justify-content: center; }
+  .vgt-card small { color: #94A3B8; font-size: 11px; }
+  .vgt-card strong { font-size: 22px; margin-top: 2px; }
+  @media (max-width: 760px) { .gauges, .diag-actions { grid-template-columns: repeat(2, 1fr); } .split, .diag-split { grid-template-columns: 1fr; } .radio-grid { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
 <div class="topbar">
   <div class="tabs">
     <button class="tab-btn active" onclick="switchTab(1)">1. OBD2</button>
-    <button class="tab-btn" onclick="switchTab(2)">2. Radyo &amp; Hava</button>
+    <button class="tab-btn" onclick="switchTab(2)">2. Radyo</button>
     <button class="tab-btn" onclick="switchTab(3)">3. YouTube</button>
+    <button class="tab-btn" onclick="switchTab(4)">4. Getz OBD</button>
   </div>
   <div class="right-tools">
     <div class="status-pill"><span id="obdDot" class="dot"></span><span id="obdTxt">Bağlanıyor</span></div>
@@ -127,12 +139,45 @@
       <button class="yt-card yt-music" onclick="openExternal('https://music.youtube.com')"><span style="font-size:44px">🎵</span><span>YouTube Music</span><span class="yt-sub">Navigasyonda kesintisiz müzik için resmi YT Music önerilir</span></button>
     </div>
   </div>
+
+  <div id="tab4" class="panel">
+    <div class="diag-actions">
+      <button class="diag-btn" style="background:#2563EB" onclick="scanDtc()">🔍 Arıza Tara</button>
+      <button class="diag-btn" style="background:#0F766E" onclick="runHealth()">🩺 VGT Testi</button>
+      <button class="diag-btn" style="background:#7C3AED" onclick="explainAi('dtc')">🤖 Gemini Açıklasın</button>
+      <button id="btnClearDtc" class="diag-btn" style="background:#991B1B" onclick="clearDtc()">🗑️ Kodları Sil</button>
+    </div>
+    <div class="diag-status">
+      <span>📋 <strong id="diagMsg">2006 Hyundai Getz 1.5 VGT Hazır</strong></span>
+      <span><span id="milBadge">⚪ MIL Sönük</span> • <small id="protoTxt" style="color:#94A3B8">Otomatik</small></span>
+    </div>
+    <div class="diag-split">
+      <div class="box">
+        <div style="font-size:13px;font-weight:700;color:#94A3B8">MOTOR ECU ARIZA KODLARI (Mode 03 / 07)</div>
+        <div id="dtcList" class="dtc-list"><div style="color:#64748B;font-size:13px">Tarama yapmak için "Arıza Tara"ya dokunun veya "Kral arıza kodlarını tara" deyin.</div></div>
+      </div>
+      <div class="box">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-size:13px;font-weight:700;color:#94A3B8">1.5 CRDi VGT CANLI TEST</span>
+          <button class="mini-btn" style="background:#7C3AED;padding:5px 9px;font-size:11px" onclick="explainAi('health')">🤖 Testi Yorumla</button>
+        </div>
+        <div class="vgt-grid">
+          <div class="vgt-card"><small>TURBO MAP</small><strong id="vMap">-- kPa</strong></div>
+          <div class="vgt-card"><small>YAKIT RAYI</small><strong id="vRail">-- bar</strong></div>
+          <div class="vgt-card"><small>MAF HAVA</small><strong id="vMaf">-- g/s</strong></div>
+          <div class="vgt-card"><small>EMME HAVASI</small><strong id="vIat">-- °C</strong></div>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script>
-  let state = { maxTemp: 102, maxSpeed: 120, voiceAlerts: true, demoMode: false, autoListen: false };
+  let state = { maxTemp: 102, maxSpeed: 120, voiceAlerts: true, demoMode: false, autoListen: false, speed: 0 };
   let lastActionId = -1;
   let radiosBuilt = false;
+  let clearArmTimer = null;
+  let clearArmed = false;
 
   function switchTab(n) {
     document.querySelectorAll('.tab-btn').forEach((b, i) => b.classList.toggle('active', i === n - 1));
@@ -166,6 +211,27 @@
   async function refreshWeather() { await fetch('/api/weather/refresh'); poll(); }
   async function triggerVoice() { await fetch('/api/voice/start'); poll(); }
   async function toggleAuto() { await fetch('/api/voice/auto?on=' + (state.autoListen?'0':'1')); poll(); }
+  async function scanDtc() { await fetch('/api/obd/scan'); poll(); }
+  async function runHealth() { await fetch('/api/obd/health'); poll(); }
+  async function explainAi(mode) { await fetch('/api/obd/explain?mode=' + mode); poll(); }
+
+  async function clearDtc() {
+    if (state.speed > 0) { alert('Güvenlik için önce aracı tamamen durdurun!'); return; }
+    const btn = document.getElementById('btnClearDtc');
+    if (!clearArmed) {
+      clearArmed = true;
+      btn.textContent = '⚠️ Emin misin? Tekrar Bas';
+      btn.style.background = '#DC2626';
+      clearArmTimer = setTimeout(() => {
+        clearArmed = false; btn.textContent = '🗑️ Kodları Sil'; btn.style.background = '#991B1B';
+      }, 4000);
+      return;
+    }
+    clearTimeout(clearArmTimer);
+    clearArmed = false; btn.textContent = '🗑️ Kodları Sil'; btn.style.background = '#991B1B';
+    await fetch('/api/obd/clear');
+    poll();
+  }
 
   async function poll() {
     try {
@@ -185,7 +251,6 @@
       const bAlert = document.getElementById('btnAlert');
       bAlert.textContent = state.voiceAlerts ? '🔊 Uyarı: Açık' : '🔇 Uyarı: Kapalı';
       bAlert.classList.toggle('on', state.voiceAlerts);
-
       const bDemo = document.getElementById('btnDemo');
       bDemo.textContent = state.demoMode ? '🧪 Demo: Açık' : '🧪 Demo: Kapalı';
       bDemo.classList.toggle('on', state.demoMode);
@@ -197,7 +262,6 @@
       barS.style.width = Math.min(100, Math.max(0, (state.speed/200)*100)) + '%';
       barS.style.background = state.speed >= state.maxSpeed ? '#EF4444' : '#38BDF8';
       document.getElementById('barRpm').style.width = Math.min(100, Math.max(0, (state.rpm/6500)*100)) + '%';
-
       document.getElementById('cardTemp').classList.toggle('danger', state.coolantTemp >= state.maxTemp && state.coolantTemp > 0);
       document.getElementById('cardSpeed').classList.toggle('danger', state.speed >= state.maxSpeed && state.speed > 0);
 
@@ -215,32 +279,4 @@
       document.querySelectorAll('.rad-btn').forEach(b => b.classList.toggle('playing', state.radioPlaying && b.id === 'rad_' + state.activeRadioId));
       document.getElementById('nowPlayingTxt').textContent = state.radioPlaying ? state.activeRadioName : (state.activeRadioName || 'Radyo seçin');
 
-      document.getElementById('wCity').textContent = '📍 ' + state.city;
-      document.getElementById('wTemp').textContent = state.weatherTemp;
-      document.getElementById('wFeels').textContent = state.weatherFeels + '°';
-      document.getElementById('wHum').textContent = state.weatherHumidity + '%';
-      document.getElementById('wWind').textContent = state.weatherWind + ' km/s';
-      document.getElementById('wDesc').textContent = state.weatherDesc;
-      document.getElementById('wIcon').textContent = wmoEmoji(state.weatherCode);
-
-      const micBtn = document.getElementById('micBtn');
-      micBtn.classList.toggle('listening', state.voiceState === 'listening');
-      micBtn.textContent = state.voiceState === 'listening' ? '🔴 Dinliyor...' : (state.voiceState === 'processing' ? '⏳...' : '🎤 Konuş');
-
-      const autoBtn = document.getElementById('autoBtn');
-      autoBtn.classList.toggle('on', state.autoListen);
-      autoBtn.textContent = state.autoListen ? '🎧 Kral: Açık' : '🎧 Kral: Kapalı';
-
-      if (lastActionId === -1) lastActionId = state.pendingActionId || 0;
-      else if (state.pendingActionId && state.pendingActionId !== lastActionId) {
-        lastActionId = state.pendingActionId;
-        if (state.pendingTab) switchTab(state.pendingTab);
-        if (state.pendingUrl) openExternal(state.pendingUrl);
-      }
-    } catch (e) {}
-  }
-  setInterval(poll, 1000);
-  poll();
-</script>
-</body>
-</html>
+      document.getElementById('wCity').textContent 
