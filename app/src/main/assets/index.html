@@ -132,7 +132,103 @@
       </div>
     </div>
   </div>
+  <div id="tab4" class="panel">
+    <div class="diag-actions">
+      <button class="diag-btn" style="background:#2563EB" onclick="scanDtc()">🔍 Arıza Tara</button>
+      <button class="diag-btn" style="background:#0F766E" onclick="runHealth()">🩺 VGT Testi</button>
+      <button class="diag-btn" style="background:#7C3AED" onclick="explainAi('dtc')">🤖 Gemini Açıklasın</button>
+      <button id="btnClearDtc" class="diag-btn" style="background:#991B1B" onclick="clearDtc()">🗑️ Kodları Sil</button>
+    </div>
+    <div class="diag-status">
+      <span>📋 <strong id="diagMsg">2006 Hyundai Getz 1.5 VGT Hazır</strong></span>
+      <span><span id="milBadge">⚪ MIL Sönük</span> • <small id="protoTxt" style="color:#94A3B8">Otomatik</small></span>
+    </div>
+    <div class="diag-split">
+      <div class="box">
+        <div style="font-size:13px;font-weight:700;color:#94A3B8">MOTOR ECU ARIZA KODLARI (Mode 03 / 07)</div>
+        <div id="dtcList" class="dtc-list"><div style="color:#64748B;font-size:13px">Tarama yapmak için "Arıza Tara"ya dokunun veya "Kral arıza kodlarını tara" deyin.</div></div>
+      </div>
+      <div class="box">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-size:13px;font-weight:700;color:#94A3B8">1.5 CRDi VGT CANLI TEST</span>
+          <button class="mini-btn" style="background:#7C3AED;padding:5px 9px;font-size:11px" onclick="explainAi('health')">🤖 Testi Yorumla</button>
+        </div>
+        <div class="vgt-grid">
+          <div class="vgt-card"><small>TURBO MAP</small><strong id="vMap">-- kPa</strong></div>
+          <div class="vgt-card"><small>YAKIT RAYI</small><strong id="vRail">-- bar</strong></div>
+          <div class="vgt-card"><small>MAF HAVA</small><strong id="vMaf">-- g/s</strong></div>
+          <div class="vgt-card"><small>EMME HAVASI</small><strong id="vIat">-- °C</strong></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 
+<script>
+  let state = { maxTemp: 102, maxSpeed: 120, voiceAlerts: true, demoMode: false, autoListen: false, speed: 0 };
+  let lastActionId = -1;
+  let radiosBuilt = false;
+  let clearArmTimer = null;
+  let clearArmed = false;
+
+  function switchTab(n) {
+    document.querySelectorAll('.tab-btn').forEach((b, i) => b.classList.toggle('active', i === n - 1));
+    document.querySelectorAll('.panel').forEach((p, i) => p.classList.toggle('active', i === n - 1));
+  }
+  function openExternal(url) { window.location.href = url; }
+  function wmoEmoji(c) { return c===0?'☀️':c<=2?'🌤️':c===3?'☁️':c<=48?'🌫️':c<=67?'🌧️':c<=77?'❄️':c<=82?'🌦️':'⛈️'; }
+
+  function buildRadios(list) {
+    const grid = document.getElementById('radioGrid');
+    grid.innerHTML = '';
+    list.forEach(st => {
+      const btn = document.createElement('button');
+      btn.className = 'rad-btn'; btn.id = 'rad_' + st.id;
+      btn.onclick = () => fetch('/api/radio/play?id=' + encodeURIComponent(st.id)).then(poll);
+      btn.innerHTML = '<span class="rad-badge" style="background:' + st.color + '">' + st.name.slice(0,2).toUpperCase() + '</span><span>' + st.name + '</span>';
+      grid.appendChild(btn);
+    });
+    radiosBuilt = true;
+  }
+
+  async function changeLimit(type, d) {
+    if (type === 'temp') await fetch('/api/limits?maxTemp=' + Math.min(130, Math.max(70, (state.maxTemp||102)+d)));
+    else await fetch('/api/limits?maxSpeed=' + Math.min(240, Math.max(40, (state.maxSpeed||120)+d)));
+    poll();
+  }
+  async function toggleAlerts() { await fetch('/api/limits?alerts=' + (state.voiceAlerts?'0':'1')); poll(); }
+  async function toggleDemo() { await fetch('/api/demo?on=' + (state.demoMode?'0':'1')); poll(); }
+  async function stopRadio() { await fetch('/api/radio/stop'); poll(); }
+  async function refreshRadios() { await fetch('/api/radio/refresh'); poll(); }
+  async function refreshWeather() { await fetch('/api/weather/refresh'); poll(); }
+  async function triggerVoice() { await fetch('/api/voice/start'); poll(); }
+  async function toggleAuto() { await fetch('/api/voice/auto?on=' + (state.autoListen?'0':'1')); poll(); }
+  async function scanDtc() { await fetch('/api/obd/scan'); poll(); }
+  async function runHealth() { await fetch('/api/obd/health'); poll(); }
+  async function explainAi(mode) { await fetch('/api/obd/explain?mode=' + mode); poll(); }
+
+  async function clearDtc() {
+    if (state.speed > 0) { alert('Güvenlik için önce aracı tamamen durdurun!'); return; }
+    const btn = document.getElementById('btnClearDtc');
+    if (!clearArmed) {
+      clearArmed = true;
+      btn.textContent = '⚠️ Emin misin? Tekrar Bas';
+      btn.style.background = '#DC2626';
+      clearArmTimer = setTimeout(() => {
+        clearArmed = false; btn.textContent = '🗑️ Kodları Sil'; btn.style.background = '#991B1B';
+      }, 4000);
+      return;
+    }
+    clearTimeout(clearArmTimer);
+    clearArmed = false; btn.textContent = '🗑️ Kodları Sil'; btn.style.background = '#991B1B';
+    await fetch('/api/obd/clear');
+    poll();
+  }
+
+  async function poll() {
+    try {
+      const r = await fetch('/api/state');
+      state = await r.json();
   <div id="tab3" class="panel">
     <div class="yt-grid">
       <button class="yt-card yt-red" onclick="openExternal('https://m.youtube.com')"><span style="font-size:44px">▶</span><span>YouTube</span><span class="yt-sub">Geri dönmek için tarayıcının Geri/Yer İmi tuşunu kullanın</span></button>
@@ -238,7 +334,7 @@
       const r = await fetch('/api/state');
       state = await r.json();
 
-      document.getElementById('obdTxt').textContent = state.obdStatus;
+document.getElementById('obdTxt').textContent = state.obdStatus;
       document.getElementById('obdDot').className = 'dot' + (state.obdStatus.includes('Bağlı') || state.demoMode ? ' ok' : '');
       document.getElementById('valTemp').textContent = state.coolantTemp;
       document.getElementById('valSpeed').textContent = state.speed;
@@ -265,7 +361,7 @@
       document.getElementById('cardTemp').classList.toggle('danger', state.coolantTemp >= state.maxTemp && state.coolantTemp > 0);
       document.getElementById('cardSpeed').classList.toggle('danger', state.speed >= state.maxSpeed && state.speed > 0);
 
-      const alertBar = document.getElementById('alertBar');
+const alertBar = document.getElementById('alertBar');
       if (state.alerts && state.alerts.length > 0) { alertBar.style.display = 'block'; alertBar.textContent = '⚠️ ' + state.alerts.join(' • '); }
       else alertBar.style.display = 'none';
 
@@ -279,4 +375,50 @@
       document.querySelectorAll('.rad-btn').forEach(b => b.classList.toggle('playing', state.radioPlaying && b.id === 'rad_' + state.activeRadioId));
       document.getElementById('nowPlayingTxt').textContent = state.radioPlaying ? state.activeRadioName : (state.activeRadioName || 'Radyo seçin');
 
-      document.getElementById('wCity').textContent 
+      document.getElementById('wCity').textContent = '📍 ' + state.city;
+      document.getElementById('wTemp').textContent = state.weatherTemp;
+      document.getElementById('wFeels').textContent = state.weatherFeels + '°';
+      document.getElementById('wHum').textContent = state.weatherHumidity + '%';
+      document.getElementById('wWind').textContent = state.weatherWind + ' km/s';
+      document.getElementById('wDesc').textContent = state.weatherDesc;
+      document.getElementById('wIcon').textContent = wmoEmoji(state.weatherCode);
+
+      // Tab 4 Getz Diag
+      document.getElementById('diagMsg').textContent = state.diagMessage || 'Hazır';
+      document.getElementById('milBadge').textContent = state.milOn ? '🟠 Arıza Lambası YANIK' : '🟢 MIL Sönük';
+      document.getElementById('protoTxt').textContent = state.protocolName || 'Otomatik';
+      document.getElementById('vMap').textContent = (state.mapKpa || '--') + ' kPa';
+      document.getElementById('vRail').textContent = (state.railBar || '--') + ' bar';
+      document.getElementById('vMaf').textContent = (state.mafGs || '--') + ' g/s';
+      document.getElementById('vIat').textContent = (state.iatTemp || '--') + ' °C';
+
+      const dtcDiv = document.getElementById('dtcList');
+      if (state.dtcs && state.dtcs.length > 0) {
+        dtcDiv.innerHTML = state.dtcs.map(d =>
+          '<div class="dtc-item"><strong>' + d.code + '</strong>' + (d.pending ? '<small style="color:#FBBF24">[Bekleyen] </small>' : '') + d.desc + '</div>'
+        ).join('');
+      } else if (state.diagMessage && (state.diagMessage.includes('yok') || state.diagMessage.includes('silindi'))) {
+        dtcDiv.innerHTML = '<div style="color:#22C55E;font-size:14px;font-weight:700">✅ Motor beyninde kayıtlı arıza kodu yok.</div>';
+      }
+
+      const micBtn = document.getElementById('micBtn');
+      micBtn.classList.toggle('listening', state.voiceState === 'listening');
+      micBtn.textContent = state.voiceState === 'listening' ? '🔴 Dinliyor...' : (state.voiceState === 'processing' ? '⏳...' : '🎤 Konuş');
+
+      const autoBtn = document.getElementById('autoBtn');
+      autoBtn.classList.toggle('on', state.autoListen);
+      autoBtn.textContent = state.autoListen ? '🎧 Kral: Açık' : '🎧 Kral: Kapalı';
+
+      if (lastActionId === -1) lastActionId = state.pendingActionId || 0;
+      else if (state.pendingActionId && state.pendingActionId !== lastActionId) {
+        lastActionId = state.pendingActionId;
+        if (state.pendingTab) switchTab(state.pendingTab);
+        if (state.pendingUrl) openExternal(state.pendingUrl);
+      }
+    } catch (e) {}
+  }
+  setInterval(poll, 1000);
+  poll();
+</script>
+</body>
+</html>
