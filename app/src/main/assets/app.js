@@ -5,7 +5,7 @@ let curSetTab = 'menu';
 let editDash = false;
 let la = -1, ly = -1, lc = -1, lt = -1;
 let tvChannels = [], tvGroup = 'Tümü', tvQuery = '', tvHls = null, customM3u = [];
-let tvCurUrls = [], tvCurIdx = 0, tvCurName = '', tvTryDirect = false;
+let tvCurUrls = [], tvCurIdx = 0, tvCurName = '', tvTryDirect = false, tvPlayingUi = false, tvFull = false;
 let radioScreen = 'menu', radioListTitle = 'Türk radyoları', radioItems = [], radioFilter = '', radioListMode = 'grid';
 let radioCountries = [], radioTags = [];
 let mediaTypeTab = 'audio';
@@ -51,11 +51,8 @@ function jParse(str, fb) { try { return JSON.parse(str || ''); } catch { return 
 function wmoEmoji(c) { return c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 67 ? '🌧️' : c <= 77 ? '❄️' : c <= 82 ? '🌦️' : '⛈️'; }
 
 function openBrandUrl(url) {
-  if (window.AndroidHost && window.AndroidHost.openExternalWeb) {
-    window.AndroidHost.openExternalWeb(url);
-  } else {
-    location.href = url;
-  }
+  if (window.AndroidHost && window.AndroidHost.openExternalWeb) window.AndroidHost.openExternalWeb(url);
+  else location.href = url;
 }
 
 function getHiddenIds() {
@@ -108,6 +105,7 @@ function getShortcuts() { return jParse(prefs.shortcuts, []); }
 window.kokpitBack = function () {
   if (document.getElementById('modalBg').classList.contains('show')) { closeModal(); return true; }
   if (document.getElementById('fullPlayer').classList.contains('show')) { closeFullPlayer(); return true; }
+  if (curView === 'tv' && tvFull) { toggleTvFull(); return true; }
   if (curView === 'settings' && curSetTab !== 'menu') { curSetTab = 'menu'; renderSettings(); return true; }
   if (curView === 'radio' && radioScreen !== 'menu') { radioScreen = 'menu'; renderRadioView(); return true; }
   if (curView !== 'home') { goView('home'); return true; }
@@ -120,6 +118,8 @@ function goView(v) {
   if (v === 'shortcut') return openShortcutModal();
   if (v === 'eq') return openSettings('eq');
   if (v === 'settings') return openSettings('menu');
+
+  if (v !== 'tv') { tvPlayingUi = false; tvFull = false; destroyTvHls(); }
 
   curView = v; editDash = false;
   document.getElementById('btnEditDash').classList.remove('on');
@@ -141,6 +141,7 @@ function goView(v) {
   syncDockUi();
 }
 function openSettings(sec) {
+  tvPlayingUi = false; tvFull = false; destroyTvHls();
   curView = 'settings';
   curSetTab = (!sec || sec === 'menu' || sec === 'ui') ? 'menu' : sec;
   document.getElementById('rail').classList.add('show');
@@ -220,7 +221,8 @@ function renderHome() {
 /* ============ LEFT DOCK & FULL PLAYER ============ */
 function syncDockUi() {
   const hasMedia = st.activeMediaType && st.activeMediaType !== 'none' && st.activeRadioName && st.activeRadioName !== 'Seçilmedi';
-  document.getElementById('leftDock').classList.toggle('show', hasMedia);
+  const hideForTv = (curView === 'tv' && tvPlayingUi);
+  document.getElementById('leftDock').classList.toggle('show', hasMedia && !hideForTv);
   document.getElementById('miniBar').classList.toggle('show', hasMedia && curView === 'home');
   if (!hasMedia) return;
   const catMap = { radio: 'Radyo • Türk radyoları', tv: 'TV • Canlı Yayın', yt: 'YouTube Music', local: 'Telefon Medyası' };
@@ -267,7 +269,7 @@ function openFullPlayer() { syncDockUi(); document.getElementById('fullPlayer').
 function closeFullPlayer() { document.getElementById('fullPlayer').classList.remove('show'); }
 async function mediaToggle() { await fetch('/api/media/toggle'); poll(); }
 async function mediaSeek(sec) { await fetch('/api/media/seek?sec=' + sec); }
-async function stopMedia() { destroyTvHls(); await fetch('/api/radio/stop'); closeFullPlayer(); poll(); }
+async function stopMedia() { closeTvVideo(); await fetch('/api/radio/stop'); closeFullPlayer(); poll(); }
 async function mediaSkip(dir) {
   if (st.activeMediaType === 'radio' && radioItems.length > 1) {
     const idx = radioItems.findIndex(x => x.id === st.activeRadioId);
@@ -426,17 +428,46 @@ async function dClr() {
   clearTimeout(clearTmr); clearArm = false; b.textContent = '🗑️ Kodları Sil'; await fetch('/api/obd/clear'); toast('Kodlar siliniyor...'); poll();
 }
 
-/* ============ CANLI TV (HLS PROXY + OTOMATİK YEDEK ATLAMA) ============ */
+/* ============ CANLI TV (VİDEO SOLDA, KANALLAR SAĞDA) ============ */
 async function renderTvView() {
-  document.getElementById('viewBox').innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Türkiye Kanalları</div><input class="inp" style="max-width:200px" placeholder="Kanal ara..." oninput="tvQuery=this.value;renderTvGrid()"><button class="s-btn" onclick="openM3uModal()">＋ M3U</button><button class="s-btn" onclick="refreshTvList()">🔄</button></div><div id="tvVidWrap" style="display:none;flex-direction:column;gap:6px"><div class="set-row"><b id="tvNowTitle">Canlı TV</b><div style="display:flex;gap:6px"><button class="s-btn" onclick="tvSwitchAudioOnly()">🔊 Sadece Ses</button><button class="s-btn red" onclick="closeTvVideo()">✖ Kapat</button></div></div><div class="vid-box"><video id="tvVid" controls autoplay playsinline></video></div></div><div id="tvCats" class="chip-row"></div><div id="tvGrid" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
+  document.getElementById('viewBox').innerHTML = `
+    <div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Türkiye Kanalları</div>
+      <input class="inp" style="max-width:190px" placeholder="Kanal ara..." oninput="tvQuery=this.value;renderTvGrid()">
+      <button class="s-btn" onclick="openM3uModal()">＋ M3U</button><button class="s-btn" onclick="refreshTvList()">🔄</button></div>
+    <div id="tvSplit" class="tv-split${tvPlayingUi ? ' playing' : ''}${tvFull ? ' full' : ''}">
+      <div class="tv-vid-col">
+        <div class="vid-box"><video id="tvVid" controls autoplay playsinline></video></div>
+        <div class="tv-ctrl-bar">
+          <b id="tvNowTitle" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">Canlı TV</b>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button class="s-btn" style="padding:7px 10px;font-size:12px" onclick="tvSwitchAudioOnly()">🔊 Ses</button>
+            <button id="tvFullBtn" class="s-btn" style="padding:7px 10px;font-size:12px" onclick="toggleTvFull()">${tvFull ? '◫ Kanallar' : '⛶ Tam'}</button>
+            <button class="s-btn red" style="padding:7px 10px;font-size:12px" onclick="closeTvVideo()">✖</button>
+          </div>
+        </div>
+      </div>
+      <div class="tv-ch-col">
+        <div id="tvCats" class="chip-row"></div>
+        <div class="tv-ch-scroll"><div id="tvGrid" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div></div>
+      </div>
+    </div>`;
   if (!tvChannels.length) await loadTvList(false);
   renderTvCats(); renderTvGrid();
+  syncDockUi();
+}
+function toggleTvFull() {
+  tvFull = !tvFull;
+  const sp = document.getElementById('tvSplit');
+  if (sp) sp.classList.toggle('full', tvFull);
+  const fb = document.getElementById('tvFullBtn');
+  if (fb) fb.textContent = tvFull ? '◫ Kanallar' : '⛶ Tam';
 }
 async function loadTvList(force) { try { const res = await (await fetch(force ? '/api/tv/refresh' : '/api/tv/list')).json(); tvChannels = res.channels || []; if (res.customM3u) customM3u = res.customM3u; } catch (e) {} }
 async function refreshTvList() { toast('TV listesi güncelleniyor...'); await loadTvList(true); renderTvCats(); renderTvGrid(); }
 function renderTvCats() {
   const cats = ['Tümü', 'ULUSAL', 'HABER', 'SİNEMA', 'SPOR', 'ÇOCUK', 'DİZİ', 'MÜZİK', 'Diğer'];
-  document.getElementById('tvCats').innerHTML = cats.map(g => '<button class="chip' + (tvGroup === g ? ' on' : '') + '" onclick="tvGroup=\'' + g + '\';renderTvCats();renderTvGrid()">' + g + ' (' + (g === 'Tümü' ? tvChannels.length : tvChannels.filter(c => c.group === g).length) + ')</button>').join('');
+  const el = document.getElementById('tvCats'); if (!el) return;
+  el.innerHTML = cats.map(g => '<button class="chip' + (tvGroup === g ? ' on' : '') + '" onclick="tvGroup=\'' + g + '\';renderTvCats();renderTvGrid()">' + g + ' (' + (g === 'Tümü' ? tvChannels.length : tvChannels.filter(c => c.group === g).length) + ')</button>').join('');
 }
 function renderTvGrid() {
   const grid = document.getElementById('tvGrid'); if (!grid) return;
@@ -451,8 +482,12 @@ function renderTvGrid() {
 }
 function toggleFavById(t, id) { const c = tvChannels.find(x => x.id === id); if (c) toggleFavItem({ id: c.id, name: c.name, type: 'tv', url: c.url, logo: c.logo || '' }); }
 function destroyTvHls() { if (tvHls) { tvHls.destroy(); tvHls = null; } }
-function closeTvVideo() { destroyTvHls(); const w = document.getElementById('tvVidWrap'); if (w) w.style.display = 'none'; const v = document.getElementById('tvVid'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } }
-
+function closeTvVideo() {
+  destroyTvHls(); tvPlayingUi = false; tvFull = false;
+  const sp = document.getElementById('tvSplit'); if (sp) sp.classList.remove('playing', 'full');
+  const v = document.getElementById('tvVid'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+  syncDockUi();
+}
 function tryTvSource() {
   const v = document.getElementById('tvVid'), ttl = document.getElementById('tvNowTitle');
   if (!v || !tvCurUrls.length) return;
@@ -482,9 +517,11 @@ async function playTvChannel(id, directObj) {
     poll(); return;
   }
   await fetch('/api/tv/play?audioOnly=0&id=' + encodeURIComponent(c.id) + '&name=' + encodeURIComponent(c.name) + '&url=' + encodeURIComponent(urls[0]) + '&logo=' + encodeURIComponent(c.logo || ''));
-  const w = document.getElementById('tvVidWrap');
-  if (w) { w.style.display = 'flex'; tvCurUrls = urls; tvCurIdx = 0; tvCurName = c.name; tvTryDirect = false; tryTvSource(); }
-  poll(); renderTvGrid();
+  tvPlayingUi = true; tvFull = false;
+  const sp = document.getElementById('tvSplit'); if (sp) { sp.classList.add('playing'); sp.classList.remove('full'); }
+  const fb = document.getElementById('tvFullBtn'); if (fb) fb.textContent = '⛶ Tam';
+  tvCurUrls = urls; tvCurIdx = 0; tvCurName = c.name; tvTryDirect = false;
+  syncDockUi(); tryTvSource(); poll(); renderTvGrid();
 }
 async function tvSwitchAudioOnly() {
   if (!st.activeMediaUrl) return; closeTvVideo();
