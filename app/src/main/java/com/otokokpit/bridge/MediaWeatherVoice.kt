@@ -171,7 +171,7 @@ class MediaWeatherVoice(
             customTpl.replace("{selam}", selam, true).replace("{isim}", name, true).replace("  ", " ").trim()
         } else {
             val namePart = if (name.isNotEmpty()) " $name" else ""
-            "$selam$namePart, OtoKokpit hazır."
+            "$selam$namePart, KRAL hazır."
         }
         if (isBday) msg += " Doğum günün kutlu olsun!"
 
