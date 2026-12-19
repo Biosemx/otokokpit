@@ -80,7 +80,7 @@ class DiagVoiceHelper(
 
     fun handleSpoken(text: String, followUpEnabled: Boolean) {
         pool.execute {
-            val cleaned = text.replace(Regex("\\b(kral|kıral)\\b", RegexOption.IGNORE_CASE), "").trim()
+            val cleaned = text.replace(Regex("\\b(hey|kral|kıral)\\b", RegexOption.IGNORE_CASE), "").trim()
             val query = cleaned.ifEmpty { text }
             if (aiBrain.hasKey()) {
                 val res = aiBrain.ask(query, getStats().third)
@@ -92,11 +92,8 @@ class DiagVoiceHelper(
                         onSpeak(res.reply)
                     } else if (res.action !in listOf("scan_dtc", "health_test", "clear_dtc", "play_yt_video", "play_yt_music")) {
                         onSpeak(res.reply)
-                        if (followUpEnabled && res.expectReply) {
-                            onFollowUpListen()
-                        } else {
-                            onResumeWake(1500L)
-                        }
+                        if (followUpEnabled && res.expectReply) onFollowUpListen()
+                        else onResumeWake(1500L)
                     }
                     return@execute
                 }
@@ -143,46 +140,22 @@ class DiagVoiceHelper(
             cmd.contains("dinleme") || cmd.contains("uyu") -> {
                 onStopAutoListen(); onReplyText("Dinleme kapatıldı"); onSpeak("Tamam, dinlemeyi kapattım"); return
             }
-            cmd.contains("park ettim") || cmd.contains("park yeri") -> {
-                onAppControl("park_save", ""); reply = "Park yeriniz kaydedildi"
-            }
-            cmd.contains("eve git") || cmd.contains("ev yolu") -> {
-                onAppControl("nav_go", "home"); reply = "Ev yol tarifi açılıyor"
-            }
-            cmd.contains("işe git") || cmd.contains("iş yolu") -> {
-                onAppControl("nav_go", "work"); reply = "İş yol tarifi açılıyor"
-            }
-            cmd.contains("benzinlik") || cmd.contains("akaryakıt") -> {
-                onAppControl("nav_go", "benzinlik"); reply = "Yakındaki benzinlikler açılıyor"
-            }
-            cmd.contains("otopark") -> {
-                onAppControl("nav_go", "otopark"); reply = "Yakındaki otoparklar açılıyor"
-            }
+            cmd.contains("park ettim") || cmd.contains("park yeri") -> { onAppControl("park_save", ""); reply = "Park yeriniz kaydedildi" }
+            cmd.contains("eve git") || cmd.contains("ev yolu") -> { onAppControl("nav_go", "home"); reply = "Ev yol tarifi açılıyor" }
+            cmd.contains("işe git") || cmd.contains("iş yolu") -> { onAppControl("nav_go", "work"); reply = "İş yol tarifi açılıyor" }
+            cmd.contains("benzinlik") || cmd.contains("akaryakıt") -> { onAppControl("nav_go", "benzinlik"); reply = "Yakındaki benzinlikler açılıyor" }
+            cmd.contains("otopark") -> { onAppControl("nav_go", "otopark"); reply = "Yakındaki otoparklar açılıyor" }
             cmd.contains("trt 1") || cmd.contains("star tv") || cmd.contains("show tv") || cmd.contains("habertürk") || cmd.contains("halk tv") || cmd.contains("ntv") || cmd.contains("televizyon") -> {
                 onPlayTvByName(cmd); reply = "TV kanalı açılıyor"
             }
-            cmd.contains("sonraki") || cmd.contains("atla") || cmd.contains("şarkıyı geç") -> {
-                onAppControl("media_next", ""); reply = "Sonraki parça"
-            }
-            cmd.contains("önceki") -> {
-                onAppControl("media_prev", ""); reply = "Önceki parça"
-            }
-            cmd.contains("devam et") || cmd.contains("oynat") -> {
-                onAppControl("media_play", ""); reply = "Devam ediliyor"
-            }
-            cmd.contains("duraklat") -> {
-                onAppControl("media_pause", ""); reply = "Duraklatıldı"
-            }
-            cmd.contains("demo") && (cmd.contains("kapat") || cmd.contains("kapalı")) -> {
-                onAppControl("set_demo", "0"); reply = "Demo modu kapatıldı"
-            }
+            cmd.contains("sonraki") || cmd.contains("atla") || cmd.contains("şarkıyı geç") -> { onAppControl("media_next", ""); reply = "Sonraki parça" }
+            cmd.contains("önceki") -> { onAppControl("media_prev", ""); reply = "Önceki parça" }
+            cmd.contains("devam et") -> { onAppControl("media_play", ""); reply = "Devam ediliyor" }
+            cmd.contains("duraklat") -> { onAppControl("media_pause", ""); reply = "Duraklatıldı" }
+            cmd.contains("demo") && (cmd.contains("kapat") || cmd.contains("kapalı")) -> { onAppControl("set_demo", "0"); reply = "Demo modu kapatıldı" }
             cmd.contains("demo") -> { onAppControl("set_demo", "1"); reply = "Demo modu açıldı" }
-            cmd.contains("ses") && (cmd.contains("kıs") || cmd.contains("azalt") || cmd.contains("düşür")) -> {
-                onAppControl("set_volume", "down"); reply = "Ses kısıldı"
-            }
-            cmd.contains("ses") && (cmd.contains("aç") || cmd.contains("artır") || cmd.contains("yükselt")) -> {
-                onAppControl("set_volume", "up"); reply = "Ses açıldı"
-            }
+            cmd.contains("ses") && (cmd.contains("kıs") || cmd.contains("azalt") || cmd.contains("düşür")) -> { onAppControl("set_volume", "down"); reply = "Ses kısıldı" }
+            cmd.contains("ses") && (cmd.contains("aç") || cmd.contains("artır") || cmd.contains("yükselt")) -> { onAppControl("set_volume", "up"); reply = "Ses açıldı" }
             cmd.contains("uyarı") && cmd.contains("kapat") -> { onAppControl("set_alerts", "0"); reply = "Uyarılar kapatıldı" }
             cmd.contains("uyarı") && cmd.contains("aç") -> { onAppControl("set_alerts", "1"); reply = "Uyarılar açıldı" }
             cmd.contains("video") && cmd.contains("kapat") -> { onCloseVideo(); reply = "Video kapatıldı" }
@@ -190,16 +163,6 @@ class DiagVoiceHelper(
             cmd.contains("arıza") && (cmd.contains("açıkla") || cmd.contains("yorum")) -> { executeAction("explain_dtc", ""); explainWithAi("dtc"); return }
             cmd.contains("arıza") || cmd.contains("tarama") || cmd.contains("hata kod") -> { executeAction("scan_dtc", ""); return }
             cmd.contains("test") || cmd.contains("vgt") || cmd.contains("sağlık") -> { executeAction("health_test", ""); return }
-            cmd.contains("youtube music") || cmd.contains("yt music") || cmd.contains("müzik") -> {
-                val q = cmd.replace(Regex("youtube music|yt music|müzik|aç|çal|dinle|te|ten|dan"), "").trim()
-                if (q.length > 2) { onYtVoice(q, true); return }
-                executeAction("open_yt_music", ""); reply = "YouTube Music açıldı"
-            }
-            cmd.contains("youtube") -> {
-                val q = cmd.replace(Regex("youtube|aç|izle|oynat|da|de|dan|den"), "").trim()
-                if (q.length > 2) { onYtVoice(q, false); return }
-                executeAction("open_youtube", ""); reply = "YouTube açıldı"
-            }
             cmd.contains("kapat") || cmd.contains("durdur") || cmd.contains("sus") -> { onAppControl("media_pause", ""); reply = "Durduruldu" }
             cmd.contains("power türk") || cmd.contains("powertürk") -> { executeAction("play_radio", "powerturk"); reply = "PowerTürk açılıyor" }
             cmd.contains("power") -> { executeAction("play_radio", "powerfm"); reply = "Power FM açılıyor" }
@@ -211,7 +174,7 @@ class DiagVoiceHelper(
             cmd.contains("kafa") -> { executeAction("play_radio", "kafaradyo"); reply = "Kafa Radyo açılıyor" }
             cmd.contains("best") -> { executeAction("play_radio", "bestfm"); reply = "Best FM açılıyor" }
             cmd.contains("alem") -> { executeAction("play_radio", "alemfm"); reply = "Alem FM açılıyor" }
-            cmd.contains("kral pop") || cmd.contains("pop") -> { executeAction("play_radio", "kralpop"); reply = "Kral Pop açılıyor" }
+            cmd.contains("kral pop") -> { executeAction("play_radio", "kralpop"); reply = "Kral Pop açılıyor" }
             cmd.contains("fenomen") -> { executeAction("play_radio", "fenomen"); reply = "Radyo Fenomen açılıyor" }
             cmd.contains("voyage") || cmd.contains("voyager") -> { executeAction("play_radio", "voyage"); reply = "Voyage açılıyor" }
             cmd.contains("2000") || cmd.contains("iki bin") -> { executeAction("play_radio", "radyo2000"); reply = "Radyo 2000 açılıyor" }
@@ -224,6 +187,16 @@ class DiagVoiceHelper(
             cmd.contains("sıcaklık") || cmd.contains("hararet") || cmd.contains("hız") || cmd.contains("getz") || cmd.contains("obd") -> {
                 val stats = getStats(); executeAction("tab_obd", "")
                 reply = "Motor suyu ${stats.first} derece, hızınız ${stats.second} kilometre"
+            }
+            cmd.contains("youtube music") || cmd.contains("yt music") || cmd.contains("müzik") || cmd.contains("şarkı") || cmd.contains("çal") || cmd.contains("dinle") -> {
+                val q = cmd.replace(Regex("\\b(youtube|yt|music|müziği|müziğini|müzik|şarkı|şarkısı|aç|çal|dinle|oynat|bana|bir|lütfen)\\b"), "").trim()
+                if (q.length >= 2) { onYtVoice(q, true); return }
+                executeAction("open_yt_music", ""); reply = "YouTube Music açıldı"
+            }
+            cmd.contains("youtube") || cmd.contains("belgesel") || cmd.contains("video") || cmd.contains("film") || cmd.contains("izle") || cmd.contains("aç") -> {
+                val q = cmd.replace(Regex("\\b(youtube|youtubeda|youtube'da|video|videoları|aç|izle|oynat|bana|bir|lütfen)\\b"), "").trim()
+                if (q.length >= 2) { onYtVoice(q, false); return }
+                executeAction("open_youtube", ""); reply = "YouTube açıldı"
             }
         }
         if (reply.isNotEmpty()) { onReplyText(reply); onSpeak(reply) }
