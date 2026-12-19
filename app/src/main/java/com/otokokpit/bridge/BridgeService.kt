@@ -290,7 +290,7 @@ class BridgeService : Service() {
     private fun startForegroundCompat(text: String) {
         val openIntent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notif = Notification.Builder(this, channelId)
-            .setContentTitle("OtoKokpit Çalışıyor").setContentText(text)
+            .setContentTitle("KRAL Çalışıyor").setContentText(text)
             .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(openIntent).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
