@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>KRAL Pro</title>
+<title>KRAL</title>
 <link rel="stylesheet" href="/style.css">
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
 </head>
@@ -29,10 +29,11 @@
       <div id="ldSub" class="ld-sub">Bir kanal veya şarkı seçin</div>
     </div>
     <div>
-      <div class="ld-ctrl">
+      <div class="ld-ctrl" style="gap:11px">
         <button class="c-btn" onclick="mediaSkip(-1)">⏮</button>
         <button id="ldPlay" class="c-btn big" onclick="mediaToggle()">▶</button>
         <button class="c-btn" onclick="mediaSkip(1)">⏭</button>
+        <button class="c-btn" style="background:rgba(220,38,38,0.28);border:1px solid #EF4444;color:#FCA5A5" onclick="stopMedia()" title="Durdur">⏹</button>
       </div>
       <div class="ld-acts" style="margin-top:10px">
         <button class="ld-pill" onclick="openSettings('eq')">🎛 Ses</button>
@@ -80,7 +81,10 @@
         <div id="mbTitle" style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Radyo</div>
         <div id="mbSub" style="font-size:11px;color:var(--muted)">Duraklatıldı</div>
       </div>
-      <button class="c-btn" onclick="mediaSkip(1)">⏭</button>
+      <div style="display:flex;gap:6px;flex-shrink:0">
+        <button class="c-btn" onclick="mediaSkip(1)">⏭</button>
+        <button class="c-btn" style="background:rgba(220,38,38,0.28);border:1px solid #EF4444;color:#FCA5A5" onclick="stopMedia()" title="Durdur">⏹</button>
+      </div>
     </div>
 
     <!-- Quick Bottom POI Bar -->
