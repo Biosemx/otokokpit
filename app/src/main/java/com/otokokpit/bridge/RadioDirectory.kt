@@ -2,6 +2,7 @@ package com.otokokpit.bridge
 
 import android.content.SharedPreferences
 import org.json.JSONArray
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -14,6 +15,15 @@ class RadioDirectory(private val prefs: SharedPreferences) {
         val query: String,
         val defaultUrls: List<String>,
         val color: String
+    )
+
+    data class BrowseRadio(
+        val id: String,
+        val name: String,
+        val url: String,
+        val logo: String,
+        val info: String,
+        val country: String
     )
 
     val stations = listOf(
@@ -83,16 +93,16 @@ class RadioDirectory(private val prefs: SharedPreferences) {
         ), "#4F46E5")
     )
 
+    private val apiHosts = listOf("de1.api.radio-browser.info", "fr1.api.radio-browser.info", "at1.api.radio-browser.info")
+
     fun getUrlsFor(st: RadioStation): List<String> {
-        val cached = (prefs.getString("rcache_${st.id}", "") ?: "")
-            .split("|").filter { it.startsWith("http") }
+        val cached = (prefs.getString("rcache_${st.id}", "") ?: "").split("|").filter { it.startsWith("http") }
         return (cached + st.defaultUrls).distinct()
     }
 
     fun saveWorkingUrl(stationId: String, url: String) {
         val st = stations.firstOrNull { it.id == stationId } ?: return
-        val existing = getUrlsFor(st).filter { it != url }
-        val updated = (listOf(url) + existing).take(5)
+        val updated = (listOf(url) + getUrlsFor(st).filter { it != url }).take(5)
         prefs.edit().putString("rcache_$stationId", updated.joinToString("|")).apply()
     }
 
@@ -101,11 +111,9 @@ class RadioDirectory(private val prefs: SharedPreferences) {
         if (!low.endsWith(".pls") && !low.endsWith(".m3u")) return url
         return try {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5000; readTimeout = 5000
-                setRequestProperty("User-Agent", "Mozilla/5.0")
+                connectTimeout = 5000; readTimeout = 5000; setRequestProperty("User-Agent", "Mozilla/5.0")
             }
-            val text = conn.inputStream.bufferedReader().use { it.readText() }
-            for (line in text.lines()) {
+            for (line in conn.inputStream.bufferedReader().use { it.readText() }.lines()) {
                 val t = line.trim()
                 if (t.startsWith("File1=", true)) return t.substring(6).trim()
                 if (t.startsWith("http", true)) return t
@@ -114,15 +122,50 @@ class RadioDirectory(private val prefs: SharedPreferences) {
         } catch (_: Exception) { url }
     }
 
+    fun browseCategory(cat: String, q: String = ""): JSONArray {
+        val path = when (cat) {
+            "tr" -> "/json/stations/search?countrycode=TR&hidebroken=true&order=clickcount&reverse=true&limit=60"
+            "popular" -> "/json/stations/topclick/40?hidebroken=true"
+            "topvote" -> "/json/stations/topvote/40?hidebroken=true"
+            "tag" -> "/json/stations/search?tag=${URLEncoder.encode(q.ifBlank { "pop" }, "UTF-8")}&hidebroken=true&order=clickcount&reverse=true&limit=40"
+            "country" -> "/json/stations/search?countrycode=${URLEncoder.encode(q.ifBlank { "TR" }, "UTF-8")}&hidebroken=true&order=clickcount&reverse=true&limit=40"
+            else -> "/json/stations/search?name=${URLEncoder.encode(q, "UTF-8")}&hidebroken=true&order=clickcount&reverse=true&limit=40"
+        }
+        for (host in apiHosts) {
+            try {
+                val conn = (URL("https://$host$path").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000; readTimeout = 7000; setRequestProperty("User-Agent", "OtoKokpit/6.0")
+                }
+                val raw = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+                val out = JSONArray()
+                for (i in 0 until raw.length()) {
+                    val o = raw.getJSONObject(i)
+                    val streamUrl = o.optString("url_resolved", "").ifEmpty { o.optString("url", "") }
+                    if (!streamUrl.startsWith("http")) continue
+                    val codec = o.optString("codec", "MP3").ifBlank { "MP3" }
+                    val br = o.optInt("bitrate", 128)
+                    val ctry = o.optString("country", "Türkiye").ifBlank { "Türkiye" }
+                    out.put(JSONObject().apply {
+                        put("id", "rb_" + o.optString("stationuuid", "$i"))
+                        put("name", o.optString("name", "Radyo").trim())
+                        put("url", streamUrl)
+                        put("logo", o.optString("favicon", ""))
+                        put("info", "$ctry • $codec ${if (br > 0) "$br kbps" else ""}".trim())
+                    })
+                }
+                if (out.length() > 0) return out
+            } catch (_: Exception) {}
+        }
+        return JSONArray()
+    }
+
     fun fetchLiveUrlsFromApi(st: RadioStation): List<String> {
-        val hosts = listOf("de1.api.radio-browser.info", "fr1.api.radio-browser.info", "at1.api.radio-browser.info")
         val q = URLEncoder.encode(st.query, "UTF-8")
-        for (host in hosts) {
+        for (host in apiHosts) {
             try {
                 val apiUrl = "https://$host/json/stations/search?name=$q&countrycode=TR&hidebroken=true&order=clickcount&reverse=true&limit=6"
                 val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6000; readTimeout = 6000
-                    setRequestProperty("User-Agent", "OtoKokpit/2.1")
+                    connectTimeout = 6000; readTimeout = 6000; setRequestProperty("User-Agent", "OtoKokpit/6.0")
                 }
                 val arr = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
                 val found = ArrayList<String>()
@@ -143,9 +186,7 @@ class RadioDirectory(private val prefs: SharedPreferences) {
 
     fun refreshAll(): Int {
         var count = 0
-        for (st in stations) {
-            if (fetchLiveUrlsFromApi(st).isNotEmpty()) count++
-        }
+        for (st in stations) if (fetchLiveUrlsFromApi(st).isNotEmpty()) count++
         return count
     }
 }
