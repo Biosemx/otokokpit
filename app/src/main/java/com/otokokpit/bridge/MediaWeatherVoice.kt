@@ -361,26 +361,32 @@ class MediaWeatherVoice(
     }
 
     private fun ytVoiceSearchAndPlay(query: String, audioOnly: Boolean) {
-        if (audioOnly && BridgeService.activeInstance?.launchYtMusicSearch(query) == true) {
-            lastAiReply = "🎵 YouTube Music: $query"; speak("YouTube Music'ten $query çalınıyor")
-            BridgeService.notifyCarUiChanged(); return
-        }
-        pendingTab = if (audioOnly) 6 else 3; pendingUrl = ""; pendingActionId = System.currentTimeMillis()
-        lastAiReply = "YouTube'da '$query' aranıyor..."
+        pendingTab = if (audioOnly) 6 else 3
+        pendingUrl = ""
+        pendingActionId = System.currentTimeMillis()
+        lastAiReply = "'$query' aranıyor..."
         pool.execute {
             try {
                 val first = ytEngine.search(query).firstOrNull()
-                if (first == null) { lastAiReply = "Sonuç bulunamadı."; speak("Sonuç bulunamadı."); return@execute }
+                if (first == null) {
+                    lastAiReply = "Sonuç bulunamadı."; speak("Sonuç bulunamadı."); return@execute
+                }
                 val stream = ytEngine.extractStream(first.url)
                 if (audioOnly || stream.videoUrl.isEmpty()) {
                     playDirectAudio(stream.title, stream.audioUrl, first.thumb, "YouTube Music")
-                    lastAiReply = "🎵 Çalınıyor: ${stream.title}"; speak("${stream.title} çalınıyor")
+                    lastAiReply = "🎵 Çalınıyor: ${stream.title}"
+                    speak("${stream.title} çalınıyor")
                 } else {
-                    stopRadio(); ytPlayVideoId = stream.id; ytPlayVideoUrl = stream.videoUrl
+                    stopRadio()
+                    ytPlayVideoId = stream.id; ytPlayVideoUrl = stream.videoUrl
                     ytPlayTitle = stream.title; ytPlayActionId = System.currentTimeMillis()
-                    lastAiReply = "🎬 Açılıyor: ${stream.title}"; speak("${stream.title} açılıyor")
+                    lastAiReply = "🎬 Açılıyor: ${stream.title}"
+                    speak("${stream.title} açılıyor")
                 }
-            } catch (_: Exception) { lastAiReply = "YouTube yüklenemedi."; speak("YouTube yüklenemedi.") }
+            } catch (_: Exception) {
+                lastAiReply = "YouTube yüklenemedi."
+                speak("YouTube yüklenemedi.")
+            }
             BridgeService.notifyCarUiChanged()
         }
     }
@@ -414,7 +420,6 @@ class MediaWeatherVoice(
         }
     }
 
-    // ============ KONUM & HAVA DURUMU ============
     fun startLocationUpdates() {
         if (autoListen) setAutoListenMode(true)
         refreshLocationNow(null)
@@ -507,7 +512,6 @@ class MediaWeatherVoice(
         80, 81, 82 -> "Sağanak Yağışlı"; 95, 96, 99 -> "Fırtınalı"; else -> "Parçalı Bulutlu"
     }
 
-    // ============ HEY GOOGLE MANTIĞI: TEK SEFERLİK TEMİZ SES & KRAL ============
     fun setAutoListenMode(enabled: Boolean) {
         autoListen = enabled
         prefs.edit().putBoolean("kral_auto", enabled).apply()
