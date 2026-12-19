@@ -13,6 +13,11 @@ class DiagVoiceHelper(
     private val onPlayRadio: (String) -> Unit,
     private val onStopRadio: () -> Unit,
     private val onYtVoice: (query: String, audioOnly: Boolean) -> Unit,
+    private val onCloseVideo: () -> Unit,
+    private val onRefreshRadios: () -> Unit,
+    private val onRefreshWeather: () -> Unit,
+    private val onStopAutoListen: () -> Unit,
+    private val onAppControl: (cmd: String, value: String) -> Unit,
     private val onSpeak: (String) -> Unit,
     private val onReplyText: (String) -> Unit,
     private val onResumeWake: (Long) -> Unit
@@ -78,7 +83,9 @@ class DiagVoiceHelper(
                 if (res != null) {
                     executeAction(res.action, res.target)
                     onReplyText(res.reply)
-                    if (res.action !in listOf("scan_dtc", "health_test", "clear_dtc", "play_yt_video", "play_yt_music")) {
+                    if (res.action == "stop_auto_listen") {
+                        onSpeak(res.reply)
+                    } else if (res.action !in listOf("scan_dtc", "health_test", "clear_dtc", "play_yt_video", "play_yt_music")) {
                         onSpeak(res.reply); onResumeWake(1500L)
                     }
                     return@execute
@@ -96,12 +103,17 @@ class DiagVoiceHelper(
             "tab_radio" -> onUiAction(2, "")
             "tab_diag" -> onUiAction(4, "")
             "open_youtube", "open_yt_music" -> onUiAction(3, "")
-            "play_yt_video" -> {
-                if (target.isNotBlank()) onYtVoice(target, false) else onUiAction(3, "")
-            }
-            "play_yt_music" -> {
-                if (target.isNotBlank()) onYtVoice(target, true) else onUiAction(3, "")
-            }
+            "play_yt_video" -> if (target.isNotBlank()) onYtVoice(target, false) else onUiAction(3, "")
+            "play_yt_music" -> if (target.isNotBlank()) onYtVoice(target, true) else onUiAction(3, "")
+            "close_video" -> onCloseVideo()
+            "set_max_speed" -> onAppControl("set_max_speed", target)
+            "set_max_temp" -> onAppControl("set_max_temp", target)
+            "set_alerts" -> onAppControl("set_alerts", target)
+            "set_demo" -> onAppControl("set_demo", target)
+            "set_volume" -> onAppControl("set_volume", target)
+            "refresh_radios" -> onRefreshRadios()
+            "refresh_weather" -> onRefreshWeather()
+            "stop_auto_listen" -> onStopAutoListen()
             "scan_dtc" -> { onUiAction(4, ""); obd.requestDiag("SCAN", true) }
             "explain_dtc" -> onUiAction(4, "")
             "health_test" -> { onUiAction(4, ""); obd.requestDiag("HEALTH", true) }
@@ -113,6 +125,22 @@ class DiagVoiceHelper(
         val cmd = raw.lowercase(Locale("tr", "TR"))
         var reply = ""
         when {
+            cmd.contains("dinleme") || cmd.contains("uyu") -> {
+                onStopAutoListen(); onReplyText("Dinleme kapatıldı"); onSpeak("Tamam, dinlemeyi kapattım"); return
+            }
+            cmd.contains("demo") && (cmd.contains("kapat") || cmd.contains("kapalı")) -> {
+                onAppControl("set_demo", "0"); reply = "Demo modu kapatıldı"
+            }
+            cmd.contains("demo") -> { onAppControl("set_demo", "1"); reply = "Demo modu açıldı" }
+            cmd.contains("ses") && (cmd.contains("kıs") || cmd.contains("azalt") || cmd.contains("düşür")) -> {
+                onAppControl("set_volume", "down"); reply = "Ses kısıldı"
+            }
+            cmd.contains("ses") && (cmd.contains("aç") || cmd.contains("artır") || cmd.contains("yükselt")) -> {
+                onAppControl("set_volume", "up"); reply = "Ses açıldı"
+            }
+            cmd.contains("uyarı") && cmd.contains("kapat") -> { onAppControl("set_alerts", "0"); reply = "Sesli uyarılar kapatıldı" }
+            cmd.contains("uyarı") && cmd.contains("aç") -> { onAppControl("set_alerts", "1"); reply = "Sesli uyarılar açıldı" }
+            cmd.contains("video") && cmd.contains("kapat") -> { onCloseVideo(); reply = "Video kapatıldı" }
             cmd.contains("kod") && cmd.contains("sil") -> { executeAction("clear_dtc", ""); return }
             cmd.contains("arıza") && (cmd.contains("açıkla") || cmd.contains("yorum")) -> { executeAction("explain_dtc", ""); explainWithAi("dtc"); return }
             cmd.contains("arıza") || cmd.contains("tarama") || cmd.contains("hata kod") -> { executeAction("scan_dtc", ""); return }
