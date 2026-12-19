@@ -10,6 +10,7 @@ import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.CopyOnWriteArrayList
 
 class AiBrain(private val prefs: SharedPreferences) {
@@ -24,6 +25,7 @@ class AiBrain(private val prefs: SharedPreferences) {
     private val history = CopyOnWriteArrayList<Pair<String, String>>()
     @Volatile var isNaturalSpeaking = false
     @Volatile var lastError = ""
+    @Volatile private var cachedTtsModel: String? = null
 
     private fun isGeminiKey(key: String): Boolean =
         key.startsWith("AIza") || key.startsWith("AQ.")
@@ -115,6 +117,88 @@ SADECE şu JSON formatında yanıt ver:
         return result
     }
 
+    private fun discoverGeminiModels(key: String, wantTts: Boolean): List<String> {
+        val found = ArrayList<String>()
+        try {
+            val enc = URLEncoder.encode(key, "UTF-8")
+            val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models?key=$enc").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 7000; readTimeout = 8000
+            }
+            if (conn.responseCode !in 200..299) { conn.disconnect(); return found }
+            val arr = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("models") ?: return found
+            for (i in 0 until arr.length()) {
+                val m = arr.getJSONObject(i)
+                val id = m.optString("name", "").removePrefix("models/")
+                val methods = m.optJSONArray("supportedGenerationMethods")?.toString() ?: ""
+                if (!methods.contains("generateContent")) continue
+                val low = id.lowercase()
+                if (wantTts) {
+                    if (low.contains("tts")) found.add(id)
+                } else {
+                    if (low.contains("flash") && !low.contains("tts") && !low.contains("image") &&
+                        !low.contains("embedding") && !low.contains("audio") && !low.contains("computer-use")
+                    ) {
+                        found.add(id)
+                    }
+                }
+            }
+            found.sortDescending()
+        } catch (_: Exception) {}
+        return found
+    }
+
+    private fun callGemini(key: String, customModel: String, systemPrompt: String, userText: String): String? {
+        val encKey = URLEncoder.encode(key, "UTF-8")
+        val saved = (prefs.getString("ai_discovered_model", "") ?: "").trim()
+        val candidates = LinkedHashSet<String>()
+        if (customModel.isNotEmpty()) candidates.add(customModel.removePrefix("models/"))
+        if (saved.isNotEmpty()) candidates.add(saved)
+        candidates.addAll(listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"))
+
+        fun tryModel(model: String): String? {
+            return try {
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$encKey")
+                val body = JSONObject().apply {
+                    put("contents", JSONArray().put(JSONObject().apply {
+                        put("parts", JSONArray().put(JSONObject().put("text", "$systemPrompt\n\nSürücü: $userText")))
+                    }))
+                    put("generationConfig", JSONObject().apply {
+                        put("temperature", 0.35)
+                        put("responseMimeType", "application/json")
+                    })
+                }
+                val resp = postJson(url, body.toString(), null, 12000)
+                val cand = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
+                val text = cand.getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                prefs.edit().putString("ai_discovered_model", model).apply()
+                text
+            } catch (e: Exception) {
+                lastError = "($model) ${e.message ?: "Hata"}"
+                null
+            }
+        }
+
+        for (model in candidates) {
+            tryModel(model)?.let { return it }
+        }
+
+        // Anahtarin erisebildigi modelleri canli kesfet ve tekrar dene
+        for (model in discoverGeminiModels(key, false).take(6)) {
+            if (model in candidates) continue
+            tryModel(model)?.let { return it }
+        }
+
+        // Son yedek: Google OpenAI uyumlu uc nokta
+        for (model in listOf("gemini-3.5-flash-lite", "gemini-2.5-flash")) {
+            try {
+                return callOpenAiStyle("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", key, model, systemPrompt, userText)
+            } catch (e: Exception) {
+                lastError = e.message ?: "HTTP hatası"
+            }
+        }
+        return null
+    }
+
     fun speakWithGeminiNatural(text: String): Boolean {
         val enabled = prefs.getBoolean("ai_natural_voice", true)
         val key = (prefs.getString("ai_key", "") ?: "").trim()
@@ -122,33 +206,41 @@ SADECE şu JSON formatında yanıt ver:
         val isGem = provider == "gemini" || (provider == "auto" && isGeminiKey(key))
         if (!enabled || !isGem || key.isEmpty() || text.isBlank()) return false
 
+        val encKey = URLEncoder.encode(key, "UTF-8")
         val voiceName = prefs.getString("ai_voice_name", "Kore") ?: "Kore"
-        return try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent")
-            val body = JSONObject().apply {
-                put("contents", JSONArray().put(JSONObject().apply {
-                    put("parts", JSONArray().put(JSONObject().put("text", text)))
-                }))
-                put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.7)
-                    put("responseModalities", JSONArray().put("AUDIO"))
-                    put("speechConfig", JSONObject().apply {
-                        put("voiceConfig", JSONObject().apply {
-                            put("prebuiltVoiceConfig", JSONObject().apply { put("voiceName", voiceName) })
+        val ttsModels = LinkedHashSet<String>()
+        cachedTtsModel?.let { ttsModels.add(it) }
+        ttsModels.add("gemini-2.5-flash-preview-tts")
+        ttsModels.addAll(discoverGeminiModels(key, true).take(3))
+
+        for (model in ttsModels) {
+            try {
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$encKey")
+                val body = JSONObject().apply {
+                    put("contents", JSONArray().put(JSONObject().apply {
+                        put("parts", JSONArray().put(JSONObject().put("text", text)))
+                    }))
+                    put("generationConfig", JSONObject().apply {
+                        put("temperature", 0.7)
+                        put("responseModalities", JSONArray().put("AUDIO"))
+                        put("speechConfig", JSONObject().apply {
+                            put("voiceConfig", JSONObject().apply {
+                                put("prebuiltVoiceConfig", JSONObject().apply { put("voiceName", voiceName) })
+                            })
                         })
                     })
-                })
-            }
-            val resp = postJson(url, body.toString(), null, key, 15000)
-            val part = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
-                .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
-            val b64 = part.getJSONObject("inlineData").getString("data")
-            val pcm = Base64.decode(b64, Base64.DEFAULT)
-            playPcm24k(pcm)
-            true
-        } catch (_: Exception) {
-            false
+                }
+                val resp = postJson(url, body.toString(), null, 15000)
+                val part = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
+                val b64 = part.getJSONObject("inlineData").getString("data")
+                val pcm = Base64.decode(b64, Base64.DEFAULT)
+                cachedTtsModel = model
+                playPcm24k(pcm)
+                return true
+            } catch (_: Exception) {}
         }
+        return false
     }
 
     private fun playPcm24k(pcm: ByteArray) {
@@ -182,31 +274,6 @@ SADECE şu JSON formatında yanıt ver:
         }
     }
 
-    private fun callGemini(key: String, customModel: String, systemPrompt: String, userText: String): String? {
-        val models = if (customModel.isNotEmpty()) listOf(customModel, "gemini-2.5-flash")
-        else listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
-        for (model in models) {
-            try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
-                val body = JSONObject().apply {
-                    put("contents", JSONArray().put(JSONObject().apply {
-                        put("parts", JSONArray().put(JSONObject().put("text", "$systemPrompt\n\nSürücü: $userText")))
-                    }))
-                    put("generationConfig", JSONObject().apply {
-                        put("temperature", 0.35)
-                        put("responseMimeType", "application/json")
-                    })
-                }
-                val resp = postJson(url, body.toString(), null, key, 12000)
-                val cand = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
-                return cand.getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
-            } catch (e: Exception) {
-                lastError = e.message ?: "Gemini hatası"
-            }
-        }
-        return null
-    }
-
     private fun callOpenAiStyle(endpoint: String, key: String, model: String, systemPrompt: String, userText: String): String? {
         val body = JSONObject().apply {
             put("model", model); put("temperature", 0.35)
@@ -216,21 +283,23 @@ SADECE şu JSON formatında yanıt ver:
             })
         }
         val auth = if (key.isNotEmpty()) "Bearer $key" else null
-        val resp = postJson(URL(endpoint), body.toString(), auth, null, 12000)
+        val resp = postJson(URL(endpoint), body.toString(), auth, 12000)
         return JSONObject(resp).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
     }
 
-    private fun postJson(url: URL, payload: String, authHeader: String?, googApiKey: String?, timeoutMs: Int): String {
+    private fun postJson(url: URL, payload: String, authHeader: String?, timeoutMs: Int): String {
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; connectTimeout = 9000; readTimeout = timeoutMs; doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             if (authHeader != null) setRequestProperty("Authorization", authHeader)
-            if (googApiKey != null) setRequestProperty("x-goog-api-key", googApiKey)
         }
         OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
         val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-        val text = stream.bufferedReader().use { it.readText() }
-        if (conn.responseCode !in 200..299) throw RuntimeException("HTTP ${conn.responseCode}")
+        val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        if (conn.responseCode !in 200..299) {
+            val snippet = text.replace("\n", " ").take(100)
+            throw RuntimeException("HTTP ${conn.responseCode}${if (snippet.isNotBlank()) " $snippet" else ""}")
+        }
         return text
     }
 
