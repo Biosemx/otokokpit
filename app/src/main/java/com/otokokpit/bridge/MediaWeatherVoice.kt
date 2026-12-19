@@ -10,6 +10,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -52,7 +53,7 @@ class MediaWeatherVoice(
 
     private val prefs = context.getSharedPreferences("otokokpit", Context.MODE_PRIVATE)
 
-    @Volatile var activeMediaType = "none" // radio | tv | yt | local | none
+    @Volatile var activeMediaType = "none"
     @Volatile var activeRadioId = ""
     @Volatile var activeRadioName = "Seçilmedi"
     @Volatile var activeMediaSub = ""
@@ -60,16 +61,16 @@ class MediaWeatherVoice(
     @Volatile var activeMediaUrl = ""
     @Volatile var radioPlaying = false
 
-    @Volatile var lat = 41.0082
-    @Volatile var lon = 28.9784
+    @Volatile var lat = 0.0
+    @Volatile var lon = 0.0
     @Volatile var hasRealGps = false
-    @Volatile var cityName = "Konum aranıyor..."
+    @Volatile var cityName = "Konum alınıyor..."
     @Volatile var weatherTemp = "--"
     @Volatile var weatherFeels = "--"
     @Volatile var weatherHumidity = "--"
     @Volatile var weatherWind = "--"
     @Volatile var weatherCode = 0
-    @Volatile var weatherDesc = "Güncelleniyor..."
+    @Volatile var weatherDesc = "Bekleniyor..."
 
     @Volatile var voiceState = "idle"
     @Volatile var autoListen = prefs.getBoolean("kral_auto", true)
@@ -99,6 +100,7 @@ class MediaWeatherVoice(
     private var triedLiveLookup = false
     private var speechRecognizer: SpeechRecognizer? = null
     private var wakeEngine: WakeWordEngine? = null
+    private var locationRegistered = false
     @Volatile private var lastWeatherFetch = 0L
     private val locationListener = LocationListener { loc -> updateLocation(loc) }
 
@@ -113,7 +115,7 @@ class MediaWeatherVoice(
         onYtVoice = { q, audioOnly -> ytVoiceSearchAndPlay(q, audioOnly) },
         onCloseVideo = { ytCloseActionId = System.currentTimeMillis() },
         onRefreshRadios = { refreshAllRadios(false) },
-        onRefreshWeather = { pool.execute { fetchWeatherAndCity(true) } },
+        onRefreshWeather = { refreshLocationNow { _, _ -> pool.execute { fetchWeatherAndCity(true) } } },
         onStopAutoListen = { setAutoListenMode(false) },
         onAppControl = onAppControl,
         onSpeak = { speak(it) },
@@ -138,9 +140,7 @@ class MediaWeatherVoice(
                 tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "oto_${System.currentTimeMillis()}")
             }
             if (wasPlaying) {
-                mainHandler.postDelayed({
-                    if (!isAnySpeaking()) exoPlayer?.volume = 1.0f
-                }, if (usedNatural) 250L else 2800L)
+                mainHandler.postDelayed({ if (!isAnySpeaking()) exoPlayer?.volume = 1.0f }, if (usedNatural) 250L else 2800L)
             }
         }
     }
@@ -150,22 +150,16 @@ class MediaWeatherVoice(
     fun speakGreeting(forceTest: Boolean): String {
         val oncePerDay = prefs.getBoolean("greet_once_day", false)
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        if (!forceTest && oncePerDay && prefs.getString("greet_last_date", "") == todayKey) {
-            return "Bugün zaten karşılama yapıldı"
-        }
+        if (!forceTest && oncePerDay && prefs.getString("greet_last_date", "") == todayKey) return "Bugün zaten karşılama yapıldı"
 
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val selam = when (hour) {
-            in 5..11 -> "Günaydın"
-            in 12..17 -> "İyi günler"
-            in 18..22 -> "İyi akşamlar"
-            else -> "İyi geceler"
+            in 5..11 -> "Günaydın"; in 12..17 -> "İyi günler"; in 18..22 -> "İyi akşamlar"; else -> "İyi geceler"
         }
         val name = (prefs.getString("greet_name", "") ?: "").trim()
         val customTpl = (prefs.getString("greet_custom", "") ?: "").trim()
         val bday = (prefs.getString("greet_birthday", "") ?: "").trim()
-        val todayMd = SimpleDateFormat("dd.MM", Locale.US).format(Date())
-        val isBday = bday.isNotEmpty() && bday == todayMd
+        val isBday = bday.isNotEmpty() && bday == SimpleDateFormat("dd.MM", Locale.US).format(Date())
 
         var msg = if (customTpl.isNotEmpty()) {
             customTpl.replace("{selam}", selam, true).replace("{isim}", name, true).replace("  ", " ").trim()
@@ -175,36 +169,27 @@ class MediaWeatherVoice(
         }
         if (isBday) msg += " Doğum günün kutlu olsun!"
 
-        val smartAi = prefs.getBoolean("greet_smart_ai", true)
-        if (smartAi && aiBrain.hasKey()) {
+        if (prefs.getBoolean("greet_smart_ai", true) && aiBrain.hasKey()) {
             pool.execute {
-                val aiPrompt = "Sürücüyü tek kısa cümleyle samimi şekilde karşıla. Temel bilgi: $msg"
-                val aiRes = aiBrain.ask(aiPrompt, getObdStats().third)
+                val aiRes = aiBrain.ask("Sürücüyü tek kısa cümleyle samimi karşıla. Bilgi: $msg", getObdStats().third)
                 val finalMsg = aiRes?.reply?.ifBlank { msg } ?: msg
                 prefs.edit().putString("greet_last_date", todayKey).apply()
-                lastAiReply = finalMsg
-                speak(finalMsg)
+                lastAiReply = finalMsg; speak(finalMsg)
             }
             return "Akıllı karşılama başlatıldı"
         } else {
             prefs.edit().putString("greet_last_date", todayKey).apply()
-            lastAiReply = msg
-            speak(msg)
-            return msg
+            lastAiReply = msg; speak(msg); return msg
         }
     }
 
     fun testAiAssistant(): String {
-        if (!aiBrain.hasKey()) return "API anahtarı girilmemiş. Lütfen önce anahtarınızı kaydedin."
+        if (!aiBrain.hasKey()) return "API anahtarı girilmemiş."
         pool.execute {
             lastAiReply = "Asistan test ediliyor..."
             val res = aiBrain.ask("Kendini tek cümleyle tanıt ve her şeyin hazır olduğunu söyle.", getObdStats().third)
-            if (res != null) {
-                lastAiReply = res.reply
-                speak(res.reply)
-            } else {
-                lastAiReply = "Bağlantı hatası: API anahtarını, seçili servisi veya interneti kontrol edin."
-            }
+            if (res != null) { lastAiReply = res.reply; speak(res.reply) }
+            else lastAiReply = "Bağlantı hatası: API anahtarını veya interneti kontrol edin."
         }
         return "Asistan test ediliyor..."
     }
@@ -239,7 +224,7 @@ class MediaWeatherVoice(
             }
             override fun onPlayerError(error: PlaybackException) {
                 val st = currentStation
-                if (st == null) { activeRadioName = "Ses açılamadı"; radioPlaying = false; BridgeService.notifyCarUiChanged(); return }
+                if (st == null) { activeRadioName = "Yayın açılamadı"; radioPlaying = false; BridgeService.notifyCarUiChanged(); return }
                 if (currentUrlIdx + 1 < candidateUrls.size) {
                     currentUrlIdx++; activeRadioName = "${st.name} (Alternatif ${currentUrlIdx + 1}...)"; startCurrentUrl()
                 } else if (!triedLiveLookup) {
@@ -291,17 +276,12 @@ class MediaWeatherVoice(
     }
 
     fun markTvPlaying(id: String, name: String, url: String, logo: String, audioOnly: Boolean = false) {
-        if (audioOnly) {
-            playRadioUrl(id, name, url, logo, "Canlı TV (Ses)")
-            activeMediaType = "tv"
-            return
-        }
+        if (audioOnly) { playRadioUrl(id, name, url, logo, "Canlı TV (Ses)"); activeMediaType = "tv"; return }
         mainHandler.post {
             currentStation = null
             try { exoPlayer?.stop(); exoPlayer?.clearMediaItems() } catch (_: Exception) {}
             activeMediaType = "tv"; activeRadioId = id; activeRadioName = name
-            activeMediaSub = "Canlı TV"; activeMediaLogo = logo; activeMediaUrl = url
-            radioPlaying = true
+            activeMediaSub = "Canlı TV"; activeMediaLogo = logo; activeMediaUrl = url; radioPlaying = true
             BridgeService.notifyCarUiChanged()
         }
     }
@@ -324,8 +304,7 @@ class MediaWeatherVoice(
         if (audioUrl.isBlank()) return
         mainHandler.post {
             currentStation = null; activeMediaType = "yt"; activeRadioId = "yt"
-            activeRadioName = title; activeMediaSub = sub; activeMediaLogo = logo
-            activeMediaUrl = audioUrl; radioPlaying = true
+            activeRadioName = title; activeMediaSub = sub; activeMediaLogo = logo; activeMediaUrl = audioUrl; radioPlaying = true
             try {
                 val player = ensurePlayer()
                 player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(audioUrl)); player.prepare(); player.playWhenReady = true
@@ -337,8 +316,7 @@ class MediaWeatherVoice(
     fun playLocalMedia(uriStr: String, title: String) {
         mainHandler.post {
             currentStation = null; activeMediaType = "local"; activeRadioId = "local"
-            activeRadioName = title; activeMediaSub = "Telefon Medyası"; activeMediaLogo = ""
-            activeMediaUrl = uriStr; radioPlaying = true
+            activeRadioName = title; activeMediaSub = "Telefon Medyası"; activeMediaLogo = ""; activeMediaUrl = uriStr; radioPlaying = true
             try {
                 val player = ensurePlayer()
                 player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(uriStr)); player.prepare(); player.playWhenReady = true
@@ -349,12 +327,7 @@ class MediaWeatherVoice(
 
     fun seekBySeconds(deltaSec: Int) {
         mainHandler.post {
-            try {
-                exoPlayer?.let { p ->
-                    val next = (p.currentPosition + deltaSec * 1000L).coerceAtLeast(0L)
-                    p.seekTo(next)
-                }
-            } catch (_: Exception) {}
+            try { exoPlayer?.let { p -> p.seekTo((p.currentPosition + deltaSec * 1000L).coerceAtLeast(0L)) } } catch (_: Exception) {}
         }
     }
 
@@ -362,14 +335,11 @@ class MediaWeatherVoice(
         mainHandler.post {
             val p = exoPlayer
             if (p != null && p.mediaItemCount > 0) {
-                if (p.isPlaying) { p.pause(); radioPlaying = false }
-                else { p.play(); radioPlaying = true }
+                if (p.isPlaying) { p.pause(); radioPlaying = false } else { p.play(); radioPlaying = true }
                 BridgeService.notifyCarUiChanged()
-            } else if (activeRadioId.isNotEmpty() && activeMediaType == "radio") {
-                playRadio(activeRadioId)
-            } else {
-                playRadio("powerturk")
-            }
+            } else if (activeRadioId.isNotEmpty() && activeMediaType == "radio" && activeMediaUrl.isNotEmpty()) {
+                playRadioUrl(activeRadioId, activeRadioName, activeMediaUrl, activeMediaLogo, activeMediaSub)
+            } else playRadio("powerturk")
         }
     }
 
@@ -381,39 +351,27 @@ class MediaWeatherVoice(
     }
 
     private fun ytVoiceSearchAndPlay(query: String, audioOnly: Boolean) {
-        if (audioOnly) {
-            val launched = BridgeService.activeInstance?.launchYtMusicSearch(query) == true
-            if (launched) {
-                lastAiReply = "🎵 YouTube Music: $query"
-                speak("YouTube Music'ten $query çalınıyor")
-                BridgeService.notifyCarUiChanged()
-                resumeWakeAfterDelay(1500L)
-                return
-            }
+        if (audioOnly && BridgeService.activeInstance?.launchYtMusicSearch(query) == true) {
+            lastAiReply = "🎵 YouTube Music: $query"; speak("YouTube Music'ten $query çalınıyor")
+            BridgeService.notifyCarUiChanged(); resumeWakeAfterDelay(1500L); return
         }
         pendingTab = if (audioOnly) 6 else 3; pendingUrl = ""; pendingActionId = System.currentTimeMillis()
         lastAiReply = "YouTube'da '$query' aranıyor..."
         pool.execute {
             try {
                 val first = ytEngine.search(query).firstOrNull()
-                if (first == null) {
-                    lastAiReply = "Sonuç bulunamadı."; speak("YouTube'da sonuç bulunamadı."); resumeWakeAfterDelay(1500L); return@execute
-                }
+                if (first == null) { lastAiReply = "Sonuç bulunamadı."; speak("Sonuç bulunamadı."); resumeWakeAfterDelay(1500L); return@execute }
                 val stream = ytEngine.extractStream(first.url)
                 if (audioOnly || stream.videoUrl.isEmpty()) {
                     playDirectAudio(stream.title, stream.audioUrl, first.thumb, "YouTube Music")
                     lastAiReply = "🎵 Çalınıyor: ${stream.title}"; speak("${stream.title} çalınıyor")
                 } else {
-                    stopRadio()
-                    ytPlayVideoId = stream.id; ytPlayVideoUrl = stream.videoUrl
+                    stopRadio(); ytPlayVideoId = stream.id; ytPlayVideoUrl = stream.videoUrl
                     ytPlayTitle = stream.title; ytPlayActionId = System.currentTimeMillis()
                     lastAiReply = "🎬 Açılıyor: ${stream.title}"; speak("${stream.title} açılıyor")
                 }
-            } catch (_: Exception) {
-                lastAiReply = "YouTube yüklenemedi."; speak("YouTube şu an yüklenemedi.")
-            }
-            BridgeService.notifyCarUiChanged()
-            resumeWakeAfterDelay(1500L)
+            } catch (_: Exception) { lastAiReply = "YouTube yüklenemedi."; speak("YouTube yüklenemedi.") }
+            BridgeService.notifyCarUiChanged(); resumeWakeAfterDelay(1500L)
         }
     }
 
@@ -446,29 +404,77 @@ class MediaWeatherVoice(
         }
     }
 
-    @SuppressLint("MissingPermission")
+    // ============ YÜKSEK HASSASİYETLİ KONUM & HAVA DURUMU ============
     fun startLocationUpdates() {
         if (autoListen) setAutoListenMode(true)
+        refreshLocationNow(null)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun refreshLocationNow(onFix: ((Double, Double) -> Unit)? = null) {
         mainHandler.post {
+            val fine = hasPerm(Manifest.permission.ACCESS_FINE_LOCATION)
+            val coarse = hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (!fine && !coarse) {
+                cityName = "Konum İzni Gerekli"
+                weatherDesc = "Ayarlardan izin verin"
+                return@post
+            }
             try {
-                if (!hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) && !hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)) {
-                    cityName = "Konum İzni Yok"; pool.execute { fetchWeatherAndCity(true) }; return@post
-                }
                 val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-                val last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                if (last != null) updateLocation(last) else pool.execute { fetchWeatherAndCity(true) }
-                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 45000L, 250f, locationListener, Looper.getMainLooper())
-                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 60000L, 400f, locationListener, Looper.getMainLooper())
-            } catch (_: Exception) { pool.execute { fetchWeatherAndCity(true) } }
+                val providers = ArrayList<String>()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lm.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
+                    providers.add(LocationManager.FUSED_PROVIDER)
+                }
+                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) providers.add(LocationManager.GPS_PROVIDER)
+                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) providers.add(LocationManager.NETWORK_PROVIDER)
+
+                var bestLast: Location? = null
+                for (p in providers) {
+                    val loc = try { lm.getLastKnownLocation(p) } catch (_: Exception) { null }
+                    if (loc != null && (bestLast == null || loc.time > bestLast.time)) bestLast = loc
+                }
+                if (bestLast != null) {
+                    updateLocation(bestLast)
+                    if (onFix != null && System.currentTimeMillis() - bestLast.time < 90_000L) {
+                        onFix(bestLast.latitude, bestLast.longitude)
+                    }
+                } else {
+                    cityName = "GPS / Konum aranıyor..."
+                }
+
+                if (!locationRegistered) {
+                    for (p in providers) {
+                        try { lm.requestLocationUpdates(p, 15000L, 25f, locationListener, Looper.getMainLooper()); locationRegistered = true }
+                        catch (_: Exception) {}
+                    }
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && providers.isNotEmpty()) {
+                    val primary = providers.first()
+                    try {
+                        lm.getCurrentLocation(primary, null, context.mainExecutor) { fresh ->
+                            if (fresh != null) {
+                                updateLocation(fresh)
+                                onFix?.invoke(fresh.latitude, fresh.longitude)
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {}
         }
     }
 
     private fun updateLocation(loc: Location) {
+        val movedFar = !hasRealGps || (Math.abs(lat - loc.latitude) > 0.005 || Math.abs(lon - loc.longitude) > 0.005)
         lat = loc.latitude; lon = loc.longitude; hasRealGps = true
-        if (System.currentTimeMillis() - lastWeatherFetch > 120000L) pool.execute { fetchWeatherAndCity(false) }
+        if (movedFar || System.currentTimeMillis() - lastWeatherFetch > 120000L) {
+            pool.execute { fetchWeatherAndCity(movedFar) }
+        }
     }
 
     fun fetchWeatherAndCity(force: Boolean) {
+        if (!hasRealGps) return
         if (!force && System.currentTimeMillis() - lastWeatherFetch < 60000L) return
         lastWeatherFetch = System.currentTimeMillis()
         try {
@@ -532,8 +538,7 @@ class MediaWeatherVoice(
 
     private fun triggerFollowUpCapture() {
         mainHandler.postDelayed({
-            if (isAnySpeaking()) triggerFollowUpCapture()
-            else startVoiceRecognition(false)
+            if (isAnySpeaking()) triggerFollowUpCapture() else startVoiceRecognition(false)
         }, 700L)
     }
 
