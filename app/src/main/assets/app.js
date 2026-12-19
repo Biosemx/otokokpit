@@ -1,5 +1,5 @@
 let st = { maxTemp: 102, maxSpeed: 120, voiceAlerts: true, demoMode: false, autoListen: false, speed: 0 };
-let la = -1, ly = -1, rb = false, arm = false, at = null;
+let la = -1, ly = -1, lc = -1, rb = false, arm = false, at = null;
 
 function tab(n) {
   document.querySelectorAll('.tb').forEach((b, i) => b.classList.toggle('on', i === n - 1));
@@ -122,10 +122,7 @@ function openInTabVideo(vidId, videoUrl, title) {
   box.innerHTML = '';
   if (videoUrl) {
     const v = document.createElement('video');
-    v.src = videoUrl;
-    v.controls = true;
-    v.autoplay = true;
-    v.playsInline = true;
+    v.src = videoUrl; v.controls = true; v.autoplay = true; v.playsInline = true;
     v.onerror = () => loadYtEmbed(box, vidId);
     box.appendChild(v);
   } else if (vidId) {
@@ -233,6 +230,12 @@ async function poll() {
       ly = st.ytPlayActionId;
       tab(3);
       openInTabVideo(st.ytPlayVideoId, st.ytPlayVideoUrl, st.ytPlayTitle);
+    }
+
+    if (lc === -1) lc = st.ytCloseActionId || 0;
+    else if (st.ytCloseActionId && st.ytCloseActionId !== lc) {
+      lc = st.ytCloseActionId;
+      ytClose();
     }
   } catch (e) {}
 }
