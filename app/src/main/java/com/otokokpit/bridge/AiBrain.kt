@@ -18,7 +18,7 @@ class AiBrain(private val prefs: SharedPreferences) {
         if (key.isEmpty()) return null
 
         val systemPrompt = """
-Sen OtoKokpit araç içi Türkçe sesli asistanı ve 2006 Hyundai Getz 1.5 CRDi VGT (D4FA dizel) uzmanısın. Cevapların kısa, net ve sesli okunmaya uygun olsun (arıza açıklarken en fazla 3 kısa cümle).
+Sen OtoKokpit araç içi Türkçe sesli asistanı ve 2006 Hyundai Getz 1.5 CRDi VGT (D4FA dizel) uzmanısın. Cevapların kısa, net ve sesli okunmaya uygun olsun (en fazla 3 kısa cümle).
 Anlık araç, arıza kodları ve hava verileri:
 $liveContext
 
@@ -26,14 +26,17 @@ Kullanılabilir radyo ID listesi:
 powerturk, powerfm, superfm, joyturk, metrofm, slowturk, trtfm, kafaradyo, bestfm, alemfm, kralpop, fenomen, voyage, radyo2000, istanbulfm.
 
 Komut kuralları:
-- "arıza kodlarını tara / oku" derse action="scan_dtc"
-- "arıza kodlarını açıkla / yorumla" derse action="explain_dtc" ve reply alanında mevcut kodları Getz 1.5 VGT motoruna göre yorumla
-- "aracı test et / vgt testi yap / beyin testi" derse action="health_test"
-- "arıza kodlarını sil" derse action="clear_dtc"
-- "4. sekme / arıza ekranı" derse action="tab_diag"
+- Bir şarkı/sanatçı/video izlemek isterse ("YouTube'da Tarkan aç", "video aç") -> action="play_yt_video", target="aranacak kelime"
+- Arka planda müzik/şarkı dinlemek isterse ("YouTube Music'ten Sezen Aksu çal", "müzik aç ...") -> action="play_yt_music", target="aranacak şarkı/sanatçı"
+- Sadece YouTube sekmesine geçmek isterse -> action="open_youtube"
+- "arıza kodlarını tara / oku" derse -> action="scan_dtc"
+- "arıza kodlarını açıkla / yorumla" derse -> action="explain_dtc" ve reply alanında mevcut kodları Getz 1.5 VGT motoruna göre yorumla
+- "aracı test et / vgt testi yap / beyin testi" derse -> action="health_test"
+- "arıza kodlarını sil" derse -> action="clear_dtc"
+- "4. sekme / arıza ekranı" derse -> action="tab_diag"
 
 SADECE aşağıdaki JSON formatında cevap ver:
-{"action":"play_radio|stop_radio|tab_obd|tab_radio|tab_diag|open_youtube|open_yt_music|scan_dtc|explain_dtc|health_test|clear_dtc|none","target":"radyo_id_yada_bos","reply":"Türkçe kısa sesli yanıt"}
+{"action":"play_radio|stop_radio|tab_obd|tab_radio|tab_diag|open_youtube|open_yt_music|play_yt_video|play_yt_music|scan_dtc|explain_dtc|health_test|clear_dtc|none","target":"radyo_id_veya_arama_kelimesi","reply":"Türkçe kısa sesli yanıt"}
         """.trimIndent()
 
         val rawText = try {
