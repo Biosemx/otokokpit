@@ -384,7 +384,7 @@ class BridgeService : Service() {
     private fun handleHttp(socket: java.net.Socket) {
         socket.use { s ->
             try {
-                s.soTimeout = 20000
+                s.soTimeout = 25000
                 val parsed = readRequest(s.getInputStream()) ?: return
                 val (reqLine, headers, bodyStr) = parsed
                 val parts = reqLine.split(" ")
@@ -415,6 +415,7 @@ class BridgeService : Service() {
                     "/api/obd/clear" -> { obd.requestDiag("CLEAR", false); writeJsonOk(out) }
                     "/api/obd/health" -> { obd.requestDiag("HEALTH", false); writeJsonOk(out) }
                     "/api/obd/explain" -> { mwv.explainWithAi(query["mode"] ?: "dtc"); writeJsonOk(out) }
+                    "/api/tv/proxy" -> HlsProxy.stream(out, query["u"] ?: "")
                     "/api/tv/list" -> {
                         val list = tvDir.loadChannels(false)
                         val m3uArr = JSONArray(); tvDir.getCustomM3uUrls().forEach { m3uArr.put(it) }
