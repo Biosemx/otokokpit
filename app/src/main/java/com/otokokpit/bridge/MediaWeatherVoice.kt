@@ -111,7 +111,10 @@ class MediaWeatherVoice(
             scheduleWakeResume(900L)
         } else {
             exoPlayer?.volume = 1.0f
-            if (autoListen) wakeEngine?.resume()
+            if (autoListen) {
+                wakeEngine?.resume()
+                if (wakeEngine?.isRunning() != true) setAutoListenMode(true)
+            }
         }
     }
 
@@ -368,25 +371,17 @@ class MediaWeatherVoice(
         pool.execute {
             try {
                 val first = ytEngine.search(query).firstOrNull()
-                if (first == null) {
-                    lastAiReply = "Sonuç bulunamadı."; speak("Sonuç bulunamadı."); return@execute
-                }
+                if (first == null) { lastAiReply = "Sonuç bulunamadı."; speak("Sonuç bulunamadı."); return@execute }
                 val stream = ytEngine.extractStream(first.url)
                 if (audioOnly || stream.videoUrl.isEmpty()) {
                     playDirectAudio(stream.title, stream.audioUrl, first.thumb, "YouTube Music")
-                    lastAiReply = "🎵 Çalınıyor: ${stream.title}"
-                    speak("${stream.title} çalınıyor")
+                    lastAiReply = "🎵 Çalınıyor: ${stream.title}"; speak("${stream.title} çalınıyor")
                 } else {
-                    stopRadio()
-                    ytPlayVideoId = stream.id; ytPlayVideoUrl = stream.videoUrl
+                    stopRadio(); ytPlayVideoId = stream.id; ytPlayVideoUrl = stream.videoUrl
                     ytPlayTitle = stream.title; ytPlayActionId = System.currentTimeMillis()
-                    lastAiReply = "🎬 Açılıyor: ${stream.title}"
-                    speak("${stream.title} açılıyor")
+                    lastAiReply = "🎬 Açılıyor: ${stream.title}"; speak("${stream.title} açılıyor")
                 }
-            } catch (_: Exception) {
-                lastAiReply = "YouTube yüklenemedi."
-                speak("YouTube yüklenemedi.")
-            }
+            } catch (_: Exception) { lastAiReply = "YouTube yüklenemedi."; speak("YouTube yüklenemedi.") }
             BridgeService.notifyCarUiChanged()
         }
     }
@@ -427,18 +422,17 @@ class MediaWeatherVoice(
 
     @SuppressLint("MissingPermission")
     fun refreshLocationNow(onFix: ((Double, Double) -> Unit)? = null) {
+        if (autoListen && hasPerm(Manifest.permission.RECORD_AUDIO) && wakeEngine?.isRunning() != true) {
+            setAutoListenMode(true)
+        }
         mainHandler.post {
             val fine = hasPerm(Manifest.permission.ACCESS_FINE_LOCATION)
             val coarse = hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)
-            if (!fine && !coarse) {
-                cityName = "Konum İzni Gerekli"; weatherDesc = "Ayarlardan izin verin"; return@post
-            }
+            if (!fine && !coarse) { cityName = "Konum İzni Gerekli"; weatherDesc = "Ayarlardan izin verin"; return@post }
             try {
                 val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
                 val providers = ArrayList<String>()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lm.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
-                    providers.add(LocationManager.FUSED_PROVIDER)
-                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lm.allProviders.contains(LocationManager.FUSED_PROVIDER)) providers.add(LocationManager.FUSED_PROVIDER)
                 if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) providers.add(LocationManager.GPS_PROVIDER)
                 if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) providers.add(LocationManager.NETWORK_PROVIDER)
 
@@ -543,8 +537,8 @@ class MediaWeatherVoice(
         if (radioPlaying) exoPlayer?.volume = 0.08f
         lastTranscript = "Kral dinliyor..."
         lastAiReply = "Sizi dinliyorum..."
-        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75).startTone(ToneGenerator.TONE_PROP_BEEP, 110) } catch (_: Exception) {}
-        mainHandler.postDelayed({ startSingleCommandCapture() }, 220L)
+        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55).startTone(ToneGenerator.TONE_PROP_BEEP, 70) } catch (_: Exception) {}
+        mainHandler.postDelayed({ startSingleCommandCapture() }, 40L)
     }
 
     fun startVoiceRecognition(fromAuto: Boolean = false) {
@@ -570,9 +564,8 @@ class MediaWeatherVoice(
 
     private fun triggerFollowUpCapture() {
         mainHandler.postDelayed({
-            if (isAnySpeaking()) triggerFollowUpCapture()
-            else startVoiceRecognition(false)
-        }, 700L)
+            if (isAnySpeaking()) triggerFollowUpCapture() else startVoiceRecognition(false)
+        }, 600L)
     }
 
     private fun startSingleCommandCapture() {
@@ -594,8 +587,8 @@ class MediaWeatherVoice(
                         captureBusy.set(false)
                         exoPlayer?.volume = 1.0f
                         voiceState = "idle"
-                        lastTranscript = "Komut algılanmadı"
-                        scheduleWakeResume(1500L)
+                        lastTranscript = ""
+                        scheduleWakeResume(1200L)
                     }
                     override fun onResults(results: Bundle?) {
                         captureBusy.set(false)
@@ -617,6 +610,8 @@ class MediaWeatherVoice(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 4000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
             }
             voiceState = "listening"
             speechRecognizer?.startListening(intent)
