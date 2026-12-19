@@ -3,100 +3,142 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>OtoKokpit</title>
+<title>OtoKokpit Pro</title>
 <link rel="stylesheet" href="/style.css">
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
 </head>
-<body>
-<div class="top">
-  <div class="tabs">
-    <button class="tb on" onclick="tab(1)">1. OBD2</button>
-    <button class="tb" onclick="tab(2)">2. Radyo</button>
-    <button class="tb" onclick="tab(3)">3. YouTube</button>
-    <button class="tb" onclick="tab(4)">4. Getz OBD</button>
+<body data-pattern="gold">
+
+<div id="shell">
+  <!-- Far-left Quick Rail (Landscape Subviews) -->
+  <div id="rail">
+    <button id="railMic" class="rail-btn gold" onclick="triggerVoice()">🎤</button>
+    <button class="rail-btn" onclick="goView('home')">🏠</button>
   </div>
-  <div class="tools">
-    <div class="pill"><span id="dot" class="dot"></span><span id="otx">Bağlanıyor</span></div>
-    <button id="ab" class="btn aut" onclick="tAuto()">🎧 Kral</button>
-    <button id="mb" class="btn mic" onclick="vGo()">🎤 Konuş</button>
-  </div>
+
+  <!-- Left Fixed Media Card (Torima Landscape) -->
+  <aside id="leftDock">
+    <div>
+      <div class="ld-top">
+        <span class="live-pill"><span class="live-dot"></span>CANLI</span>
+        <span id="ldCat" class="ld-cat">Radyo</span>
+        <button id="ldFav" class="fav-ico" onclick="toggleCurrentFav()">♡</button>
+      </div>
+      <div id="ldArt" class="ld-art" style="margin-top:10px">📻</div>
+      <div id="ldTitle" class="ld-title" style="margin-top:10px">Seçilmedi</div>
+      <div id="ldSub" class="ld-sub">Bir kanal veya şarkı seçin</div>
+    </div>
+    <div>
+      <div class="ld-ctrl">
+        <button class="c-btn" onclick="mediaSkip(-1)">⏮</button>
+        <button id="ldPlay" class="c-btn big" onclick="mediaToggle()">▶</button>
+        <button class="c-btn" onclick="mediaSkip(1)">⏭</button>
+      </div>
+      <div class="ld-acts" style="margin-top:10px">
+        <button class="ld-pill" onclick="openSettings('eq')">🎛 Ses</button>
+        <button class="ld-pill" onclick="openChannelsFromDock()">☰ Kanallar</button>
+        <button id="ldOpenBtn" class="ld-pill hi" onclick="dockOpenClick()">⛶ Aç</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Main Area -->
+  <main id="rightPane">
+    <header id="hdr">
+      <div class="hdr-left">
+        <div id="greetTxt">İyi akşamlar</div>
+        <div id="hdrSub" class="hdr-sub">Yükleniyor...</div>
+      </div>
+
+      <!-- Red-Circled Live Weather Widget -->
+      <div id="wWidget" onclick="refreshWeather()">
+        <span id="wIco">⛅</span>
+        <span id="wTemp">--°</span>
+        <div class="w-meta">
+          <span id="wCity">Konum alınıyor...</span>
+          <span id="wDesc">Güncelleniyor</span>
+        </div>
+      </div>
+
+      <div class="hdr-right">
+        <span id="clockTxt">--:--</span>
+        <button class="hdr-ico" onclick="openSettings('ui')">⚙️</button>
+        <button id="btnMic" class="hdr-ico mic" onclick="triggerVoice()">🎤</button>
+      </div>
+    </header>
+
+    <div id="alertBar"></div>
+    <div id="aiBar"></div>
+
+    <!-- Dynamic View Container -->
+    <section id="viewBox"></section>
+
+    <!-- Portrait Mini Player -->
+    <div id="miniBar">
+      <button id="mbPlay" class="mb-play" onclick="mediaToggle()">▶</button>
+      <div class="mb-info" onclick="openFullPlayer()">
+        <div id="mbTitle" style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Radyo</div>
+        <div id="mbSub" style="font-size:11px;color:var(--muted)">Duraklatıldı</div>
+      </div>
+      <button class="c-btn" onclick="mediaSkip(1)">⏭</button>
+    </div>
+
+    <!-- Quick Bottom POI Bar -->
+    <div id="poiBar">
+      <button class="poi-btn" onclick="poiClick('home')"><span class="poi-ico">🏠</span>Ev</button>
+      <button class="poi-btn" onclick="poiClick('work')"><span class="poi-ico">💼</span>İş</button>
+      <button class="poi-btn" onclick="navGo('benzinlik')"><span class="poi-ico">⛽</span>Benzinlik</button>
+      <button class="poi-btn" onclick="navGo('otopark')"><span class="poi-ico">🅿️</span>Otopark</button>
+    </div>
+
+    <div id="botBar">
+      <div class="bot-pill">
+        <span id="botTitle">Ana ekran</span>
+      </div>
+      <button id="btnEditDash" class="bot-cir" onclick="toggleEditDash()">✏️</button>
+      <button class="bot-cir" onclick="goView('home')">🏠</button>
+    </div>
+  </main>
 </div>
-<div id="al" class="alrt"></div>
-<div id="ai" class="aibar"></div>
-<div class="main">
-  <div id="p1" class="pnl on">
-    <div class="gg">
-      <div id="cT" class="gc"><div class="gl">MOTOR SUYU</div><div><span id="vT" class="gv">--</span> °C</div><div class="bg"><div id="bT" class="bf"></div></div></div>
-      <div id="cS" class="gc"><div class="gl">ARAÇ HIZI</div><div><span id="vS" class="gv">--</span> km/s</div><div class="bg"><div id="bS" class="bf"></div></div></div>
-      <div class="gc"><div class="gl">MOTOR DEVRİ</div><div><span id="vR" class="gv">--</span> RPM</div><div class="bg"><div id="bR" class="bf"></div></div></div>
-      <div class="gc"><div class="gl">AKÜ / GAZ</div><div><span id="vV" class="gv" style="font-size:30px">--</span> V</div><div class="gl">Gaz: <b id="vTh" style="color:#fff">--</b>%</div></div>
+
+<!-- Full-Screen Big Player (Oynatıcı Modu) -->
+<div id="fullPlayer">
+  <div class="fp-top">
+    <div style="display:flex;align-items:center;gap:12px">
+      <button class="back-btn" onclick="closeFullPlayer()">⌄</button>
+      <span id="fpStatus" style="font-size:13px;font-weight:700;color:var(--muted)">CANLI</span>
     </div>
-    <div class="ctr">
-      <div class="lg">Max Su:<button class="mb" onclick="lim('t',-2)">-</button><b id="lT">102°C</b><button class="mb" onclick="lim('t',2)">+</button></div>
-      <div class="lg">Max Hız:<button class="mb" onclick="lim('s',-10)">-</button><b id="lS">120 km</b><button class="mb" onclick="lim('s',10)">+</button></div>
-      <div class="lg"><button id="bA" class="mb on" onclick="tAl()">🔊 Uyarı</button><button id="bD" class="mb" onclick="tDm()">🧪 Demo</button></div>
-    </div>
+    <span id="fpClock" style="font-size:20px;font-weight:700">--:--</span>
   </div>
-  <div id="p2" class="pnl">
-    <div class="sp">
-      <div class="bx">
-        <div id="rg" class="rg"></div>
-        <div class="np"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🎵 <b id="np">Radyo seçin</b></span><div style="display:flex;gap:5px"><button class="mb" style="background:#0369A1" onclick="rRef()">🔄</button><button class="mb" style="background:#991B1B" onclick="rStp()">⏹</button></div></div>
+  <div class="fp-mid">
+    <div id="fpArt" class="fp-art">📻</div>
+    <div class="fp-info">
+      <div id="fpTitle" style="font-size:30px;font-weight:900">Kanal</div>
+      <div id="fpSub" style="font-size:15px;color:var(--muted)">Türk radyoları</div>
+      <div class="ld-ctrl" style="justify-content:flex-start">
+        <button class="c-btn" onclick="mediaSkip(-1)">⏮</button>
+        <button id="fpPlay" class="c-btn big" onclick="mediaToggle()">▶</button>
+        <button class="c-btn" onclick="mediaSkip(1)">⏭</button>
       </div>
-      <div class="bx wb">
-        <div>
-          <div style="display:flex;justify-content:space-between"><b id="wc" style="color:#BFDBFE">📍 Konum...</b><button class="mb" onclick="wRef()">🔄</button></div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0"><div class="wt"><span id="wt">--</span>°</div><div id="wi" style="font-size:44px">⛅</div></div>
-          <div id="wd" style="font-size:16px">Yükleniyor...</div>
-        </div>
-        <div class="ws">
-          <div class="wi"><small style="color:#93C5FD;display:block">HİS</small><b id="wf">--°</b></div>
-          <div class="wi"><small style="color:#93C5FD;display:block">NEM</small><b id="wh">--%</b></div>
-          <div class="wi"><small style="color:#93C5FD;display:block">RÜZGAR</small><b id="ww">--</b></div>
-        </div>
+      <div class="fp-pills">
+        <button id="fpFav" class="s-btn" onclick="toggleCurrentFav()">♡ Favorilere ekle</button>
+        <button class="s-btn" onclick="closeFullPlayer();openSettings('eq')">🎛 Ses</button>
+        <button class="s-btn" onclick="mediaSeek(-10)">⏪ -10s</button>
+        <button class="s-btn" onclick="mediaSeek(10)">⏩ +10s</button>
+        <button class="s-btn" onclick="closeFullPlayer();openChannelsFromDock()">☰ Kaynağa git</button>
+        <button class="s-btn red" onclick="stopMedia()">⏹ Durdur</button>
       </div>
     </div>
   </div>
-  <div id="p3" class="pnl">
-    <div class="yt-bar">
-      <input id="ytQ" class="yt-in" placeholder="Şarkı, sanatçı veya video ara..." onkeydown="if(event.key==='Enter')ytSearch()">
-      <button class="mb" style="background:#2563EB" onclick="ytSearch()">🔍 Ara</button>
-      <button class="mb" onclick="ytSearch('Türkçe Pop Hit')">Pop</button>
-      <button class="mb" onclick="ytSearch('90lar Türkçe')">90lar</button>
-      <button class="mb" onclick="ytSearch('Arabesk Damar')">Arabesk</button>
-      <small id="ytSt" style="color:#94A3B8"></small>
-    </div>
-    <div id="ytAudioBar" class="yt-abar">
-      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b id="ytAudioTxt">Çalıyor...</b></span>
-      <button class="mb" style="background:#991B1B" onclick="rStp()">⏹ Durdur</button>
-    </div>
-    <div id="ytWrap" class="yt-wrap">
-      <div class="yt-head"><b id="ytTitle" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Video</b><button class="mb" style="background:#991B1B" onclick="ytClose()">✖ Kapat</button></div>
-      <div id="ytBox" class="yt-box"></div>
-    </div>
-    <div id="ytList" class="yt-list"><small style="color:#64748B">Arama yapın veya üstteki hazır listelere dokunun (Ya da "Kral YouTube'da Tarkan aç" deyin).</small></div>
-  </div>
-  <div id="p4" class="pnl">
-    <div class="da">
-      <button class="db" style="background:#2563EB" onclick="dGo('scan')">🔍 Arıza Tara</button>
-      <button class="db" style="background:#0F766E" onclick="dGo('health')">🩺 VGT Testi</button>
-      <button class="db" style="background:#7C3AED" onclick="dExp('dtc')">🤖 Gemini Açıkla</button>
-      <button id="bCl" class="db" style="background:#991B1B" onclick="dClr()">🗑️ Kodları Sil</button>
-    </div>
-    <div class="ds"><span>📋 <b id="dm">Getz 1.5 VGT Hazır</b></span><span><span id="ml">🟢 MIL Sönük</span> • <small id="pr" style="color:#94A3B8">Oto</small></span></div>
-    <div class="sp">
-      <div class="bx"><div style="font-size:12px;color:#94A3B8;font-weight:700">MOTOR ECU KODLARI (03/07)</div><div id="dl" class="dl"><small style="color:#64748B">Tarama için "Arıza Tara"ya basın.</small></div></div>
-      <div class="bx">
-        <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:12px;color:#94A3B8">1.5 VGT CANLI</b><button class="mb" style="background:#7C3AED;font-size:11px" onclick="dExp('health')">🤖 Yorumla</button></div>
-        <div class="vg">
-          <div class="vc"><small style="color:#94A3B8">TURBO MAP</small><b id="vm" style="font-size:20px">-- kPa</b></div>
-          <div class="vc"><small style="color:#94A3B8">YAKIT RAYI</small><b id="vr" style="font-size:20px">-- bar</b></div>
-          <div class="vc"><small style="color:#94A3B8">MAF HAVA</small><b id="va" style="font-size:20px">-- g/s</b></div>
-          <div class="vc"><small style="color:#94A3B8">EMME HAVA</small><b id="vi" style="font-size:20px">-- °C</b></div>
-        </div>
-      </div>
-    </div>
-  </div>
+  <div></div>
 </div>
+
+<!-- Reusable Modal -->
+<div id="modalBg" onclick="if(event.target.id==='modalBg')closeModal()">
+  <div id="modalBox"></div>
+</div>
+
+<div id="toast"></div>
 <script src="/app.js"></script>
 </body>
 </html>
