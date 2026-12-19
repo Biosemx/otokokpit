@@ -74,6 +74,13 @@ class BridgeService : Service() {
 
         fun toggleYtMusicPlayPause() {
             activeInstance?.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        fun toggleDemoFromCar() {
+            val srv = activeInstance ?: return
+            srv.obd.demoMode = !srv.obd.demoMode
+            srv.obd.statusText = if (srv.obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."
+            srv.syncStats()
+            notifyCarUiChanged()
+        }    
         }
     }
 
