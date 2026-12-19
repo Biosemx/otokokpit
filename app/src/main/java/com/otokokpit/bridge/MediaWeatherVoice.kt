@@ -137,11 +137,12 @@ class MediaWeatherVoice(
                     } else if (currentStation == null) {
                         radioPlaying = true
                     }
+                    BridgeService.notifyCarUiChanged()
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
                 val st = currentStation
-                if (st == null) { activeRadioName = "Ses açılamadı"; radioPlaying = false; return }
+                if (st == null) { activeRadioName = "Ses açılamadı"; radioPlaying = false; BridgeService.notifyCarUiChanged(); return }
                 if (currentUrlIdx + 1 < candidateUrls.size) {
                     currentUrlIdx++; activeRadioName = "${st.name} (Alternatif ${currentUrlIdx + 1}...)"; startCurrentUrl()
                 } else if (!triedLiveLookup) {
@@ -150,10 +151,10 @@ class MediaWeatherVoice(
                         val live = radioDir.fetchLiveUrlsFromApi(st).map { radioDir.resolvePlsOrM3u(it) }.filter { it !in candidateUrls }
                         mainHandler.post {
                             if (currentStation?.id == st.id && live.isNotEmpty()) { candidateUrls = live; currentUrlIdx = 0; startCurrentUrl() }
-                            else if (currentStation?.id == st.id) { activeRadioName = "${st.name} (Bağlanamadı)"; radioPlaying = false }
+                            else if (currentStation?.id == st.id) { activeRadioName = "${st.name} (Bağlanamadı)"; radioPlaying = false; BridgeService.notifyCarUiChanged() }
                         }
                     }
-                } else { activeRadioName = "${st.name} (Bağlanamadı)"; radioPlaying = false }
+                } else { activeRadioName = "${st.name} (Bağlanamadı)"; radioPlaying = false; BridgeService.notifyCarUiChanged() }
             }
         })
         exoPlayer = player
@@ -164,6 +165,7 @@ class MediaWeatherVoice(
         val st = radioDir.stations.firstOrNull { it.id == id } ?: radioDir.stations.first()
         currentStation = st; activeRadioId = st.id
         activeRadioName = "${st.name} (Bağlanıyor...)"; radioPlaying = true; triedLiveLookup = false
+        BridgeService.notifyCarUiChanged()
         pool.execute {
             val resolved = radioDir.getUrlsFor(st).map { radioDir.resolvePlsOrM3u(it) }.distinct()
             mainHandler.post {
@@ -181,10 +183,21 @@ class MediaWeatherVoice(
                 val player = ensurePlayer()
                 player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(audioUrl)); player.prepare(); player.playWhenReady = true
             } catch (_: Exception) { activeRadioName = "Ses açılamadı"; radioPlaying = false }
+            BridgeService.notifyCarUiChanged()
         }
     }
 
     private fun ytVoiceSearchAndPlay(query: String, audioOnly: Boolean) {
+        if (audioOnly) {
+            val launched = BridgeService.activeInstance?.launchYtMusicSearch(query) == true
+            if (launched) {
+                lastAiReply = "🎵 YouTube Music: $query"
+                speak("YouTube Music'ten $query çalınıyor")
+                BridgeService.notifyCarUiChanged()
+                resumeWakeAfterDelay(1500L)
+                return
+            }
+        }
         pendingTab = 3; pendingUrl = ""; pendingActionId = System.currentTimeMillis()
         lastAiReply = "YouTube'da '$query' aranıyor..."
         pool.execute {
@@ -206,6 +219,7 @@ class MediaWeatherVoice(
             } catch (_: Exception) {
                 lastAiReply = "YouTube yüklenemedi."; speak("YouTube şu an yüklenemedi.")
             }
+            BridgeService.notifyCarUiChanged()
             resumeWakeAfterDelay(1500L)
         }
     }
@@ -216,7 +230,7 @@ class MediaWeatherVoice(
         try {
             val player = ensurePlayer()
             player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(url)); player.prepare(); player.playWhenReady = true
-        } catch (_: Exception) { activeRadioName = "${st.name} (Açılamadı)"; radioPlaying = false }
+        } catch (_: Exception) { activeRadioName = "${st.name} (Açılamadı)"; radioPlaying = false; BridgeService.notifyCarUiChanged() }
     }
 
     fun stopRadio() {
@@ -224,6 +238,7 @@ class MediaWeatherVoice(
             currentStation = null
             try { exoPlayer?.stop(); exoPlayer?.clearMediaItems() } catch (_: Exception) {}
             radioPlaying = false; activeRadioId = ""; activeRadioName = "Durduruldu"
+            BridgeService.notifyCarUiChanged()
         }
     }
 
@@ -233,6 +248,7 @@ class MediaWeatherVoice(
             val count = radioDir.refreshAll()
             if (!radioPlaying) activeRadioName = "$count kanal güncellendi ✓"
             if (speakResult) speak("$count radyo kanalı güncellendi")
+            BridgeService.notifyCarUiChanged()
         }
     }
 
