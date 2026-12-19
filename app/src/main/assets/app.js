@@ -5,6 +5,7 @@ let curSetTab = 'menu';
 let editDash = false;
 let la = -1, ly = -1, lc = -1, lt = -1;
 let tvChannels = [], tvGroup = 'Tümü', tvQuery = '', tvHls = null, customM3u = [];
+let tvCurUrls = [], tvCurIdx = 0, tvCurName = '', tvTryDirect = false;
 let radioScreen = 'menu', radioListTitle = 'Türk radyoları', radioItems = [], radioFilter = '', radioListMode = 'grid';
 let radioCountries = [], radioTags = [];
 let mediaTypeTab = 'audio';
@@ -48,8 +49,7 @@ function updateClock() {
   const h = d.getHours();
   document.getElementById('greetTxt').textContent = h >= 5 && h < 12 ? 'Günaydın' : h >= 12 && h < 18 ? 'İyi günler' : h >= 18 && h < 23 ? 'İyi akşamlar' : 'İyi geceler';
   const dateStr = d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + DAYS[d.getDay()];
-  const playingPart = st.radioPlaying && st.activeRadioName ? ' • Şimdi: ' + st.activeRadioName : '';
-  document.getElementById('hdrSub').textContent = dateStr + playingPart;
+  document.getElementById('hdrSub').textContent = dateStr + (st.radioPlaying && st.activeRadioName ? ' • Şimdi: ' + st.activeRadioName : '');
 }
 
 async function loadPrefs() {
@@ -117,7 +117,6 @@ function goView(v) {
   else if (v === 'favorites') renderFavorites();
   syncDockUi();
 }
-
 function openSettings(sec) {
   curView = 'settings';
   curSetTab = (!sec || sec === 'menu' || sec === 'ui') ? 'menu' : sec;
@@ -125,11 +124,7 @@ function openSettings(sec) {
   document.getElementById('poiBar').style.display = 'none';
   renderSettings(); syncDockUi();
 }
-
-function openSetSection(sec) {
-  curSetTab = sec;
-  renderSettings();
-}
+function openSetSection(sec) { curSetTab = sec; renderSettings(); }
 
 /* ============ HOME GRID ============ */
 function getOrderedCards() {
@@ -222,14 +217,12 @@ function syncDockUi() {
   document.getElementById('fpSub').textContent = st.activeMediaSub || '';
   document.getElementById('fpPlay').textContent = st.radioPlaying ? '⏸' : '▶';
 }
-
 function openChannelsFromDock() {
   if (st.activeMediaType === 'tv') goView('tv');
   else if (st.activeMediaType === 'yt') goView('ytmusic');
   else {
     curView = 'radio'; document.getElementById('rail').classList.add('show'); document.getElementById('poiBar').style.display = 'none';
-    if (radioItems.length) { radioScreen = 'list'; renderRadioView(); }
-    else openRadioCat('tr', 'Türk radyoları');
+    if (radioItems.length) { radioScreen = 'list'; renderRadioView(); } else openRadioCat('tr', 'Türk radyoları');
   }
 }
 function dockOpenClick() {
@@ -253,12 +246,9 @@ async function mediaSkip(dir) {
 function renderRadioView() {
   if (radioScreen === 'menu') {
     document.getElementById('viewBox').innerHTML = `
-      <div class="sub-hdr">
-        <button class="back-btn" onclick="goView('home')">←</button>
-        <div class="sub-ttl">Radyo</div>
+      <div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Radyo</div>
         <input id="rbSearch" class="inp" style="max-width:210px" placeholder="Tüm dünyada ara..." onkeydown="if(event.key==='Enter')openRadioCat('search','Arama: '+this.value,this.value)">
-        <button class="p-btn" onclick="openRadioCat('search','Arama',document.getElementById('rbSearch').value)">🔍</button>
-      </div>
+        <button class="p-btn" onclick="openRadioCat('search','Arama',document.getElementById('rbSearch').value)">🔍</button></div>
       <div class="set-menu-list">
         <button class="set-menu-card" style="--c-tint:rgba(217,180,91,0.16);--c-badge:rgba(217,180,91,0.22)" onclick="openRadioCat('tr','Türk radyoları')"><span class="smc-ico">📻</span><div class="smc-info"><div class="smc-ttl">Türk radyoları</div><div class="smc-sub">Türkiye'nin canlı çalışan istasyonları</div></div><span class="smc-arr">›</span></button>
         <button class="set-menu-card" style="--c-tint:rgba(20,184,166,0.14);--c-badge:rgba(20,184,166,0.22)" onclick="openRadioCat('popular','Popüler')"><span class="smc-ico">📈</span><div class="smc-info"><div class="smc-ttl">Popüler</div><div class="smc-sub">En çok dinlenen radyolar</div></div><span class="smc-arr">›</span></button>
@@ -402,7 +392,7 @@ async function dClr() {
   clearTimeout(clearTmr); clearArm = false; b.textContent = '🗑️ Kodları Sil'; await fetch('/api/obd/clear'); toast('Kodlar siliniyor...'); poll();
 }
 
-/* ============ CANLI TV ============ */
+/* ============ CANLI TV (CORS-SIZ PROXY + OTOMATİK YEDEK ATLAMA) ============ */
 async function renderTvView() {
   document.getElementById('viewBox').innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Türkiye Kanalları</div><input class="inp" style="max-width:200px" placeholder="Kanal ara..." oninput="tvQuery=this.value;renderTvGrid()"><button class="s-btn" onclick="openM3uModal()">＋ M3U</button><button class="s-btn" onclick="refreshTvList()">🔄</button></div><div id="tvVidWrap" style="display:none;flex-direction:column;gap:6px"><div class="set-row"><b id="tvNowTitle">Canlı TV</b><div style="display:flex;gap:6px"><button class="s-btn" onclick="tvSwitchAudioOnly()">🔊 Sadece Ses</button><button class="s-btn red" onclick="closeTvVideo()">✖ Kapat</button></div></div><div class="vid-box"><video id="tvVid" controls autoplay playsinline></video></div></div><div id="tvCats" class="chip-row"></div><div id="tvGrid" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
   if (!tvChannels.length) await loadTvList(false);
@@ -417,26 +407,75 @@ function renderTvCats() {
 function renderTvGrid() {
   const grid = document.getElementById('tvGrid'); if (!grid) return;
   const q = tvQuery.trim().toLowerCase();
-  const list = tvChannels.filter(c => (tvGroup === 'Tümü' || c.group === tvGroup) && (!q || c.name.toLowerCase().includes(q))).slice(0, 80);
+  const list = tvChannels.filter(c => (tvGroup === 'Tümü' || c.group === tvGroup) && (!q || c.name.toLowerCase().includes(q))).slice(0, 120);
   if (!list.length) { grid.innerHTML = '<small style="color:var(--muted)">Kanal bulunamadı.</small>'; return; }
   grid.innerHTML = list.map(c => {
     const on = st.activeMediaType === 'tv' && st.activeRadioId === c.id;
     const f = isFav(c.id);
-    return '<div class="ch-card' + (on ? ' on' : '') + '" onclick="playTvChannel(\'' + esc(c.id) + '\')">' + (on ? '<span class="ch-tag">ÇALIYOR</span>' : '') + '<button class="ch-fav" onclick="event.stopPropagation();toggleFavById(\'tv\',\'' + esc(c.id) + '\')">' + (f ? '♥' : '♡') + '</button><div class="ch-logo">' + (c.logo ? '<img src="' + esc(c.logo) + '" onerror="this.remove()">' : esc(c.name.slice(0, 3))) + '</div><div class="ch-name">' + esc(c.name) + '</div><div class="ch-info">' + esc(c.group) + '</div></div>';
+    return '<div class="ch-card' + (on ? ' on' : '') + '" onclick="playTvChannel(\'' + esc(c.id) + '\')">' + (on ? '<span class="ch-tag">ÇALIYOR</span>' : '') + '<button class="ch-fav" onclick="event.stopPropagation();toggleFavById(\'tv\',\'' + esc(c.id) + '\')">' + (f ? '♥' : '♡') + '</button><div class="ch-logo">' + (c.logo ? '<img src="' + esc(c.logo) + '" onerror="this.remove()">' : esc(c.name.slice(0, 3))) + '</div><div class="ch-name">' + esc(c.name) + '</div><div class="ch-info">' + esc(c.group) + (c.urls && c.urls.length > 1 ? ' • ' + c.urls.length + ' kaynak' : '') + '</div></div>';
   }).join('');
 }
 function toggleFavById(t, id) { const c = tvChannels.find(x => x.id === id); if (c) toggleFavItem({ id: c.id, name: c.name, type: 'tv', url: c.url, logo: c.logo || '' }); }
 function destroyTvHls() { if (tvHls) { tvHls.destroy(); tvHls = null; } }
-function closeTvVideo() { destroyTvHls(); const w = document.getElementById('tvVidWrap'); if (w) w.style.display = 'none'; const v = document.getElementById('tvVid'); if (v) { v.pause(); v.src = ''; } }
+function closeTvVideo() { destroyTvHls(); const w = document.getElementById('tvVidWrap'); if (w) w.style.display = 'none'; const v = document.getElementById('tvVid'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } }
+
+function tryTvSource() {
+  const v = document.getElementById('tvVid');
+  const ttl = document.getElementById('tvNowTitle');
+  if (!v || !tvCurUrls.length) return;
+
+  if (tvCurIdx >= tvCurUrls.length) {
+    if (!tvTryDirect) {
+      tvTryDirect = true; tvCurIdx = 0;
+    } else {
+      if (ttl) ttl.textContent = '❌ ' + tvCurName + ' (Yanıt vermiyor)';
+      toast(tvCurName + ' şu an yayın vermiyor');
+      return;
+    }
+  }
+
+  const rawUrl = tvCurUrls[tvCurIdx];
+  const srcUrl = tvTryDirect ? rawUrl : ('/api/tv/proxy?u=' + encodeURIComponent(rawUrl));
+  if (ttl) ttl.textContent = '📺 ' + tvCurName + (tvCurIdx > 0 || tvTryDirect ? ' (Yedek ' + (tvCurIdx + 1) + ')' : '');
+
+  destroyTvHls();
+  v.onerror = null;
+
+  let failed = false;
+  const onFail = () => {
+    if (failed) return;
+    failed = true;
+    tvCurIdx++;
+    tryTvSource();
+  };
+
+  if (window.Hls && Hls.isSupported() && rawUrl.toLowerCase().includes('.m3u8')) {
+    tvHls = new Hls({ enableWorker: true, lowLatencyMode: false, maxBufferLength: 20, manifestLoadingTimeOut: 9000, fragLoadingTimeOut: 12000 });
+    tvHls.on(Hls.Events.ERROR, (ev, data) => { if (data && data.fatal) onFail(); });
+    tvHls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
+    tvHls.loadSource(srcUrl);
+    tvHls.attachMedia(v);
+  } else {
+    v.onerror = onFail;
+    v.src = srcUrl;
+    v.play().catch(() => {});
+  }
+}
+
 async function playTvChannel(id, directObj) {
   const c = directObj || tvChannels.find(x => x.id === id); if (!c) return;
-  if (prefs.hideVideoSpeed && st.speed >= 20) { toast('20 km/s üzeri: TV ses modunda'); await fetch('/api/tv/play?audioOnly=1&id=' + encodeURIComponent(c.id) + '&name=' + encodeURIComponent(c.name) + '&url=' + encodeURIComponent(c.url) + '&logo=' + encodeURIComponent(c.logo || '')); poll(); return; }
-  await fetch('/api/tv/play?audioOnly=0&id=' + encodeURIComponent(c.id) + '&name=' + encodeURIComponent(c.name) + '&url=' + encodeURIComponent(c.url) + '&logo=' + encodeURIComponent(c.logo || ''));
-  const w = document.getElementById('tvVidWrap'), v = document.getElementById('tvVid');
-  if (w && v) {
-    w.style.display = 'flex'; document.getElementById('tvNowTitle').textContent = '📺 ' + c.name; destroyTvHls();
-    if (window.Hls && Hls.isSupported() && c.url.includes('.m3u8')) { tvHls = new Hls(); tvHls.loadSource(c.url); tvHls.attachMedia(v); tvHls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {})); }
-    else { v.src = c.url; v.play().catch(() => {}); }
+  const urls = (c.urls && c.urls.length) ? c.urls.slice() : [c.url];
+  if (prefs.hideVideoSpeed && st.speed >= 20) {
+    toast('20 km/s üzeri: TV ses modunda');
+    await fetch('/api/tv/play?audioOnly=1&id=' + encodeURIComponent(c.id) + '&name=' + encodeURIComponent(c.name) + '&url=' + encodeURIComponent(urls[0]) + '&logo=' + encodeURIComponent(c.logo || ''));
+    poll(); return;
+  }
+  await fetch('/api/tv/play?audioOnly=0&id=' + encodeURIComponent(c.id) + '&name=' + encodeURIComponent(c.name) + '&url=' + encodeURIComponent(urls[0]) + '&logo=' + encodeURIComponent(c.logo || ''));
+  const w = document.getElementById('tvVidWrap');
+  if (w) {
+    w.style.display = 'flex';
+    tvCurUrls = urls; tvCurIdx = 0; tvCurName = c.name; tvTryDirect = false;
+    tryTvSource();
   }
   poll(); renderTvGrid();
 }
@@ -523,11 +562,10 @@ async function playFavIdx(i) {
 }
 async function removeFavIdx(i) { const favs = getFavs(); favs.splice(i, 1); await savePrefs({ favorites: JSON.stringify(favs) }); renderFavorites(); }
 
-/* ============ MOLA TARZI DİKEY AYAR KARTLARI ============ */
+/* ============ DİKEY AYAR KARTLARI ============ */
 function renderSettings() {
   const titles = { menu: 'Ayarlar', ui: 'Arayüz', ai: 'Ses ve asistan', eq: 'Ses ve ekolayzır', home_cfg: 'Ana ekran', drive: 'Sürüş ve navigasyon', sys: 'Bağlantı ve izin denetimi', backup: 'Yedekleme ve geri yükleme' };
   document.getElementById('botTitle').textContent = titles[curSetTab] || 'Ayarlar';
-
   if (curSetTab === 'menu') {
     const cards = [
       ['ui', '⚙️', 'Arayüz', 'Kokpit teması ve desen seçimi', 'rgba(59,130,246,0.16)', 'rgba(59,130,246,0.28)'],
@@ -538,18 +576,10 @@ function renderSettings() {
       ['sys', '🔌', 'Bağlantı ve izin denetimi', 'Vgate cihazı, konum, mikrofon, pil ve sistem ayarları', 'rgba(16,185,129,0.18)', 'rgba(16,185,129,0.26)'],
       ['backup', '💾', 'Yedekleme ve geri yükleme', 'Tüm ayar, favori ve adresleri dışa/içe aktar', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.24)']
     ];
-    document.getElementById('viewBox').innerHTML =
-      '<div class="set-menu-list">' +
-      cards.map(([k, ic, t, s, ti, bd]) =>
-        '<button class="set-menu-card" style="--c-tint:' + ti + ';--c-badge:' + bd + '" onclick="openSetSection(\'' + k + '\')">' +
-        '<span class="smc-ico">' + ic + '</span><div class="smc-info"><div class="smc-ttl">' + t + '</div><div class="smc-sub">' + s + '</div></div><span class="smc-arr">›</span></button>'
-      ).join('') + '</div>';
+    document.getElementById('viewBox').innerHTML = '<div class="set-menu-list">' + cards.map(([k, ic, t, s, ti, bd]) => '<button class="set-menu-card" style="--c-tint:' + ti + ';--c-badge:' + bd + '" onclick="openSetSection(\'' + k + '\')"><span class="smc-ico">' + ic + '</span><div class="smc-info"><div class="smc-ttl">' + t + '</div><div class="smc-sub">' + s + '</div></div><span class="smc-arr">›</span></button>').join('') + '</div>';
     return;
   }
-
-  document.getElementById('viewBox').innerHTML =
-    '<div class="sub-hdr"><button class="back-btn" onclick="openSetSection(\'menu\')">←</button><div class="sub-ttl">' + (titles[curSetTab] || 'Ayarlar') + '</div></div>' +
-    '<div id="setBody" class="set-body"></div>';
+  document.getElementById('viewBox').innerHTML = '<div class="sub-hdr"><button class="back-btn" onclick="openSetSection(\'menu\')">←</button><div class="sub-ttl">' + (titles[curSetTab] || 'Ayarlar') + '</div></div><div id="setBody" class="set-body"></div>';
   renderSetBody();
 }
 
