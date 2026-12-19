@@ -2,10 +2,12 @@ package com.otokokpit.bridge
 
 import android.Manifest
 import android.app.*
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -21,6 +23,7 @@ import java.net.URLDecoder
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 class BridgeService : Service() {
 
@@ -69,16 +72,56 @@ class BridgeService : Service() {
             onAlertCheck = { syncStats(); checkAndSpeakAlerts() },
             onDiagComplete = { type, summary -> mwv.onObdDiagComplete(type, summary) }
         )
-        mwv = MediaWeatherVoice(this, mainHandler, pool, aiBrain, radioDir, obd, ytEngine) {
-            val dtcsStr = if (obd.dtcList.isEmpty()) "Yok" else obd.dtcList.joinToString(", ") { "${it.code} (${it.desc})" }
-            val ctx = "Araç: 2006 Hyundai Getz 1.5 CRDi VGT | Hız: ${obd.speed} km/s, Su: ${obd.coolantTemp} °C, Devir: ${obd.rpm} RPM, Akü: ${"%.1f".format(Locale.US, obd.voltage)} V, Turbo MAP: ${obd.mapKpa} kPa, Yakıt Rayı: ${obd.railBar} bar, MAF: ${"%.1f".format(Locale.US, obd.mafGs)} g/s, Emme Havası: ${obd.iatTemp} °C, MIL: ${if (obd.milOn) "YANIK" else "Sönük"}, Kodlar: $dtcsStr | Konum: ${mwv.cityName}, Hava: ${mwv.weatherTemp} °C (${mwv.weatherDesc}), Çalan: ${mwv.activeRadioName}"
-            Triple(obd.coolantTemp, obd.speed, ctx)
-        }
+        mwv = MediaWeatherVoice(
+            context = this, mainHandler = mainHandler, pool = pool,
+            aiBrain = aiBrain, radioDir = radioDir, obd = obd, ytEngine = ytEngine,
+            getObdStats = {
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val volPct = ((am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100.0) / maxV).roundToInt()
+                val dtcsStr = if (obd.dtcList.isEmpty()) "Yok" else obd.dtcList.joinToString(", ") { "${it.code} (${it.desc})" }
+                val ctx = "Araç: 2006 Hyundai Getz 1.5 CRDi VGT | Hız: ${obd.speed} km/s, Su: ${obd.coolantTemp} °C, Devir: ${obd.rpm} RPM, Akü: ${"%.1f".format(Locale.US, obd.voltage)} V, Turbo MAP: ${obd.mapKpa} kPa, Yakıt Rayı: ${obd.railBar} bar, MAF: ${"%.1f".format(Locale.US, obd.mafGs)} g/s, Emme: ${obd.iatTemp} °C, MIL: ${if (obd.milOn) "YANIK" else "Sönük"}, Kodlar: $dtcsStr | Ayarlar: MaxHız=$maxSpeed km/s, MaxSu=$maxTemp °C, Uyarılar=${if (voiceAlertsEnabled) "Açık" else "Kapalı"}, Demo=${if (obd.demoMode) "Açık" else "Kapalı"}, Ses=%$volPct | Konum: ${mwv.cityName}, Hava: ${mwv.weatherTemp} °C (${mwv.weatherDesc}), Çalan: ${mwv.activeRadioName}"
+                Triple(obd.coolantTemp, obd.speed, ctx)
+            },
+            onAppControl = { cmd, value -> handleAppControl(cmd, value) }
+        )
 
         alive.set(true); isRunning = true
         startHttpServer()
         obd.start(pool, alive)
         mwv.startLocationUpdates()
+    }
+
+    private fun handleAppControl(cmd: String, value: String) {
+        when (cmd) {
+            "set_max_speed" -> value.toIntOrNull()?.let {
+                maxSpeed = it.coerceIn(40, 240); prefs.edit().putInt("max_speed", maxSpeed).apply()
+            }
+            "set_max_temp" -> value.toIntOrNull()?.let {
+                maxTemp = it.coerceIn(70, 130); prefs.edit().putInt("max_temp", maxTemp).apply()
+            }
+            "set_alerts" -> {
+                voiceAlertsEnabled = (value == "1" || value == "true" || value == "on")
+                prefs.edit().putBoolean("voice_alerts", voiceAlertsEnabled).apply()
+            }
+            "set_demo" -> {
+                val on = (value == "1" || value == "true" || value == "on")
+                obd.demoMode = on
+                obd.statusText = if (on) "Demo Modu Aktif" else "Bağlanıyor..."
+            }
+            "set_volume" -> {
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val curV = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                val targetV = when (value.lowercase(Locale.US)) {
+                    "up" -> (curV + (maxV / 5).coerceAtLeast(1)).coerceAtMost(maxV)
+                    "down" -> (curV - (maxV / 5).coerceAtLeast(1)).coerceAtLeast(0)
+                    "mute" -> 0
+                    else -> value.toIntOrNull()?.let { ((it.coerceIn(0, 100) * maxV) / 100.0).roundToInt() } ?: curV
+                }
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, targetV, 0)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -205,11 +248,8 @@ class BridgeService : Service() {
                         val type = query["type"] ?: "audio"
                         val resJson = try {
                             val stream = ytEngine.extractStream(url)
-                            if (type == "audio") {
-                                mwv.playDirectAudio(stream.title, stream.audioUrl)
-                            } else {
-                                mwv.stopRadio()
-                            }
+                            if (type == "audio") mwv.playDirectAudio(stream.title, stream.audioUrl)
+                            else mwv.stopRadio()
                             JSONObject().apply {
                                 put("ok", true); put("id", stream.id); put("title", stream.title)
                                 put("audioUrl", stream.audioUrl); put("videoUrl", stream.videoUrl)
@@ -275,6 +315,7 @@ class BridgeService : Service() {
             put("pendingUrl", mwv.pendingUrl); put("pendingActionId", mwv.pendingActionId)
             put("ytPlayVideoId", mwv.ytPlayVideoId); put("ytPlayVideoUrl", mwv.ytPlayVideoUrl)
             put("ytPlayTitle", mwv.ytPlayTitle); put("ytPlayActionId", mwv.ytPlayActionId)
+            put("ytCloseActionId", mwv.ytCloseActionId)
         }
     }
 }
