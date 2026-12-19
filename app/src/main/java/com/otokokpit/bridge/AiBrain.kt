@@ -1,90 +1,180 @@
 package com.otokokpit.bridge
 
 import android.content.SharedPreferences
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.CopyOnWriteArrayList
 
 class AiBrain(private val prefs: SharedPreferences) {
 
-    data class AiResult(val action: String, val target: String, val reply: String)
+    data class AiResult(
+        val action: String,
+        val target: String,
+        val reply: String,
+        val expectReply: Boolean = false
+    )
 
-    fun hasKey(): Boolean = !(prefs.getString("ai_key", "") ?: "").trim().isEmpty()
+    private val history = CopyOnWriteArrayList<Pair<String, String>>()
+    @Volatile var isNaturalSpeaking = false
+
+    fun hasKey(): Boolean {
+        val provider = prefs.getString("ai_provider", "gemini") ?: "gemini"
+        if (provider == "custom") return !(prefs.getString("ai_custom_url", "") ?: "").trim().isEmpty()
+        return !(prefs.getString("ai_key", "") ?: "").trim().isEmpty()
+    }
+
+    fun clearMemory() {
+        history.clear()
+    }
 
     fun ask(userText: String, liveContext: String): AiResult? {
         val key = (prefs.getString("ai_key", "") ?: "").trim()
-        if (key.isEmpty()) return null
+        val provider = prefs.getString("ai_provider", "auto") ?: "auto"
+        val customModel = (prefs.getString("ai_model", "") ?: "").trim()
+        val customUrl = (prefs.getString("ai_custom_url", "") ?: "").trim()
+        val userName = (prefs.getString("greet_name", "") ?: "").trim()
 
+        if (provider != "custom" && key.isEmpty()) return null
+        if (provider == "custom" && customUrl.isEmpty()) return null
+
+        val memBlock = if (history.isEmpty()) "Yok" else history.takeLast(6).joinToString("\n") { "${it.first}: ${it.second}" }
         val systemPrompt = """
 Sen OtoKokpit araç içi Türkçe sesli asistanı ve 2006 Hyundai Getz 1.5 CRDi VGT (D4FA dizel) uzmanısın.
-Sürücü seninle mecazlı, argo, duygusal veya dolaylı konuşabilir. Her zaman asıl niyeti çöz ve uygun aksiyonu seç. Cevapların kısa, samimi ve sesli okunmaya uygun olsun (en fazla 3 kısa cümle).
+${if (userName.isNotEmpty()) "Sürücünün adı: $userName." else ""}
+Sürücü mecazlı, argo, duygusal veya dolaylı konuşabilir. Her zaman asıl niyeti çöz. Cevapların kısa, doğal, samimi ve sesli okunmaya uygun olsun (en fazla 3 kısa cümle).
+
+Önceki kısa sohbet hafızası:
+$memBlock
 
 Anlık araç, ayarlar, arıza kodları ve hava verileri:
 $liveContext
 
 Radyo ID ve Tarzları:
-- powerturk: Türkçe pop, güncel hareketli
-- powerfm: Yabancı pop, enerjik
-- superfm: Türkçe pop hit
-- joyturk: Sakin, romantik Türkçe slow
-- metrofm: Yabancı hit, canlı
-- slowturk: Duygusal, damar, Türkçe slow
-- trtfm: Karışık, nostalji, aile
-- kafaradyo: Sohbet, muhabbet, alternatif
-- bestfm: Popüler müzik ve sohbet
-- alemfm: Eğlenceli pop
-- kralpop: Türkçe pop
-- fenomen: Club, çok hareketli, uykuyu açan yabancı/remix
-- voyage: Kafa dinlemelik, enstrümantal, sakin dünya müziği
-- radyo2000: Arabesk, fantezi, efkarlı/damar
-- istanbulfm: Karışık Türkçe nostalji/pop
+powerturk (Türkçe pop), powerfm (yabancı pop), superfm (Türkçe pop), joyturk (sakin slow), metrofm (yabancı hit), slowturk (duygusal slow), trtfm (karışık nostalji), kafaradyo (sohbet/alternatif), bestfm (popüler/sohbet), alemfm (eğlenceli pop), kralpop (Türkçe pop), fenomen (club/enerjik), voyage (kafa dinlemelik/ambient), radyo2000 (arabesk/damar), istanbulfm (Türkçe karışık).
 
-Tüm Aksiyon Kuralları:
-- Radyo aç ("efkarlandım"->radyo2000, "uykum geldi"->fenomen, "sakin"->voyage/joyturk vb.) -> action="play_radio", target="radyo_id"
-- Radyoyu kapat ("radyoyu kapat / radyoyu sustur") -> action="stop_radio"
-- YT Music'ten şarkı/sanatçı çal ("YT Music'ten Tarkan çal / arka planda ... çal") -> action="play_yt_music", target="şarkı veya sanatçı"
-- YouTube video izle ("YouTube'da ... aç") -> action="play_yt_video", target="arama kelimesi"
-- Medya durdur/devam/geç ("durdur / duraklat / kafam şişti" -> action="media_pause"; "devam et / oynat" -> action="media_play"; "sonraki / şarkıyı geç / atla" -> action="media_next"; "önceki şarkı" -> action="media_prev")
-- Açık videoyu kapat -> action="close_video"
-- Sekme değiştir -> action="tab_obd", "tab_radio", "open_youtube", "tab_diag"
-- Hız limiti ayarla -> action="set_max_speed", target="40-240"
-- Hararet limiti ayarla -> action="set_max_temp", target="70-130"
-- Sesli uyarıları aç/kapa -> action="set_alerts", target="1" veya "0"
-- Demo modu aç/kapa -> action="set_demo", target="1" veya "0"
-- Ses seviyesi -> action="set_volume", target="up", "down", "mute" veya "0-100"
-- Radyo/Hava güncelle -> action="refresh_radios" veya "refresh_weather"
-- Kral dinlemeyi kapat ("Kral uyu / mikrofonu kapat") -> action="stop_auto_listen"
-- Getz VGT Testi ("araba çekmiyor / tekliyor / sağlığına bak / test et") -> action="health_test"
-- Arıza tara ("lamba yandı / arıza var mı / kodları oku") -> action="scan_dtc"
-- Arıza açıkla ("bu kod ne demek / açıkla") -> action="explain_dtc"
-- Arıza sil ("kodları temizle / lambayı söndür") -> action="clear_dtc"
-- Sohbet, şaka, anlık veri yorumu -> action="none"
+Aksiyonlar:
+- Radyo aç -> play_radio (target=radyo_id) | Radyo kapat -> stop_radio
+- TV aç -> play_tv (target=kanal adı, örn "TRT 1", "Star TV", "NTV")
+- YT Music'ten çal -> play_yt_music (target=şarkı/sanatçı) | YouTube video -> play_yt_video (target=arama)
+- Medya kontrol -> media_pause, media_play, media_next, media_prev, close_video
+- Navigasyon -> nav_go (target="home"|"work"|"benzinlik"|"otopark"|"dinlenme"|"sarj"|adres)
+- Park yeri -> park_save ("buraya park ettim")
+- Sekme/Kart aç -> tab_obd (Getz), tab_radio, open_youtube, open_yt_music, tab_tv, tab_diag
+- Ayarlar -> set_max_speed, set_max_temp, set_alerts ("1"/"0"), set_demo ("1"/"0"), set_volume ("up"|"down"|"mute"|"0-100"), refresh_radios, refresh_weather, stop_auto_listen
+- Getz OBD2 -> scan_dtc, explain_dtc, health_test, clear_dtc
+- Sohbet / anlık bilgi -> none
 
-SADECE aşağıdaki JSON formatında cevap ver:
-{"action":"play_radio|stop_radio|media_pause|media_play|media_next|media_prev|tab_obd|tab_radio|tab_diag|open_youtube|open_yt_music|play_yt_video|play_yt_music|close_video|set_max_speed|set_max_temp|set_alerts|set_demo|set_volume|refresh_radios|refresh_weather|stop_auto_listen|scan_dtc|explain_dtc|health_test|clear_dtc|none","target":"değer_veya_boş","reply":"Türkçe kısa sesli yanıt"}
+Eğer sürücüye bir soru sorup cevap bekliyorsan "expectReply":true yap, aksi halde false yap.
+SADECE şu JSON formatında yanıt ver:
+{"action":"...","target":"...","reply":"Türkçe sesli yanıt","expectReply":false}
         """.trimIndent()
 
         val rawText = try {
-            when {
-                key.startsWith("AIza") -> callGemini(key, systemPrompt, userText)
-                key.startsWith("gsk_") -> callOpenAiStyle(
-                    "https://api.groq.com/openai/v1/chat/completions", key, "llama-3.3-70b-versatile", systemPrompt, userText
-                )
-                else -> callOpenAiStyle(
-                    "https://api.openai.com/v1/chat/completions", key, "gpt-4o-mini", systemPrompt, userText
-                )
+            val resolvedProvider = if (provider == "auto") {
+                when {
+                    key.startsWith("AIza") -> "gemini"
+                    key.startsWith("gsk_") -> "groq"
+                    key.startsWith("sk-or-") -> "openrouter"
+                    else -> "openai"
+                }
+            } else provider
+
+            when (resolvedProvider) {
+                "gemini" -> callGemini(key, customModel, systemPrompt, userText)
+                "groq" -> callOpenAiStyle("https://api.groq.com/openai/v1/chat/completions", key, customModel.ifEmpty { "llama-3.3-70b-versatile" }, systemPrompt, userText)
+                "openrouter" -> callOpenAiStyle("https://openrouter.ai/api/v1/chat/completions", key, customModel.ifEmpty { "google/gemini-2.0-flash-exp:free" }, systemPrompt, userText)
+                "custom" -> {
+                    val ep = if (customUrl.endsWith("/chat/completions")) customUrl else "${customUrl.trimEnd('/')}/v1/chat/completions"
+                    callOpenAiStyle(ep, key, customModel.ifEmpty { "llama3" }, systemPrompt, userText)
+                }
+                else -> callOpenAiStyle("https://api.openai.com/v1/chat/completions", key, customModel.ifEmpty { "gpt-4o-mini" }, systemPrompt, userText)
             }
         } catch (_: Exception) {
             return null
         } ?: return null
 
-        return parseAiJson(rawText)
+        val result = parseAiJson(rawText)
+        history.add("Sürücü" to userText)
+        history.add("Asistan" to result.reply)
+        while (history.size > 12) history.removeAt(0)
+        return result
     }
 
-    private fun callGemini(key: String, systemPrompt: String, userText: String): String? {
-        for (model in listOf("gemini-2.5-flash", "gemini-2.0-flash")) {
+    fun speakWithGeminiNatural(text: String): Boolean {
+        val enabled = prefs.getBoolean("ai_natural_voice", true)
+        val key = (prefs.getString("ai_key", "") ?: "").trim()
+        if (!enabled || !key.startsWith("AIza") || text.isBlank()) return false
+
+        val voiceName = prefs.getString("ai_voice_name", "Kore") ?: "Kore"
+        return try {
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=$key")
+            val body = JSONObject().apply {
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("parts", JSONArray().put(JSONObject().put("text", text)))
+                }))
+                put("generationConfig", JSONObject().apply {
+                    put("temperature", 0.7)
+                    put("responseModalities", JSONArray().put("AUDIO"))
+                    put("speechConfig", JSONObject().apply {
+                        put("voiceConfig", JSONObject().apply {
+                            put("prebuiltVoiceConfig", JSONObject().apply { put("voiceName", voiceName) })
+                        })
+                    })
+                })
+            }
+            val resp = postJson(url, body.toString(), null, 15000)
+            val part = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
+                .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
+            val b64 = part.getJSONObject("inlineData").getString("data")
+            val pcm = Base64.decode(b64, Base64.DEFAULT)
+            playPcm24k(pcm)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun playPcm24k(pcm: ByteArray) {
+        isNaturalSpeaking = true
+        var track: AudioTrack? = null
+        try {
+            val minBuf = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(8192)
+            track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(24000)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuf)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+            track.play()
+            track.write(pcm, 0, pcm.size)
+            track.stop()
+        } finally {
+            try { track?.release() } catch (_: Exception) {}
+            isNaturalSpeaking = false
+        }
+    }
+
+    private fun callGemini(key: String, customModel: String, systemPrompt: String, userText: String): String? {
+        val models = if (customModel.isNotEmpty()) listOf(customModel, "gemini-2.5-flash") else listOf("gemini-2.5-flash", "gemini-2.0-flash")
+        for (model in models) {
             try {
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key")
                 val body = JSONObject().apply {
@@ -92,11 +182,11 @@ SADECE aşağıdaki JSON formatında cevap ver:
                         put("parts", JSONArray().put(JSONObject().put("text", "$systemPrompt\n\nSürücü: $userText")))
                     }))
                     put("generationConfig", JSONObject().apply {
-                        put("temperature", 0.3)
+                        put("temperature", 0.35)
                         put("responseMimeType", "application/json")
                     })
                 }
-                val resp = postJson(url, body.toString(), null)
+                val resp = postJson(url, body.toString(), null, 12000)
                 val cand = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
                 return cand.getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
             } catch (_: Exception) {}
@@ -106,19 +196,20 @@ SADECE aşağıdaki JSON formatında cevap ver:
 
     private fun callOpenAiStyle(endpoint: String, key: String, model: String, systemPrompt: String, userText: String): String? {
         val body = JSONObject().apply {
-            put("model", model); put("temperature", 0.3)
+            put("model", model); put("temperature", 0.35)
             put("messages", JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", systemPrompt))
                 put(JSONObject().put("role", "user").put("content", userText))
             })
         }
-        val resp = postJson(URL(endpoint), body.toString(), "Bearer $key")
+        val auth = if (key.isNotEmpty()) "Bearer $key" else null
+        val resp = postJson(URL(endpoint), body.toString(), auth, 12000)
         return JSONObject(resp).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
     }
 
-    private fun postJson(url: URL, payload: String, authHeader: String?): String {
+    private fun postJson(url: URL, payload: String, authHeader: String?, timeoutMs: Int): String {
         val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; connectTimeout = 9000; readTimeout = 12000; doOutput = true
+            requestMethod = "POST"; connectTimeout = 9000; readTimeout = timeoutMs; doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             if (authHeader != null) setRequestProperty("Authorization", authHeader)
         }
@@ -134,9 +225,14 @@ SADECE aşağıdaki JSON formatında cevap ver:
             val s = raw.indexOf('{'); val e = raw.lastIndexOf('}')
             val clean = if (s >= 0 && e > s) raw.substring(s, e + 1) else raw
             val j = JSONObject(clean)
-            AiResult(j.optString("action", "none"), j.optString("target", ""), j.optString("reply", "Tamamdır."))
+            AiResult(
+                action = j.optString("action", "none"),
+                target = j.optString("target", ""),
+                reply = j.optString("reply", "Tamamdır."),
+                expectReply = j.optBoolean("expectReply", false)
+            )
         } catch (_: Exception) {
-            AiResult("none", "", raw.replace("{", "").replace("}", "").take(180))
+            AiResult("none", "", raw.replace("{", "").replace("}", "").take(180), false)
         }
     }
 }
