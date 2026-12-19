@@ -41,7 +41,8 @@ class MediaWeatherVoice(
     private val radioDir: RadioDirectory,
     private val obd: ObdEngine,
     private val ytEngine: YouTubeEngine,
-    private val getObdStats: () -> Triple<Int, Int, String>
+    private val getObdStats: () -> Triple<Int, Int, String>,
+    private val onAppControl: (cmd: String, value: String) -> Unit
 ) : TextToSpeech.OnInitListener {
 
     private val prefs = context.getSharedPreferences("otokokpit", Context.MODE_PRIVATE)
@@ -68,6 +69,7 @@ class MediaWeatherVoice(
     @Volatile var ytPlayVideoUrl = ""
     @Volatile var ytPlayTitle = ""
     @Volatile var ytPlayActionId = 0L
+    @Volatile var ytCloseActionId = 0L
 
     private var tts: TextToSpeech? = TextToSpeech(context, this)
     private var ttsReady = false
@@ -92,6 +94,11 @@ class MediaWeatherVoice(
         onPlayRadio = { playRadio(it) },
         onStopRadio = { stopRadio() },
         onYtVoice = { q, audioOnly -> ytVoiceSearchAndPlay(q, audioOnly) },
+        onCloseVideo = { ytCloseActionId = System.currentTimeMillis() },
+        onRefreshRadios = { refreshAllRadios(false) },
+        onRefreshWeather = { pool.execute { fetchWeatherAndCity(true) } },
+        onStopAutoListen = { setAutoListenMode(false) },
+        onAppControl = onAppControl,
         onSpeak = { speak(it) },
         onReplyText = { lastAiReply = it },
         onResumeWake = { resumeWakeAfterDelay(it) }
@@ -134,9 +141,7 @@ class MediaWeatherVoice(
             }
             override fun onPlayerError(error: PlaybackException) {
                 val st = currentStation
-                if (st == null) {
-                    activeRadioName = "Ses açılamadı"; radioPlaying = false; return
-                }
+                if (st == null) { activeRadioName = "Ses açılamadı"; radioPlaying = false; return }
                 if (currentUrlIdx + 1 < candidateUrls.size) {
                     currentUrlIdx++; activeRadioName = "${st.name} (Alternatif ${currentUrlIdx + 1}...)"; startCurrentUrl()
                 } else if (!triedLiveLookup) {
@@ -171,19 +176,11 @@ class MediaWeatherVoice(
     fun playDirectAudio(title: String, audioUrl: String) {
         if (audioUrl.isBlank()) return
         mainHandler.post {
-            currentStation = null
-            activeRadioId = "yt"
-            activeRadioName = "▶ $title"
-            radioPlaying = true
+            currentStation = null; activeRadioId = "yt"; activeRadioName = "▶ $title"; radioPlaying = true
             try {
                 val player = ensurePlayer()
-                player.volume = 1.0f
-                player.setMediaItem(MediaItem.fromUri(audioUrl))
-                player.prepare()
-                player.playWhenReady = true
-            } catch (_: Exception) {
-                activeRadioName = "Ses açılamadı"; radioPlaying = false
-            }
+                player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(audioUrl)); player.prepare(); player.playWhenReady = true
+            } catch (_: Exception) { activeRadioName = "Ses açılamadı"; radioPlaying = false }
         }
     }
 
@@ -192,28 +189,22 @@ class MediaWeatherVoice(
         lastAiReply = "YouTube'da '$query' aranıyor..."
         pool.execute {
             try {
-                val list = ytEngine.search(query)
-                val first = list.firstOrNull()
+                val first = ytEngine.search(query).firstOrNull()
                 if (first == null) {
                     lastAiReply = "Sonuç bulunamadı."; speak("YouTube'da sonuç bulunamadı."); resumeWakeAfterDelay(1500L); return@execute
                 }
                 val stream = ytEngine.extractStream(first.url)
                 if (audioOnly || stream.videoUrl.isEmpty()) {
                     playDirectAudio(stream.title, stream.audioUrl)
-                    lastAiReply = "🎵 Çalınıyor: ${stream.title}"
-                    speak("${stream.title} çalınıyor")
+                    lastAiReply = "🎵 Çalınıyor: ${stream.title}"; speak("${stream.title} çalınıyor")
                 } else {
                     stopRadio()
-                    ytPlayVideoId = stream.id
-                    ytPlayVideoUrl = stream.videoUrl
-                    ytPlayTitle = stream.title
-                    ytPlayActionId = System.currentTimeMillis()
-                    lastAiReply = "🎬 Açılıyor: ${stream.title}"
-                    speak("${stream.title} açılıyor")
+                    ytPlayVideoId = stream.id; ytPlayVideoUrl = stream.videoUrl
+                    ytPlayTitle = stream.title; ytPlayActionId = System.currentTimeMillis()
+                    lastAiReply = "🎬 Açılıyor: ${stream.title}"; speak("${stream.title} açılıyor")
                 }
             } catch (_: Exception) {
-                lastAiReply = "YouTube yüklenemedi."
-                speak("YouTube şu an yüklenemedi.")
+                lastAiReply = "YouTube yüklenemedi."; speak("YouTube şu an yüklenemedi.")
             }
             resumeWakeAfterDelay(1500L)
         }
@@ -236,12 +227,12 @@ class MediaWeatherVoice(
         }
     }
 
-    fun refreshAllRadios() {
+    fun refreshAllRadios(speakResult: Boolean = true) {
         if (!radioPlaying) activeRadioName = "Canlı linkler taranıyor..."
         pool.execute {
             val count = radioDir.refreshAll()
             if (!radioPlaying) activeRadioName = "$count kanal güncellendi ✓"
-            speak("$count radyo kanalı güncellendi")
+            if (speakResult) speak("$count radyo kanalı güncellendi")
         }
     }
 
