@@ -39,5 +39,5 @@ dependencies {
     implementation("com.alphacephei:vosk-android:0.3.75")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
-    implementation("androidx.car.app:app:1.7.0")
+    implementation("androidx.media:media:1.7.0")
 }
