@@ -40,6 +40,7 @@ class MediaWeatherVoice(
     private val aiBrain: AiBrain,
     private val radioDir: RadioDirectory,
     private val obd: ObdEngine,
+    private val ytEngine: YouTubeEngine,
     private val getObdStats: () -> Triple<Int, Int, String>
 ) : TextToSpeech.OnInitListener {
 
@@ -48,7 +49,6 @@ class MediaWeatherVoice(
     @Volatile var activeRadioId = ""
     @Volatile var activeRadioName = "Seçilmedi"
     @Volatile var radioPlaying = false
-
     @Volatile var cityName = "Konum aranıyor..."
     @Volatile var weatherTemp = "--"
     @Volatile var weatherFeels = "--"
@@ -56,7 +56,6 @@ class MediaWeatherVoice(
     @Volatile var weatherWind = "--"
     @Volatile var weatherCode = 0
     @Volatile var weatherDesc = "Güncelleniyor..."
-
     @Volatile var voiceState = "idle"
     @Volatile var autoListen = prefs.getBoolean("kral_auto", true)
     @Volatile var lastTranscript = ""
@@ -64,6 +63,11 @@ class MediaWeatherVoice(
     @Volatile var pendingTab = 0
     @Volatile var pendingUrl = ""
     @Volatile var pendingActionId = 0L
+
+    @Volatile var ytPlayVideoId = ""
+    @Volatile var ytPlayVideoUrl = ""
+    @Volatile var ytPlayTitle = ""
+    @Volatile var ytPlayActionId = 0L
 
     private var tts: TextToSpeech? = TextToSpeech(context, this)
     private var ttsReady = false
@@ -80,20 +84,31 @@ class MediaWeatherVoice(
     @Volatile private var lastWeatherFetch = 0L
     private val locationListener = LocationListener { loc -> updateLocation(loc) }
 
+    private val diagHelper = DiagVoiceHelper(
+        pool = pool, aiBrain = aiBrain, obd = obd,
+        getStats = getObdStats,
+        getWeather = { Triple(cityName, weatherDesc, weatherTemp) },
+        onUiAction = { tab, url -> pendingTab = tab; pendingUrl = url; pendingActionId = System.currentTimeMillis() },
+        onPlayRadio = { playRadio(it) },
+        onStopRadio = { stopRadio() },
+        onYtVoice = { q, audioOnly -> ytVoiceSearchAndPlay(q, audioOnly) },
+        onSpeak = { speak(it) },
+        onReplyText = { lastAiReply = it },
+        onResumeWake = { resumeWakeAfterDelay(it) }
+    )
+
     private fun hasPerm(p: String) = context.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale("tr", "TR")
-            ttsReady = true
-        }
+        if (status == TextToSpeech.SUCCESS) { tts?.language = Locale("tr", "TR"); ttsReady = true }
     }
 
     fun speak(text: String) {
-        if (ttsReady && text.isNotEmpty()) {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "oto_${System.currentTimeMillis()}")
-        }
+        if (ttsReady && text.isNotEmpty()) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "oto_${System.currentTimeMillis()}")
     }
+
+    fun onObdDiagComplete(type: String, summary: String) = diagHelper.onObdDiagComplete(type, summary)
+    fun explainWithAi(mode: String) = diagHelper.explainWithAi(mode)
 
     @OptIn(UnstableApi::class)
     private fun ensurePlayer(): ExoPlayer {
@@ -112,11 +127,16 @@ class MediaWeatherVoice(
                     if (st != null && okUrl != null) {
                         activeRadioName = st.name; radioPlaying = true
                         pool.execute { radioDir.saveWorkingUrl(st.id, okUrl) }
+                    } else if (currentStation == null) {
+                        radioPlaying = true
                     }
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                val st = currentStation ?: return
+                val st = currentStation
+                if (st == null) {
+                    activeRadioName = "Ses açılamadı"; radioPlaying = false; return
+                }
                 if (currentUrlIdx + 1 < candidateUrls.size) {
                     currentUrlIdx++; activeRadioName = "${st.name} (Alternatif ${currentUrlIdx + 1}...)"; startCurrentUrl()
                 } else if (!triedLiveLookup) {
@@ -134,7 +154,8 @@ class MediaWeatherVoice(
         exoPlayer = player
         return player
     }
-fun playRadio(id: String) {
+
+    fun playRadio(id: String) {
         val st = radioDir.stations.firstOrNull { it.id == id } ?: radioDir.stations.first()
         currentStation = st; activeRadioId = st.id
         activeRadioName = "${st.name} (Bağlanıyor...)"; radioPlaying = true; triedLiveLookup = false
@@ -144,6 +165,57 @@ fun playRadio(id: String) {
                 if (currentStation?.id != st.id) return@post
                 candidateUrls = resolved; currentUrlIdx = 0; startCurrentUrl()
             }
+        }
+    }
+
+    fun playDirectAudio(title: String, audioUrl: String) {
+        if (audioUrl.isBlank()) return
+        mainHandler.post {
+            currentStation = null
+            activeRadioId = "yt"
+            activeRadioName = "▶ $title"
+            radioPlaying = true
+            try {
+                val player = ensurePlayer()
+                player.volume = 1.0f
+                player.setMediaItem(MediaItem.fromUri(audioUrl))
+                player.prepare()
+                player.playWhenReady = true
+            } catch (_: Exception) {
+                activeRadioName = "Ses açılamadı"; radioPlaying = false
+            }
+        }
+    }
+
+    private fun ytVoiceSearchAndPlay(query: String, audioOnly: Boolean) {
+        pendingTab = 3; pendingUrl = ""; pendingActionId = System.currentTimeMillis()
+        lastAiReply = "YouTube'da '$query' aranıyor..."
+        pool.execute {
+            try {
+                val list = ytEngine.search(query)
+                val first = list.firstOrNull()
+                if (first == null) {
+                    lastAiReply = "Sonuç bulunamadı."; speak("YouTube'da sonuç bulunamadı."); resumeWakeAfterDelay(1500L); return@execute
+                }
+                val stream = ytEngine.extractStream(first.url)
+                if (audioOnly || stream.videoUrl.isEmpty()) {
+                    playDirectAudio(stream.title, stream.audioUrl)
+                    lastAiReply = "🎵 Çalınıyor: ${stream.title}"
+                    speak("${stream.title} çalınıyor")
+                } else {
+                    stopRadio()
+                    ytPlayVideoId = stream.id
+                    ytPlayVideoUrl = stream.videoUrl
+                    ytPlayTitle = stream.title
+                    ytPlayActionId = System.currentTimeMillis()
+                    lastAiReply = "🎬 Açılıyor: ${stream.title}"
+                    speak("${stream.title} açılıyor")
+                }
+            } catch (_: Exception) {
+                lastAiReply = "YouTube yüklenemedi."
+                speak("YouTube şu an yüklenemedi.")
+            }
+            resumeWakeAfterDelay(1500L)
         }
     }
 
@@ -170,63 +242,6 @@ fun playRadio(id: String) {
             val count = radioDir.refreshAll()
             if (!radioPlaying) activeRadioName = "$count kanal güncellendi ✓"
             speak("$count radyo kanalı güncellendi")
-        }
-    }
-
-    // ============ GETZ 1.5 VGT TESHIS & GEMINI YORUMU ============
-    fun onObdDiagComplete(type: String, summary: String) {
-        when (type) {
-            "SCAN_VOICE" -> {
-                pendingTab = 4; pendingUrl = ""; pendingActionId = System.currentTimeMillis()
-                if (obd.dtcList.isEmpty()) {
-                    lastAiReply = "Arıza kodu bulunamadı, motor beyni temiz."
-                    speak(lastAiReply)
-                    resumeWakeAfterDelay(1500L)
-                } else if (aiBrain.hasKey()) {
-                    explainWithAi("dtc")
-                } else {
-                    val txt = obd.dtcList.joinToString(". ") { "${it.code}: ${it.desc}" }
-                    lastAiReply = txt; speak(txt); resumeWakeAfterDelay(1500L)
-                }
-            }
-            "HEALTH_VOICE" -> {
-                pendingTab = 4; pendingUrl = ""; pendingActionId = System.currentTimeMillis()
-                if (aiBrain.hasKey()) {
-                    explainWithAi("health")
-                } else {
-                    val txt = "Getz test sonucu: Akü ${"%.1f".format(Locale.US, obd.voltage)} volt, su ${obd.coolantTemp} derece, turbo basınç ${obd.mapKpa} kilopaskal, yakıt rayı ${obd.railBar} bar."
-                    lastAiReply = txt; speak(txt); resumeWakeAfterDelay(1500L)
-                }
-            }
-            "CLEAR_VOICE", "CLEAR_DENIED", "ERROR" -> {
-                lastAiReply = summary
-                speak(summary)
-                resumeWakeAfterDelay(1500L)
-            }
-        }
-    }
-
-    fun explainWithAi(mode: String) {
-        pool.execute {
-            if (!aiBrain.hasKey()) {
-                val msg = "Lütfen önce telefon uygulamasından Gemini API anahtarını kaydedin."
-                lastAiReply = msg; speak(msg); return@execute
-            }
-            lastAiReply = "Gemini verileri inceliyor..."
-            val prompt = if (mode == "health") {
-                "Şu anki 2006 Hyundai Getz 1.5 CRDi VGT canlı sensör verilerini (Turbo MAP, Yakıt Ray Basıncı bar, MAF, Emme Havası, Akü Voltajı, Su Sıcaklığı, MIL lambası) değerlendir; sağlıklı olup olmadığını sürücüye kısaca söyle."
-            } else {
-                if (obd.dtcList.isEmpty()) "Motor ECU'sunda kayıtlı arıza kodu görünmüyor, sürücüye kısaca durumu özetle."
-                else "Okunan arıza kodlarını 2006 Hyundai Getz 1.5 CRDi VGT (D4FA) motoru için en olası sebepleri ve ne yapılması gerektiğiyle kısaca açıkla."
-            }
-            val res = aiBrain.ask(prompt, getObdStats().third)
-            if (res != null) {
-                lastAiReply = res.reply; speak(res.reply)
-            } else {
-                lastAiReply = "Gemini yanıt veremedi (İnternet/Anahtar kontrol)."
-                speak("Gemini şu an yanıt veremedi.")
-            }
-            resumeWakeAfterDelay(1500L)
         }
     }
 
@@ -292,22 +307,16 @@ fun playRadio(id: String) {
         prefs.edit().putBoolean("kral_auto", enabled).apply()
         if (enabled) {
             if (wakeEngine == null) {
-                wakeEngine = WakeWordEngine(
-                    context = context,
-                    onStatus = { msg -> lastAiReply = msg },
-                    onWakeDetected = { mainHandler.post { onKralWakeTriggered() } }
-                )
+                wakeEngine = WakeWordEngine(context, { lastAiReply = it }) { mainHandler.post { onKralWakeTriggered() } }
             }
             wakeEngine?.start()
         } else {
             wakeEngine?.stop()
-            mainHandler.post {
-                try { speechRecognizer?.cancel() } catch (_: Exception) {}
-                exoPlayer?.volume = 1.0f; voiceState = "idle"
-            }
+            mainHandler.post { try { speechRecognizer?.cancel() } catch (_: Exception) {}; exoPlayer?.volume = 1.0f; voiceState = "idle" }
         }
     }
-private fun onKralWakeTriggered() {
+
+    private fun onKralWakeTriggered() {
         if (radioPlaying) exoPlayer?.volume = 0.08f
         lastTranscript = "Kral algılandı..."; lastAiReply = "Sizi dinliyorum..."
         try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75).startTone(ToneGenerator.TONE_PROP_BEEP, 130) } catch (_: Exception) {}
@@ -316,10 +325,7 @@ private fun onKralWakeTriggered() {
 
     fun startVoiceRecognition(fromAuto: Boolean = false) {
         wakeEngine?.pause()
-        mainHandler.post {
-            if (radioPlaying) exoPlayer?.volume = 0.08f
-            startSingleCommandCapture()
-        }
+        mainHandler.post { if (radioPlaying) exoPlayer?.volume = 0.08f; startSingleCommandCapture() }
     }
 
     private fun startSingleCommandCapture() {
@@ -335,13 +341,13 @@ private fun onKralWakeTriggered() {
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() { voiceState = "processing" }
-                    override fun onError(error: Int) {
-                        exoPlayer?.volume = 1.0f; voiceState = "idle"; lastTranscript = "Komut algılanmadı"; resumeWakeAfterDelay(600L)
-                    }
+                    override fun onError(error: Int) { exoPlayer?.volume = 1.0f; voiceState = "idle"; lastTranscript = "Komut algılanmadı"; resumeWakeAfterDelay(600L) }
                     override fun onResults(results: Bundle?) {
                         voiceState = "idle"
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-                        lastTranscript = spoken; handleSpokenCommand(spoken)
+                        lastTranscript = spoken
+                        if (spoken.isBlank()) { exoPlayer?.volume = 1.0f; resumeWakeAfterDelay(400L) }
+                        else diagHelper.handleSpoken(spoken)
                     }
                     override fun onPartialResults(partialResults: Bundle?) {}
                     override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -352,9 +358,7 @@ private fun onKralWakeTriggered() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR"); putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
             voiceState = "listening"; speechRecognizer?.startListening(intent)
-        } catch (_: Exception) {
-            exoPlayer?.volume = 1.0f; voiceState = "idle"; resumeWakeAfterDelay(600L)
-        }
+        } catch (_: Exception) { exoPlayer?.volume = 1.0f; voiceState = "idle"; resumeWakeAfterDelay(600L) }
     }
 
     private fun resumeWakeAfterDelay(ms: Long) {
@@ -363,80 +367,6 @@ private fun onKralWakeTriggered() {
             if (tts?.isSpeaking == true) resumeWakeAfterDelay(800L)
             else { exoPlayer?.volume = 1.0f; if (autoListen) wakeEngine?.resume() }
         }, ms)
-    }
-
-    private fun handleSpokenCommand(text: String) {
-        if (text.isBlank()) { exoPlayer?.volume = 1.0f; resumeWakeAfterDelay(400L); return }
-        pool.execute {
-            val cleaned = text.replace(Regex("\\b(kral|kıral)\\b", RegexOption.IGNORE_CASE), "").trim()
-            val query = cleaned.ifEmpty { text }
-            if (aiBrain.hasKey()) {
-                val res = aiBrain.ask(query, getObdStats().third)
-                if (res != null) {
-                    executeAction(res.action, res.target)
-                    lastAiReply = res.reply
-                    if (res.action !in listOf("scan_dtc", "health_test", "clear_dtc")) {
-                        speak(res.reply)
-                        resumeWakeAfterDelay(1500L)
-                    }
-                    return@execute
-                }
-            }
-            processKeywordCommand(query)
-        }
-    }
-
-    private fun executeAction(action: String, target: String) {
-        when (action) {
-            "play_radio" -> { pendingTab = 2; pendingUrl = ""; pendingActionId = System.currentTimeMillis(); playRadio(target) }
-            "stop_radio" -> stopRadio()
-            "tab_obd" -> { pendingTab = 1; pendingUrl = ""; pendingActionId = System.currentTimeMillis() }
-            "tab_radio" -> { pendingTab = 2; pendingUrl = ""; pendingActionId = System.currentTimeMillis() }
-            "tab_diag" -> { pendingTab = 4; pendingUrl = ""; pendingActionId = System.currentTimeMillis() }
-            "open_youtube" -> { pendingTab = 3; pendingUrl = "https://m.youtube.com"; pendingActionId = System.currentTimeMillis() }
-            "open_yt_music" -> { pendingTab = 3; pendingUrl = "https://music.youtube.com"; pendingActionId = System.currentTimeMillis() }
-            "scan_dtc" -> { pendingTab = 4; pendingUrl = ""; pendingActionId = System.currentTimeMillis(); obd.requestDiag("SCAN", true) }
-            "explain_dtc" -> { pendingTab = 4; pendingUrl = ""; pendingActionId = System.currentTimeMillis() }
-            "health_test" -> { pendingTab = 4; pendingUrl = ""; pendingActionId = System.currentTimeMillis(); obd.requestDiag("HEALTH", true) }
-            "clear_dtc" -> { pendingTab = 4; pendingUrl = ""; pendingActionId = System.currentTimeMillis(); obd.requestDiag("CLEAR", true) }
-        }
-    }
-
-    private fun processKeywordCommand(raw: String) {
-        val cmd = raw.lowercase(Locale("tr", "TR"))
-        var reply = ""
-        when {
-            cmd.contains("kod") && cmd.contains("sil") -> { executeAction("clear_dtc", ""); return }
-            cmd.contains("arıza") && (cmd.contains("açıkla") || cmd.contains("yorum")) -> { executeAction("explain_dtc", ""); explainWithAi("dtc"); return }
-            cmd.contains("arıza") || cmd.contains("tarama") || cmd.contains("hata kod") -> { executeAction("scan_dtc", ""); return }
-            cmd.contains("test") || cmd.contains("vgt") || cmd.contains("sağlık") -> { executeAction("health_test", ""); return }
-            cmd.contains("youtube music") || cmd.contains("müzik") -> { executeAction("open_yt_music", ""); reply = "YouTube Music açılıyor" }
-            cmd.contains("youtube") -> { executeAction("open_youtube", ""); reply = "YouTube açılıyor" }
-            cmd.contains("kapat") || cmd.contains("durdur") || cmd.contains("sus") -> { stopRadio(); reply = "Radyo durduruldu" }
-            cmd.contains("power türk") || cmd.contains("powertürk") -> { executeAction("play_radio", "powerturk"); reply = "PowerTürk açılıyor" }
-            cmd.contains("power") -> { executeAction("play_radio", "powerfm"); reply = "Power FM açılıyor" }
-            cmd.contains("süper") -> { executeAction("play_radio", "superfm"); reply = "Süper FM açılıyor" }
-            cmd.contains("joy") -> { executeAction("play_radio", "joyturk"); reply = "JoyTürk açılıyor" }
-            cmd.contains("metro") -> { executeAction("play_radio", "metrofm"); reply = "Metro FM açılıyor" }
-            cmd.contains("slow") -> { executeAction("play_radio", "slowturk"); reply = "Slow Türk açılıyor" }
-            cmd.contains("trt") -> { executeAction("play_radio", "trtfm"); reply = "TRT FM açılıyor" }
-            cmd.contains("kafa") -> { executeAction("play_radio", "kafaradyo"); reply = "Kafa Radyo açılıyor" }
-            cmd.contains("best") -> { executeAction("play_radio", "bestfm"); reply = "Best FM açılıyor" }
-            cmd.contains("alem") -> { executeAction("play_radio", "alemfm"); reply = "Alem FM açılıyor" }
-            cmd.contains("kral pop") || cmd.contains("pop") -> { executeAction("play_radio", "kralpop"); reply = "Kral Pop açılıyor" }
-            cmd.contains("fenomen") -> { executeAction("play_radio", "fenomen"); reply = "Radyo Fenomen açılıyor" }
-            cmd.contains("voyage") || cmd.contains("voyager") -> { executeAction("play_radio", "voyage"); reply = "Voyage açılıyor" }
-            cmd.contains("2000") || cmd.contains("iki bin") -> { executeAction("play_radio", "radyo2000"); reply = "Radyo 2000 açılıyor" }
-            cmd.contains("istanbul") -> { executeAction("play_radio", "istanbulfm"); reply = "İstanbul FM açılıyor" }
-            cmd.contains("radyo") -> { executeAction("play_radio", "powerturk"); reply = "Radyo açılıyor" }
-            cmd.contains("hava") -> { executeAction("tab_radio", ""); reply = "$cityName hava durumu $weatherDesc, $weatherTemp derece" }
-            cmd.contains("sıcaklık") || cmd.contains("hararet") || cmd.contains("hız") || cmd.contains("araç") || cmd.contains("obd") -> {
-                val stats = getObdStats(); executeAction("tab_obd", "")
-                reply = "Motor suyu ${stats.first} derece, hızınız ${stats.second} kilometre"
-            }
-        }
-        if (reply.isNotEmpty()) { lastAiReply = reply; speak(reply) }
-        resumeWakeAfterDelay(1500L)
     }
 
     fun destroy() {
