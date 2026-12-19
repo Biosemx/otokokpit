@@ -67,9 +67,20 @@ class MainActivity : Activity() {
         requestMissingBasicPermissions()
     }
 
+    override fun onResume() {
+        super.onResume()
+        BridgeService.refreshLocationFromApp()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        BridgeService.refreshLocationFromApp()
+    }
+
     private fun requestMissingBasicPermissions() {
         val perms = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
             Manifest.permission.RECORD_AUDIO
         )
         if (Build.VERSION.SDK_INT >= 31) {
@@ -85,6 +96,7 @@ class MainActivity : Activity() {
         }
         val missing = perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 101)
+        else BridgeService.refreshLocationFromApp()
     }
 
     @Suppress("DEPRECATION")
@@ -127,9 +139,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun openAppSettings() {
-            runOnUiThread {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            }
+            runOnUiThread { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
         }
 
         @JavascriptInterface
