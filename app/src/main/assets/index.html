@@ -2,327 +2,101 @@
 <html lang="tr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>OtoKokpit</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #070B14; color: #F8FAFC; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; background: #0F172A; border-bottom: 1px solid #1E293B; gap: 6px; }
-  .tabs { display: flex; gap: 5px; flex: 1; }
-  .tab-btn { flex: 1; max-width: 145px; padding: 9px 6px; border: none; border-radius: 10px; background: #1E293B; color: #94A3B8; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
-  .tab-btn.active { background: #2563EB; color: #FFF; box-shadow: 0 0 12px rgba(37,99,235,0.45); }
-  .right-tools { display: flex; align-items: center; gap: 6px; }
-  .status-pill { padding: 5px 9px; border-radius: 20px; background: #1E293B; font-size: 11px; color: #CBD5E1; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: #F59E0B; }
-  .dot.ok { background: #22C55E; }
-  .mic-btn { padding: 8px 11px; border-radius: 10px; border: none; background: #0EA5E9; color: #fff; font-weight: 700; font-size: 12px; cursor: pointer; white-space: nowrap; }
-  .mic-btn.listening { background: #EF4444; animation: pulse 1s infinite; }
-  .auto-btn { padding: 8px 10px; border-radius: 10px; border: none; background: #1E293B; color: #CBD5E1; font-weight: 700; font-size: 12px; cursor: pointer; white-space: nowrap; }
-  .auto-btn.on { background: #7C3AED; color: #fff; }
-  @keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.06)} }
-  .alert-bar { display: none; background: #DC2626; color: #fff; text-align: center; padding: 7px; font-weight: 800; font-size: 15px; }
-  .ai-bar { display: none; background: #172554; color: #E0F2FE; padding: 6px 14px; font-size: 13px; border-bottom: 1px solid #1E3A8A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .main { flex: 1; padding: 10px 12px; overflow-y: auto; }
-  .panel { display: none; height: 100%; }
-  .panel.active { display: flex; flex-direction: column; gap: 10px; }
-  .gauges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; flex: 1; }
-  .g-card { background: linear-gradient(160deg, #131C31, #0B1120); border: 1px solid #1E293B; border-radius: 16px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; }
-  .g-card.danger { border-color: #EF4444; background: linear-gradient(160deg, #450A0A, #1A0808); }
-  .g-label { font-size: 12px; color: #94A3B8; font-weight: 600; }
-  .g-val { font-size: 40px; font-weight: 800; margin: 4px 0; line-height: 1; }
-  .g-unit { font-size: 13px; color: #64748B; font-weight: 600; }
-  .bar-bg { height: 7px; background: #1E293B; border-radius: 6px; overflow: hidden; margin-top: 6px; }
-  .bar-fill { height: 100%; width: 0%; background: #22C55E; transition: width 0.25s; }
-  .obd-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; background: #0F172A; border: 1px solid #1E293B; border-radius: 14px; padding: 9px 12px; }
-  .limit-group { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
-  .mini-btn { padding: 7px 12px; border-radius: 10px; border: none; background: #1E293B; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
-  .mini-btn.on { background: #16A34A; }
-  .split { display: grid; grid-template-columns: 1.4fr 0.72fr; gap: 12px; height: 100%; }
-  .box { background: #0F172A; border: 1px solid #1E293B; border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-  .radio-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; flex: 1; overflow-y: auto; }
-  .rad-btn { border: 1px solid #1E293B; border-radius: 11px; background: #162033; color: #fff; padding: 8px 9px; display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 13px; font-weight: 700; text-align: left; }
-  .rad-btn.playing { border-color: #22C55E; background: #064E3B; }
-  .rad-badge { width: 26px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 11px; flex-shrink: 0; }
-  .now-playing { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #1E293B; padding: 7px 10px; border-radius: 10px; font-size: 13px; }
-  .weather-box { background: linear-gradient(155deg, #1E3A8A, #0F172A 75%); justify-content: space-between; }
-  .w-top { display: flex; justify-content: space-between; align-items: center; }
-  .w-city { font-size: 15px; font-weight: 700; color: #BFDBFE; }
-  .w-main { display: flex; align-items: center; justify-content: space-between; margin: 4px 0; }
-  .w-temp { font-size: 48px; font-weight: 800; line-height: 1; }
-  .w-icon { font-size: 46px; }
-  .w-desc { font-size: 16px; font-weight: 600; color: #E2E8F0; }
-  .w-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .w-stat { background: rgba(255,255,255,0.08); border-radius: 10px; padding: 7px; text-align: center; }
-  .w-stat small { display: block; color: #93C5FD; font-size: 10px; }
-  .w-stat strong { font-size: 13px; }
-  .yt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; flex: 1; }
-  .yt-card { border-radius: 20px; border: none; color: #fff; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-size: 24px; font-weight: 800; padding: 18px; }
-  .yt-red { background: linear-gradient(145deg, #DC2626, #7F1D1D); }
-  .yt-music { background: linear-gradient(145deg, #EA580C, #991B1B); }
-  .yt-sub { font-size: 13px; font-weight: 500; opacity: 0.9; text-align: center; }
-  .diag-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  .diag-btn { padding: 12px 8px; border: none; border-radius: 12px; color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; }
-  .diag-status { display: flex; justify-content: space-between; align-items: center; background: #0F172A; border: 1px solid #1E293B; border-radius: 12px; padding: 8px 12px; font-size: 13px; }
-  .diag-split { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 10px; flex: 1; min-height: 0; }
-  .dtc-list { overflow-y: auto; display: flex; flex-direction: column; gap: 7px; flex: 1; }
-  .dtc-item { background: #1E1B2E; border-left: 4px solid #EF4444; border-radius: 10px; padding: 9px 11px; font-size: 13px; }
-  .dtc-item strong { color: #FCA5A5; font-size: 15px; margin-right: 6px; }
-  .vgt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; }
-  .vgt-card { background: #162033; border: 1px solid #1E293B; border-radius: 12px; padding: 10px; display: flex; flex-direction: column; justify-content: center; }
-  .vgt-card small { color: #94A3B8; font-size: 11px; }
-  .vgt-card strong { font-size: 22px; margin-top: 2px; }
-  @media (max-width: 760px) { .gauges, .diag-actions { grid-template-columns: repeat(2, 1fr); } .split, .diag-split { grid-template-columns: 1fr; } .radio-grid { grid-template-columns: repeat(2, 1fr); } }
-</style>
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="topbar">
+<div class="top">
   <div class="tabs">
-    <button class="tab-btn active" onclick="switchTab(1)">1. OBD2</button>
-    <button class="tab-btn" onclick="switchTab(2)">2. Radyo</button>
-    <button class="tab-btn" onclick="switchTab(3)">3. YouTube</button>
-    <button class="tab-btn" onclick="switchTab(4)">4. Getz OBD</button>
+    <button class="tb on" onclick="tab(1)">1. OBD2</button>
+    <button class="tb" onclick="tab(2)">2. Radyo</button>
+    <button class="tb" onclick="tab(3)">3. YouTube</button>
+    <button class="tb" onclick="tab(4)">4. Getz OBD</button>
   </div>
-  <div class="right-tools">
-    <div class="status-pill"><span id="obdDot" class="dot"></span><span id="obdTxt">Bağlanıyor</span></div>
-    <button id="autoBtn" class="auto-btn" onclick="toggleAuto()">🎧 Kral: Kapalı</button>
-    <button id="micBtn" class="mic-btn" onclick="triggerVoice()">🎤 Konuş</button>
+  <div class="tools">
+    <div class="pill"><span id="dot" class="dot"></span><span id="otx">Bağlanıyor</span></div>
+    <button id="ab" class="btn aut" onclick="tAuto()">🎧 Kral</button>
+    <button id="mb" class="btn mic" onclick="vGo()">🎤 Konuş</button>
   </div>
 </div>
-<div id="alertBar" class="alert-bar"></div>
-<div id="aiBar" class="ai-bar"></div>
-
+<div id="al" class="alrt"></div>
+<div id="ai" class="aibar"></div>
 <div class="main">
-  <div id="tab1" class="panel active">
-    <div class="gauges">
-      <div id="cardTemp" class="g-card"><div class="g-label">MOTOR SUYU</div><div><span id="valTemp" class="g-val">--</span> <span class="g-unit">°C</span></div><div class="bar-bg"><div id="barTemp" class="bar-fill"></div></div></div>
-      <div id="cardSpeed" class="g-card"><div class="g-label">ARAÇ HIZI</div><div><span id="valSpeed" class="g-val">--</span> <span class="g-unit">km/s</span></div><div class="bar-bg"><div id="barSpeed" class="bar-fill"></div></div></div>
-      <div class="g-card"><div class="g-label">MOTOR DEVRİ</div><div><span id="valRpm" class="g-val">--</span> <span class="g-unit">RPM</span></div><div class="bar-bg"><div id="barRpm" class="bar-fill"></div></div></div>
-      <div class="g-card"><div class="g-label">AKÜ / GAZ</div><div><span id="valVolt" class="g-val" style="font-size:32px">--</span> <span class="g-unit">V</span></div><div class="g-label" style="margin-top:6px">Gaz Pedalı: <strong id="valThr" style="color:#fff">--</strong>%</div></div>
+  <div id="p1" class="pnl on">
+    <div class="gg">
+      <div id="cT" class="gc"><div class="gl">MOTOR SUYU</div><div><span id="vT" class="gv">--</span> °C</div><div class="bg"><div id="bT" class="bf"></div></div></div>
+      <div id="cS" class="gc"><div class="gl">ARAÇ HIZI</div><div><span id="vS" class="gv">--</span> km/s</div><div class="bg"><div id="bS" class="bf"></div></div></div>
+      <div class="gc"><div class="gl">MOTOR DEVRİ</div><div><span id="vR" class="gv">--</span> RPM</div><div class="bg"><div id="bR" class="bf"></div></div></div>
+      <div class="gc"><div class="gl">AKÜ / GAZ</div><div><span id="vV" class="gv" style="font-size:30px">--</span> V</div><div class="gl">Gaz: <b id="vTh" style="color:#fff">--</b>%</div></div>
     </div>
-    <div class="obd-controls">
-      <div class="limit-group"><span>Max Sıcaklık:</span><button class="mini-btn" onclick="changeLimit('temp',-2)">-</button><strong id="lblMaxTemp">102°C</strong><button class="mini-btn" onclick="changeLimit('temp',2)">+</button></div>
-      <div class="limit-group"><span>Max Hız:</span><button class="mini-btn" onclick="changeLimit('speed',-10)">-</button><strong id="lblMaxSpeed">120 km</strong><button class="mini-btn" onclick="changeLimit('speed',10)">+</button></div>
-      <div class="limit-group"><button id="btnAlert" class="mini-btn on" onclick="toggleAlerts()">🔊 Uyarı: Açık</button><button id="btnDemo" class="mini-btn" onclick="toggleDemo()">🧪 Demo: Kapalı</button></div>
+    <div class="ctr">
+      <div class="lg">Max Su:<button class="mb" onclick="lim('t',-2)">-</button><b id="lT">102°C</b><button class="mb" onclick="lim('t',2)">+</button></div>
+      <div class="lg">Max Hız:<button class="mb" onclick="lim('s',-10)">-</button><b id="lS">120 km</b><button class="mb" onclick="lim('s',10)">+</button></div>
+      <div class="lg"><button id="bA" class="mb on" onclick="tAl()">🔊 Uyarı</button><button id="bD" class="mb" onclick="tDm()">🧪 Demo</button></div>
     </div>
   </div>
-
-  <div id="tab2" class="panel">
-    <div class="split">
-      <div class="box">
-        <div id="radioGrid" class="radio-grid"></div>
-        <div class="now-playing">
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🎵 <strong id="nowPlayingTxt">Radyo seçin</strong></span>
-          <div style="display:flex;gap:6px;flex-shrink:0">
-            <button class="mini-btn" style="background:#0369A1" onclick="refreshRadios()">🔄 Güncelle</button>
-            <button class="mini-btn" style="background:#991B1B" onclick="stopRadio()">⏹ Durdur</button>
-          </div>
-        </div>
+  <div id="p2" class="pnl">
+    <div class="sp">
+      <div class="bx">
+        <div id="rg" class="rg"></div>
+        <div class="np"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🎵 <b id="np">Radyo seçin</b></span><div style="display:flex;gap:5px"><button class="mb" style="background:#0369A1" onclick="rRef()">🔄</button><button class="mb" style="background:#991B1B" onclick="rStp()">⏹</button></div></div>
       </div>
-      <div class="box weather-box">
+      <div class="bx wb">
         <div>
-          <div class="w-top"><div class="w-city" id="wCity">📍 Konum alınıyor...</div><button class="mini-btn" onclick="refreshWeather()">🔄</button></div>
-          <div class="w-main"><div class="w-temp"><span id="wTemp">--</span>°</div><div class="w-icon" id="wIcon">⛅</div></div>
-          <div class="w-desc" id="wDesc">Yükleniyor...</div>
+          <div style="display:flex;justify-content:space-between"><b id="wc" style="color:#BFDBFE">📍 Konum...</b><button class="mb" onclick="wRef()">🔄</button></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0"><div class="wt"><span id="wt">--</span>°</div><div id="wi" style="font-size:44px">⛅</div></div>
+          <div id="wd" style="font-size:16px">Yükleniyor...</div>
         </div>
-        <div class="w-stats">
-          <div class="w-stat"><small>HİSSEDİLEN</small><strong id="wFeels">--°</strong></div>
-          <div class="w-stat"><small>NEM</small><strong id="wHum">--%</strong></div>
-          <div class="w-stat"><small>RÜZGAR</small><strong id="wWind">-- km/s</strong></div>
+        <div class="ws">
+          <div class="wi"><small style="color:#93C5FD;display:block">HİS</small><b id="wf">--°</b></div>
+          <div class="wi"><small style="color:#93C5FD;display:block">NEM</small><b id="wh">--%</b></div>
+          <div class="wi"><small style="color:#93C5FD;display:block">RÜZGAR</small><b id="ww">--</b></div>
         </div>
       </div>
     </div>
   </div>
-
-  <div id="tab3" class="panel">
-    <div class="yt-grid">
-      <button class="yt-card yt-red" onclick="openExternal('https://m.youtube.com')"><span style="font-size:44px">▶</span><span>YouTube</span><span class="yt-sub">Geri dönmek için tarayıcının Geri/Yer İmi tuşunu kullanın</span></button>
-      <button class="yt-card yt-music" onclick="openExternal('https://music.youtube.com')"><span style="font-size:44px">🎵</span><span>YouTube Music</span><span class="yt-sub">Navigasyonda kesintisiz müzik için resmi YT Music önerilir</span></button>
+  <div id="p3" class="pnl">
+    <div class="yt-bar">
+      <input id="ytQ" class="yt-in" placeholder="Şarkı, sanatçı veya video ara..." onkeydown="if(event.key==='Enter')ytSearch()">
+      <button class="mb" style="background:#2563EB" onclick="ytSearch()">🔍 Ara</button>
+      <button class="mb" onclick="ytSearch('Türkçe Pop Hit')">Pop</button>
+      <button class="mb" onclick="ytSearch('90lar Türkçe')">90lar</button>
+      <button class="mb" onclick="ytSearch('Arabesk Damar')">Arabesk</button>
+      <small id="ytSt" style="color:#94A3B8"></small>
     </div>
+    <div id="ytAudioBar" class="yt-abar">
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b id="ytAudioTxt">Çalıyor...</b></span>
+      <button class="mb" style="background:#991B1B" onclick="rStp()">⏹ Durdur</button>
+    </div>
+    <div id="ytWrap" class="yt-wrap">
+      <div class="yt-head"><b id="ytTitle" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Video</b><button class="mb" style="background:#991B1B" onclick="ytClose()">✖ Kapat</button></div>
+      <div id="ytBox" class="yt-box"></div>
+    </div>
+    <div id="ytList" class="yt-list"><small style="color:#64748B">Arama yapın veya üstteki hazır listelere dokunun (Ya da "Kral YouTube'da Tarkan aç" deyin).</small></div>
   </div>
-
-  <div id="tab4" class="panel">
-    <div class="diag-actions">
-      <button class="diag-btn" style="background:#2563EB" onclick="scanDtc()">🔍 Arıza Tara</button>
-      <button class="diag-btn" style="background:#0F766E" onclick="runHealth()">🩺 VGT Testi</button>
-      <button class="diag-btn" style="background:#7C3AED" onclick="explainAi('dtc')">🤖 Gemini Açıklasın</button>
-      <button id="btnClearDtc" class="diag-btn" style="background:#991B1B" onclick="clearDtc()">🗑️ Kodları Sil</button>
+  <div id="p4" class="pnl">
+    <div class="da">
+      <button class="db" style="background:#2563EB" onclick="dGo('scan')">🔍 Arıza Tara</button>
+      <button class="db" style="background:#0F766E" onclick="dGo('health')">🩺 VGT Testi</button>
+      <button class="db" style="background:#7C3AED" onclick="dExp('dtc')">🤖 Gemini Açıkla</button>
+      <button id="bCl" class="db" style="background:#991B1B" onclick="dClr()">🗑️ Kodları Sil</button>
     </div>
-    <div class="diag-status">
-      <span>📋 <strong id="diagMsg">2006 Hyundai Getz 1.5 VGT Hazır</strong></span>
-      <span><span id="milBadge">⚪ MIL Sönük</span> • <small id="protoTxt" style="color:#94A3B8">Otomatik</small></span>
-    </div>
-    <div class="diag-split">
-      <div class="box">
-        <div style="font-size:13px;font-weight:700;color:#94A3B8">MOTOR ECU ARIZA KODLARI (Mode 03 / 07)</div>
-        <div id="dtcList" class="dtc-list"><div style="color:#64748B;font-size:13px">Tarama yapmak için "Arıza Tara"ya dokunun veya "Kral arıza kodlarını tara" deyin.</div></div>
-      </div>
-      <div class="box">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <span style="font-size:13px;font-weight:700;color:#94A3B8">1.5 CRDi VGT CANLI TEST</span>
-          <button class="mini-btn" style="background:#7C3AED;padding:5px 9px;font-size:11px" onclick="explainAi('health')">🤖 Testi Yorumla</button>
-        </div>
-        <div class="vgt-grid">
-          <div class="vgt-card"><small>TURBO MAP</small><strong id="vMap">-- kPa</strong></div>
-          <div class="vgt-card"><small>YAKIT RAYI</small><strong id="vRail">-- bar</strong></div>
-          <div class="vgt-card"><small>MAF HAVA</small><strong id="vMaf">-- g/s</strong></div>
-          <div class="vgt-card"><small>EMME HAVASI</small><strong id="vIat">-- °C</strong></div>
+    <div class="ds"><span>📋 <b id="dm">Getz 1.5 VGT Hazır</b></span><span><span id="ml">🟢 MIL Sönük</span> • <small id="pr" style="color:#94A3B8">Oto</small></span></div>
+    <div class="sp">
+      <div class="bx"><div style="font-size:12px;color:#94A3B8;font-weight:700">MOTOR ECU KODLARI (03/07)</div><div id="dl" class="dl"><small style="color:#64748B">Tarama için "Arıza Tara"ya basın.</small></div></div>
+      <div class="bx">
+        <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:12px;color:#94A3B8">1.5 VGT CANLI</b><button class="mb" style="background:#7C3AED;font-size:11px" onclick="dExp('health')">🤖 Yorumla</button></div>
+        <div class="vg">
+          <div class="vc"><small style="color:#94A3B8">TURBO MAP</small><b id="vm" style="font-size:20px">-- kPa</b></div>
+          <div class="vc"><small style="color:#94A3B8">YAKIT RAYI</small><b id="vr" style="font-size:20px">-- bar</b></div>
+          <div class="vc"><small style="color:#94A3B8">MAF HAVA</small><b id="va" style="font-size:20px">-- g/s</b></div>
+          <div class="vc"><small style="color:#94A3B8">EMME HAVA</small><b id="vi" style="font-size:20px">-- °C</b></div>
         </div>
       </div>
     </div>
   </div>
 </div>
-
-<script>
-  let state = { maxTemp: 102, maxSpeed: 120, voiceAlerts: true, demoMode: false, autoListen: false, speed: 0 };
-  let lastActionId = -1;
-  let radiosBuilt = false;
-  let clearArmTimer = null;
-  let clearArmed = false;
-
-  function switchTab(n) {
-    document.querySelectorAll('.tab-btn').forEach((b, i) => b.classList.toggle('active', i === n - 1));
-    document.querySelectorAll('.panel').forEach((p, i) => p.classList.toggle('active', i === n - 1));
-  }
-  function openExternal(url) { window.location.href = url; }
-  function wmoEmoji(c) { return c===0?'☀️':c<=2?'🌤️':c===3?'☁️':c<=48?'🌫️':c<=67?'🌧️':c<=77?'❄️':c<=82?'🌦️':'⛈️'; }
-
-  function buildRadios(list) {
-    const grid = document.getElementById('radioGrid');
-    grid.innerHTML = '';
-    list.forEach(st => {
-      const btn = document.createElement('button');
-      btn.className = 'rad-btn'; btn.id = 'rad_' + st.id;
-      btn.onclick = () => fetch('/api/radio/play?id=' + encodeURIComponent(st.id)).then(poll);
-      btn.innerHTML = '<span class="rad-badge" style="background:' + st.color + '">' + st.name.slice(0,2).toUpperCase() + '</span><span>' + st.name + '</span>';
-      grid.appendChild(btn);
-    });
-    radiosBuilt = true;
-  }
-
-  async function changeLimit(type, d) {
-    if (type === 'temp') await fetch('/api/limits?maxTemp=' + Math.min(130, Math.max(70, (state.maxTemp||102)+d)));
-    else await fetch('/api/limits?maxSpeed=' + Math.min(240, Math.max(40, (state.maxSpeed||120)+d)));
-    poll();
-  }
-  async function toggleAlerts() { await fetch('/api/limits?alerts=' + (state.voiceAlerts?'0':'1')); poll(); }
-  async function toggleDemo() { await fetch('/api/demo?on=' + (state.demoMode?'0':'1')); poll(); }
-  async function stopRadio() { await fetch('/api/radio/stop'); poll(); }
-  async function refreshRadios() { await fetch('/api/radio/refresh'); poll(); }
-  async function refreshWeather() { await fetch('/api/weather/refresh'); poll(); }
-  async function triggerVoice() { await fetch('/api/voice/start'); poll(); }
-  async function toggleAuto() { await fetch('/api/voice/auto?on=' + (state.autoListen?'0':'1')); poll(); }
-  async function scanDtc() { await fetch('/api/obd/scan'); poll(); }
-  async function runHealth() { await fetch('/api/obd/health'); poll(); }
-  async function explainAi(mode) { await fetch('/api/obd/explain?mode=' + mode); poll(); }
-
-  async function clearDtc() {
-    if (state.speed > 0) { alert('Güvenlik için önce aracı tamamen durdurun!'); return; }
-    const btn = document.getElementById('btnClearDtc');
-    if (!clearArmed) {
-      clearArmed = true;
-      btn.textContent = '⚠️ Emin misin? Tekrar Bas';
-      btn.style.background = '#DC2626';
-      clearArmTimer = setTimeout(() => {
-        clearArmed = false; btn.textContent = '🗑️ Kodları Sil'; btn.style.background = '#991B1B';
-      }, 4000);
-      return;
-    }
-    clearTimeout(clearArmTimer);
-    clearArmed = false; btn.textContent = '🗑️ Kodları Sil'; btn.style.background = '#991B1B';
-    await fetch('/api/obd/clear');
-    poll();
-  }
-
-  async function poll() {
-    try {
-      const r = await fetch('/api/state');
-      state = await r.json();
-
-      document.getElementById('obdTxt').textContent = state.obdStatus;
-      document.getElementById('obdDot').className = 'dot' + (state.obdStatus.includes('Bağlı') || state.demoMode ? ' ok' : '');
-      document.getElementById('valTemp').textContent = state.coolantTemp;
-      document.getElementById('valSpeed').textContent = state.speed;
-      document.getElementById('valRpm').textContent = state.rpm;
-      document.getElementById('valVolt').textContent = state.voltage;
-      document.getElementById('valThr').textContent = state.throttle;
-      document.getElementById('lblMaxTemp').textContent = state.maxTemp + '°C';
-      document.getElementById('lblMaxSpeed').textContent = state.maxSpeed + ' km';
-
-      const bAlert = document.getElementById('btnAlert');
-      bAlert.textContent = state.voiceAlerts ? '🔊 Uyarı: Açık' : '🔇 Uyarı: Kapalı';
-      bAlert.classList.toggle('on', state.voiceAlerts);
-      const bDemo = document.getElementById('btnDemo');
-      bDemo.textContent = state.demoMode ? '🧪 Demo: Açık' : '🧪 Demo: Kapalı';
-      bDemo.classList.toggle('on', state.demoMode);
-
-      const barT = document.getElementById('barTemp');
-      barT.style.width = Math.min(100, Math.max(0, (state.coolantTemp/120)*100)) + '%';
-      barT.style.background = state.coolantTemp >= state.maxTemp ? '#EF4444' : '#22C55E';
-      const barS = document.getElementById('barSpeed');
-      barS.style.width = Math.min(100, Math.max(0, (state.speed/200)*100)) + '%';
-      barS.style.background = state.speed >= state.maxSpeed ? '#EF4444' : '#38BDF8';
-      document.getElementById('barRpm').style.width = Math.min(100, Math.max(0, (state.rpm/6500)*100)) + '%';
-      document.getElementById('cardTemp').classList.toggle('danger', state.coolantTemp >= state.maxTemp && state.coolantTemp > 0);
-      document.getElementById('cardSpeed').classList.toggle('danger', state.speed >= state.maxSpeed && state.speed > 0);
-
-      const alertBar = document.getElementById('alertBar');
-      if (state.alerts && state.alerts.length > 0) { alertBar.style.display = 'block'; alertBar.textContent = '⚠️ ' + state.alerts.join(' • '); }
-      else alertBar.style.display = 'none';
-
-      const aiBar = document.getElementById('aiBar');
-      if (state.lastTranscript || state.lastAiReply) {
-        aiBar.style.display = 'block';
-        aiBar.textContent = (state.lastTranscript ? '🗣️ "' + state.lastTranscript + '" ' : '') + (state.lastAiReply ? '→ 🤖 ' + state.lastAiReply : '');
-      }
-
-      if (!radiosBuilt && state.stations) buildRadios(state.stations);
-      document.querySelectorAll('.rad-btn').forEach(b => b.classList.toggle('playing', state.radioPlaying && b.id === 'rad_' + state.activeRadioId));
-      document.getElementById('nowPlayingTxt').textContent = state.radioPlaying ? state.activeRadioName : (state.activeRadioName || 'Radyo seçin');
-
-      document.getElementById('wCity').textContent = '📍 ' + state.city;
-      document.getElementById('wTemp').textContent = state.weatherTemp;
-      document.getElementById('wFeels').textContent = state.weatherFeels + '°';
-      document.getElementById('wHum').textContent = state.weatherHumidity + '%';
-      document.getElementById('wWind').textContent = state.weatherWind + ' km/s';
-      document.getElementById('wDesc').textContent = state.weatherDesc;
-      document.getElementById('wIcon').textContent = wmoEmoji(state.weatherCode);
-
-      // Tab 4 Getz Diag
-      document.getElementById('diagMsg').textContent = state.diagMessage || 'Hazır';
-      document.getElementById('milBadge').textContent = state.milOn ? '🟠 Arıza Lambası YANIK' : '🟢 MIL Sönük';
-      document.getElementById('protoTxt').textContent = state.protocolName || 'Otomatik';
-      document.getElementById('vMap').textContent = (state.mapKpa || '--') + ' kPa';
-      document.getElementById('vRail').textContent = (state.railBar || '--') + ' bar';
-      document.getElementById('vMaf').textContent = (state.mafGs || '--') + ' g/s';
-      document.getElementById('vIat').textContent = (state.iatTemp || '--') + ' °C';
-
-      const dtcDiv = document.getElementById('dtcList');
-      if (state.dtcs && state.dtcs.length > 0) {
-        dtcDiv.innerHTML = state.dtcs.map(d =>
-          '<div class="dtc-item"><strong>' + d.code + '</strong>' + (d.pending ? '<small style="color:#FBBF24">[Bekleyen] </small>' : '') + d.desc + '</div>'
-        ).join('');
-      } else if (state.diagMessage && (state.diagMessage.includes('yok') || state.diagMessage.includes('silindi'))) {
-        dtcDiv.innerHTML = '<div style="color:#22C55E;font-size:14px;font-weight:700">✅ Motor beyninde kayıtlı arıza kodu yok.</div>';
-      }
-
-      const micBtn = document.getElementById('micBtn');
-      micBtn.classList.toggle('listening', state.voiceState === 'listening');
-      micBtn.textContent = state.voiceState === 'listening' ? '🔴 Dinliyor...' : (state.voiceState === 'processing' ? '⏳...' : '🎤 Konuş');
-
-      const autoBtn = document.getElementById('autoBtn');
-      autoBtn.classList.toggle('on', state.autoListen);
-      autoBtn.textContent = state.autoListen ? '🎧 Kral: Açık' : '🎧 Kral: Kapalı';
-
-      if (lastActionId === -1) lastActionId = state.pendingActionId || 0;
-      else if (state.pendingActionId && state.pendingActionId !== lastActionId) {
-        lastActionId = state.pendingActionId;
-        if (state.pendingTab) switchTab(state.pendingTab);
-        if (state.pendingUrl) openExternal(state.pendingUrl);
-      }
-    } catch (e) {}
-  }
-  setInterval(poll, 1000);
-  poll();
-</script>
+<script src="/app.js"></script>
 </body>
 </html>
