@@ -12,6 +12,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.view.KeyEvent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -28,11 +31,50 @@ import kotlin.math.roundToInt
 class BridgeService : Service() {
 
     companion object {
+        @Volatile var activeInstance: BridgeService? = null
+        @Volatile var carUiInvalidator: (() -> Unit)? = null
         @Volatile var isRunning = false
         @Volatile var obdStatusText = "Bekleniyor"
         @Volatile var coolantTemp = 0
         @Volatile var speed = 0
+        @Volatile var rpm = 0
+        @Volatile var voltage = 0.0
+        @Volatile var throttle = 0
+        @Volatile var mapKpa = 0
+        @Volatile var railBar = 0
+        @Volatile var mafGs = 0.0
+        @Volatile var milOn = false
+        @Volatile var diagMessageText = "Hazır"
+        @Volatile var dtcListSnapshot: List<ObdEngine.DtcItem> = emptyList()
+        @Volatile var radioPlayingFlag = false
+        @Volatile var activeRadioIdText = ""
+        @Volatile var activeRadioNameText = "Seçilmedi"
+        @Volatile var radioStationsSnapshot: List<RadioDirectory.RadioStation> = emptyList()
         @Volatile var cityName = "Konum aranıyor..."
+
+        fun notifyCarUiChanged() {
+            carUiInvalidator?.invoke()
+        }
+
+        fun triggerScanFromCar() {
+            activeInstance?.obd?.requestDiag("SCAN", false)
+        }
+
+        fun clearDtcFromCar() {
+            activeInstance?.obd?.requestDiag("CLEAR", false)
+        }
+
+        fun playRadioFromCar(id: String) {
+            activeInstance?.mwv?.playRadio(id)
+        }
+
+        fun stopRadioFromCar() {
+            activeInstance?.mwv?.stopRadio()
+        }
+
+        fun toggleYtMusicPlayPause() {
+            activeInstance?.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        }
     }
 
     private val channelId = "otokokpit_srv"
@@ -56,21 +98,27 @@ class BridgeService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         prefs = getSharedPreferences("otokokpit", MODE_PRIVATE)
         maxTemp = prefs.getInt("max_temp", 102)
         maxSpeed = prefs.getInt("max_speed", 120)
         voiceAlertsEnabled = prefs.getBoolean("voice_alerts", true)
 
         createNotificationChannel()
-        startForegroundCompat("OtoKokpit v4 hazır")
+        startForegroundCompat("OtoKokpit v5 Hibrit hazır")
 
         aiBrain = AiBrain(prefs)
         radioDir = RadioDirectory(prefs)
+        radioStationsSnapshot = radioDir.stations
         ytEngine = YouTubeEngine()
         obd = ObdEngine(
             context = this, prefs = prefs,
             onAlertCheck = { syncStats(); checkAndSpeakAlerts() },
-            onDiagComplete = { type, summary -> mwv.onObdDiagComplete(type, summary) }
+            onDiagComplete = { type, summary ->
+                syncStats()
+                mwv.onObdDiagComplete(type, summary)
+                notifyCarUiChanged()
+            }
         )
         mwv = MediaWeatherVoice(
             context = this, mainHandler = mainHandler, pool = pool,
@@ -90,6 +138,29 @@ class BridgeService : Service() {
         startHttpServer()
         obd.start(pool, alive)
         mwv.startLocationUpdates()
+    }
+
+    fun sendMediaKey(keyCode: Int) {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val now = SystemClock.uptimeMillis()
+        am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+    }
+
+    fun launchYtMusicSearch(query: String): Boolean {
+        return try {
+            mwv.stopRadio()
+            val intent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                setPackage("com.google.android.apps.youtube.music")
+                putExtra(SearchManager.QUERY, query)
+                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun handleAppControl(cmd: String, value: String) {
@@ -121,7 +192,15 @@ class BridgeService : Service() {
                 }
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, targetV, 0)
             }
+            "media_pause" -> {
+                if (mwv.radioPlaying) mwv.stopRadio() else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            }
+            "media_play" -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            "media_next" -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            "media_prev" -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
         }
+        syncStats()
+        notifyCarUiChanged()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -130,6 +209,7 @@ class BridgeService : Service() {
     }
 
     override fun onDestroy() {
+        activeInstance = null
         alive.set(false); isRunning = false
         try { serverSocket?.close() } catch (_: Exception) {}
         obd.stop(); mwv.destroy(); pool.shutdownNow()
@@ -140,7 +220,12 @@ class BridgeService : Service() {
 
     private fun syncStats() {
         obdStatusText = obd.statusText; coolantTemp = obd.coolantTemp
-        speed = obd.speed; cityName = mwv.cityName
+        speed = obd.speed; rpm = obd.rpm; voltage = obd.voltage
+        throttle = obd.throttle; mapKpa = obd.mapKpa; railBar = obd.railBar
+        mafGs = obd.mafGs; milOn = obd.milOn; diagMessageText = obd.diagMessage
+        dtcListSnapshot = obd.dtcList
+        radioPlayingFlag = mwv.radioPlaying; activeRadioIdText = mwv.activeRadioId
+        activeRadioNameText = mwv.activeRadioName; cityName = mwv.cityName
     }
 
     private fun hasPerm(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -157,8 +242,7 @@ class BridgeService : Service() {
             .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(openIntent).setOngoing(true).build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            if (hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) || hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 if (Build.VERSION.SDK_INT < 31 || hasPerm(Manifest.permission.BLUETOOTH_CONNECT)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
                 if (hasPerm(Manifest.permission.RECORD_AUDIO)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -215,7 +299,7 @@ class BridgeService : Service() {
                         query["alerts"]?.let { voiceAlertsEnabled = (it == "1" || it == "true"); prefs.edit().putBoolean("voice_alerts", voiceAlertsEnabled).apply() }
                         writeJsonOk(s.getOutputStream())
                     }
-                    "/api/demo" -> { obd.demoMode = query["on"] == "1"; obd.statusText = if (obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."; writeJsonOk(s.getOutputStream()) }
+                    "/api/demo" -> { obd.demoMode = query["on"] == "1"; obd.statusText = if (obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."; notifyCarUiChanged(); writeJsonOk(s.getOutputStream()) }
                     "/api/obd/scan" -> { obd.requestDiag("SCAN", false); writeJsonOk(s.getOutputStream()) }
                     "/api/obd/clear" -> { obd.requestDiag("CLEAR", false); writeJsonOk(s.getOutputStream()) }
                     "/api/obd/health" -> { obd.requestDiag("HEALTH", false); writeJsonOk(s.getOutputStream()) }
