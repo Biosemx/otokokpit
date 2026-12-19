@@ -4,6 +4,7 @@ let curView = 'home';
 let curSetTab = 'menu';
 let editDash = false;
 let la = -1, ly = -1, lc = -1, lt = -1;
+let lastAiKey = '', aiShowUntil = 0, dismissedAiKey = '';
 let tvChannels = [], tvGroup = 'Tümü', tvQuery = '', tvHls = null, customM3u = [];
 let tvCurUrls = [], tvCurIdx = 0, tvCurName = '', tvTryDirect = false, tvPlayingUi = false, tvFull = false;
 let radioScreen = 'menu', radioListTitle = 'Türk radyoları', radioItems = [], radioFilter = '', radioListMode = 'grid';
@@ -452,15 +453,12 @@ async function renderTvView() {
       </div>
     </div>`;
   if (!tvChannels.length) await loadTvList(false);
-  renderTvCats(); renderTvGrid();
-  syncDockUi();
+  renderTvCats(); renderTvGrid(); syncDockUi();
 }
 function toggleTvFull() {
   tvFull = !tvFull;
-  const sp = document.getElementById('tvSplit');
-  if (sp) sp.classList.toggle('full', tvFull);
-  const fb = document.getElementById('tvFullBtn');
-  if (fb) fb.textContent = tvFull ? '◫ Kanallar' : '⛶ Tam';
+  const sp = document.getElementById('tvSplit'); if (sp) sp.classList.toggle('full', tvFull);
+  const fb = document.getElementById('tvFullBtn'); if (fb) fb.textContent = tvFull ? '◫ Kanallar' : '⛶ Tam';
 }
 async function loadTvList(force) { try { const res = await (await fetch(force ? '/api/tv/refresh' : '/api/tv/list')).json(); tvChannels = res.channels || []; if (res.customM3u) customM3u = res.customM3u; } catch (e) {} }
 async function refreshTvList() { toast('TV listesi güncelleniyor...'); await loadTvList(true); renderTvCats(); renderTvGrid(); }
@@ -749,8 +747,32 @@ async function poll() {
 
     const al = document.getElementById('alertBar');
     if (st.alerts && st.alerts.length) { al.style.display = 'block'; al.textContent = '⚠️ ' + st.alerts.join(' • '); } else al.style.display = 'none';
+
     const ai = document.getElementById('aiBar');
-    if (st.lastTranscript || st.lastAiReply) { ai.style.display = 'block'; ai.textContent = (st.lastTranscript ? '🗣️ "' + st.lastTranscript + '" ' : '') + (st.lastAiReply ? '→ 🤖 ' + st.lastAiReply : ''); }
+    const tr = (st.lastTranscript || '').trim();
+    const rp = (st.lastAiReply || '').trim();
+    const isIdleReady = !tr && (!rp || rp.toLowerCase() === 'kral dinleme hazır');
+    const isActiveVoice = st.voiceState === 'listening' || st.voiceState === 'processing';
+    const isImportant = /indiriliyor|kuruluyor|hata|izin|bulunamadı|veremedi|anahtar|aranıyor|inceliyor|test ediliyor|bağlantı|404|403|401/i.test(rp);
+    const curAiKey = tr + '|' + rp;
+
+    if (lastAiKey === '') {
+      lastAiKey = curAiKey;
+      if (isActiveVoice || isImportant) aiShowUntil = Date.now() + 6000;
+    } else if (curAiKey !== lastAiKey) {
+      lastAiKey = curAiKey;
+      if (!isIdleReady) aiShowUntil = Date.now() + 6000;
+    }
+
+    const shouldShowAi = curAiKey !== dismissedAiKey && (isActiveVoice || isImportant || (!isIdleReady && Date.now() < aiShowUntil));
+    if (shouldShowAi) {
+      ai.style.display = 'block';
+      ai.onclick = () => { dismissedAiKey = curAiKey; aiShowUntil = 0; ai.style.display = 'none'; };
+      const txt = (tr ? '🗣️ "' + tr + '" ' : '') + (rp && rp.toLowerCase() !== 'kral dinleme hazır' ? '→ 🤖 ' + rp : '');
+      ai.textContent = txt.trim() || (isActiveVoice ? '🔴 Sizi dinliyorum...' : '');
+    } else {
+      ai.style.display = 'none';
+    }
 
     const ls = st.voiceState === 'listening';
     document.getElementById('btnMic').classList.toggle('ls', ls);
