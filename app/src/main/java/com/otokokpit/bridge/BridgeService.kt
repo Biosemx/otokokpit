@@ -56,11 +56,11 @@ class BridgeService : Service() {
         @Volatile var activeRadioIdText = ""
         @Volatile var activeRadioNameText = "Seçilmedi"
         @Volatile var radioStationsSnapshot: List<RadioDirectory.RadioStation> = emptyList()
-        @Volatile var cityName = "Konum aranıyor..."
+        @Volatile var cityName = "Konum alınıyor..."
         @Volatile var weatherTempText = "--"
         @Volatile var weatherFeelsText = "--"
         @Volatile var weatherWindText = "--"
-        @Volatile var weatherDescText = "Güncelleniyor"
+        @Volatile var weatherDescText = "Bekleniyor..."
 
         fun notifyCarUiChanged() { carUiInvalidator?.invoke() }
         fun triggerScanFromCar() { activeInstance?.obd?.requestDiag("SCAN", false) }
@@ -78,9 +78,15 @@ class BridgeService : Service() {
             srv.syncStats(); notifyCarUiChanged()
         }
 
+        fun refreshLocationFromApp() {
+            activeInstance?.mwv?.refreshLocationNow(null)
+        }
+
         fun refreshWeatherFromCar() {
             val srv = activeInstance ?: return
-            srv.pool.execute { srv.mwv.fetchWeatherAndCity(true); srv.syncStats(); notifyCarUiChanged() }
+            srv.mwv.refreshLocationNow { _, _ ->
+                srv.pool.execute { srv.mwv.fetchWeatherAndCity(true); srv.syncStats(); notifyCarUiChanged() }
+            }
         }
     }
 
@@ -115,7 +121,7 @@ class BridgeService : Service() {
         voiceAlertsEnabled = prefs.getBoolean("voice_alerts", true)
 
         createNotificationChannel()
-        startForegroundCompat("OtoKokpit Pro hazır")
+        startForegroundCompat("KRAL hazır")
 
         aiBrain = AiBrain(prefs)
         radioDir = RadioDirectory(prefs)
@@ -206,12 +212,23 @@ class BridgeService : Service() {
         }
     }
 
-    private fun saveParkingLocation() {
+    private fun saveParkingLocation(): Boolean {
+        if (!mwv.hasRealGps) {
+            mwv.refreshLocationNow { lat, lon ->
+                prefs.edit()
+                    .putString("park_lat", lat.toString())
+                    .putString("park_lon", lon.toString())
+                    .putLong("park_time", System.currentTimeMillis())
+                    .apply()
+            }
+            return false
+        }
         prefs.edit()
             .putString("park_lat", mwv.lat.toString())
             .putString("park_lon", mwv.lon.toString())
             .putLong("park_time", System.currentTimeMillis())
             .apply()
+        return true
     }
 
     private fun openParkingInMap(mode: String) {
@@ -254,7 +271,7 @@ class BridgeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        syncStats(); startForegroundCompat("OtoKokpit aktif • $obdStatusText")
+        syncStats(); startForegroundCompat("KRAL aktif • $obdStatusText")
         return START_STICKY
     }
 
@@ -284,7 +301,7 @@ class BridgeService : Service() {
 
     private fun createNotificationChannel() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(channelId, "OtoKokpit Arka Plan", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(channelId, "KRAL Arka Plan", NotificationManager.IMPORTANCE_LOW))
     }
 
     private fun startForegroundCompat(text: String) {
@@ -403,10 +420,7 @@ class BridgeService : Service() {
                         val m3uArr = JSONArray(); tvDir.getCustomM3uUrls().forEach { m3uArr.put(it) }
                         writeJson(out, JSONObject().put("ok", true).put("count", list.size).put("channels", tvDir.toJsonArray()).put("customM3u", m3uArr))
                     }
-                    "/api/tv/refresh" -> {
-                        tvDir.loadChannels(true)
-                        writeJson(out, JSONObject().put("ok", true).put("channels", tvDir.toJsonArray()))
-                    }
+                    "/api/tv/refresh" -> { tvDir.loadChannels(true); writeJson(out, JSONObject().put("ok", true).put("channels", tvDir.toJsonArray())) }
                     "/api/tv/m3u/add" -> { tvDir.addCustomM3u(query["url"] ?: ""); tvDir.loadChannels(true); writeJsonOk(out) }
                     "/api/tv/m3u/del" -> { tvDir.removeCustomM3u(query["url"] ?: ""); tvDir.loadChannels(true); writeJsonOk(out) }
                     "/api/tv/play" -> {
@@ -422,6 +436,8 @@ class BridgeService : Service() {
                         val arr = radioDir.browseCategory(query["cat"] ?: "tr", query["q"] ?: "")
                         writeJson(out, JSONObject().put("ok", true).put("items", arr))
                     }
+                    "/api/radio/countries" -> writeJson(out, JSONObject().put("ok", true).put("items", radioDir.listCountries()))
+                    "/api/radio/tags" -> writeJson(out, JSONObject().put("ok", true).put("items", radioDir.listTags()))
                     "/api/radio/stop" -> { mwv.stopRadio(); writeJsonOk(out) }
                     "/api/radio/refresh" -> { mwv.refreshAllRadios(); writeJsonOk(out) }
                     "/api/media/toggle" -> { mwv.togglePlayPause(); writeJsonOk(out) }
@@ -438,7 +454,11 @@ class BridgeService : Service() {
                     "/api/eq/get" -> writeJson(out, eqManager.toJson())
                     "/api/eq/set" -> { applyEqJson(bodyStr); writeJson(out, eqManager.toJson()) }
                     "/api/nav/go" -> { openNavigation(query["dest"] ?: "custom", query["q"] ?: ""); writeJsonOk(out) }
-                    "/api/park/save" -> { saveParkingLocation(); writeJsonOk(out) }
+                    "/api/park/save" -> {
+                        val saved = saveParkingLocation()
+                        if (saved) writeJson(out, JSONObject().put("ok", true).put("lat", mwv.lat).put("lon", mwv.lon).put("city", mwv.cityName))
+                        else writeJson(out, JSONObject().put("ok", false).put("error", "Gerçek GPS konumu aranıyor... Konum açıksa 3 saniye sonra tekrar deneyin."))
+                    }
                     "/api/park/forget" -> { prefs.edit().remove("park_lat").remove("park_lon").remove("park_time").apply(); writeJsonOk(out) }
                     "/api/park/open" -> { openParkingInMap(query["mode"] ?: "map"); writeJsonOk(out) }
                     "/api/greet/test" -> writeJson(out, JSONObject().put("ok", true).put("msg", mwv.speakGreeting(true)))
@@ -448,7 +468,10 @@ class BridgeService : Service() {
                     "/api/bt/paired" -> writeJson(out, getPairedBtJson())
                     "/api/bt/select" -> { prefs.edit().putString("obd_mac", query["mac"] ?: "").apply(); writeJsonOk(out) }
                     "/api/sys/check" -> writeJson(out, buildSystemCheckJson())
-                    "/api/weather/refresh" -> { pool.execute { mwv.fetchWeatherAndCity(true) }; writeJsonOk(out) }
+                    "/api/weather/refresh" -> {
+                        mwv.refreshLocationNow { _, _ -> pool.execute { mwv.fetchWeatherAndCity(true) } }
+                        writeJsonOk(out)
+                    }
                     "/api/voice/start" -> { mwv.startVoiceRecognition(false); writeJsonOk(out) }
                     "/api/voice/auto" -> { mwv.setAutoListenMode(query["on"] == "1"); writeJsonOk(out) }
                     "/api/yt/search" -> {
@@ -660,7 +683,7 @@ class BridgeService : Service() {
         val pLon = prefs.getString("park_lon", "") ?: ""
         val pTime = prefs.getLong("park_time", 0L)
         var parkDist = -1
-        if (pLat.isNotEmpty() && pLon.isNotEmpty()) {
+        if (pLat.isNotEmpty() && pLon.isNotEmpty() && mwv.hasRealGps) {
             try {
                 val res = FloatArray(1)
                 Location.distanceBetween(mwv.lat, mwv.lon, pLat.toDouble(), pLon.toDouble(), res)
