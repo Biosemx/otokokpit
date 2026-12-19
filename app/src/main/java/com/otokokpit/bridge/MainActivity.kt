@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,18 +18,25 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
+    private lateinit var backHomeBtn: TextView
+    private val homeUrl = "http://127.0.0.1:8765"
     private val handler = Handler(Looper.getMainLooper())
     private var retries = 0
 
@@ -40,6 +49,10 @@ class MainActivity : Activity() {
 
         startForegroundService(Intent(this, BridgeService::class.java))
 
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0B0D12"))
+        }
+
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#0B0D12"))
             settings.apply {
@@ -50,21 +63,78 @@ class MainActivity : Activity() {
                 useWideViewPort = true
                 loadWithOverviewMode = true
                 databaseEnabled = true
+                javaScriptCanOpenWindowsAutomatically = true
+                // TOD / Netflix / Disney+ icin "; wv" isaretini kaldir
+                userAgentString = userAgentString.replace("; wv", "")
             }
             addJavascriptInterface(AndroidHost(), "AndroidHost")
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest?) {
+                    request ?: return
+                    val grant = request.resources.filter {
+                        it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID ||
+                            it == PermissionRequest.RESOURCE_AUDIO_CAPTURE ||
+                            it == PermissionRequest.RESOURCE_VIDEO_CAPTURE
+                    }.toTypedArray()
+                    runOnUiThread {
+                        if (grant.isNotEmpty()) request.grant(grant) else request.deny()
+                    }
+                }
+            }
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    updateBackButton(url)
+                }
+
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                    updateBackButton(url)
+                }
+
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                    if (request?.isForMainFrame == true && retries < 8) {
+                    if (request?.isForMainFrame == true && (request.url?.toString()?.startsWith(homeUrl) == true) && retries < 8) {
                         retries++
-                        handler.postDelayed({ view?.loadUrl("http://127.0.0.1:8765") }, 450L)
+                        handler.postDelayed({ view?.loadUrl(homeUrl) }, 450L)
                     }
                 }
             }
         }
-        setContentView(webView)
-        handler.postDelayed({ webView.loadUrl("http://127.0.0.1:8765") }, 350L)
+
+        backHomeBtn = TextView(this).apply {
+            text = "← KRAL"
+            textSize = 14f
+            setTextColor(Color.parseColor("#111111"))
+            setTypeface(null, Typeface.BOLD)
+            setPadding(34, 18, 34, 18)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#D9B45B"))
+                cornerRadius = 48f
+            }
+            visibility = View.GONE
+            setOnClickListener {
+                webView.loadUrl(homeUrl)
+                visibility = View.GONE
+            }
+        }
+
+        val btnLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.START
+        ).apply { setMargins(24, 34, 0, 0) }
+
+        root.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        root.addView(backHomeBtn, btnLp)
+        setContentView(root)
+
+        handler.postDelayed({ webView.loadUrl(homeUrl) }, 350L)
         requestMissingBasicPermissions()
+    }
+
+    private fun updateBackButton(url: String?) {
+        val isLocal = url.isNullOrBlank() || url.startsWith(homeUrl)
+        runOnUiThread {
+            backHomeBtn.visibility = if (isLocal) View.GONE else View.VISIBLE
+        }
     }
 
     override fun onResume() {
@@ -101,6 +171,12 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        val cur = webView.url ?: ""
+        if (!cur.startsWith(homeUrl)) {
+            if (webView.canGoBack()) webView.goBack()
+            else { webView.loadUrl(homeUrl); backHomeBtn.visibility = View.GONE }
+            return
+        }
         webView.evaluateJavascript("window.kokpitBack ? window.kokpitBack() : false") { res ->
             if (res == "true") return@evaluateJavascript
             if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
@@ -108,6 +184,14 @@ class MainActivity : Activity() {
     }
 
     inner class AndroidHost {
+        @JavascriptInterface
+        fun openExternalWeb(url: String) {
+            runOnUiThread {
+                backHomeBtn.visibility = View.VISIBLE
+                webView.loadUrl(url)
+            }
+        }
+
         @JavascriptInterface
         fun requestPerms(group: String) {
             runOnUiThread {
@@ -154,7 +238,7 @@ class MainActivity : Activity() {
         fun copyText(text: String) {
             runOnUiThread {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("otokokpit", text))
+                cm.setPrimaryClip(ClipData.newPlainText("kral", text))
                 Toast.makeText(this@MainActivity, "Kopyalandı!", Toast.LENGTH_SHORT).show()
             }
         }
