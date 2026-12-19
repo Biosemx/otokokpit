@@ -1,28 +1,34 @@
 package com.otokokpit.bridge
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.*
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.location.Location
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.KeyEvent
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -51,37 +57,30 @@ class BridgeService : Service() {
         @Volatile var activeRadioNameText = "Seçilmedi"
         @Volatile var radioStationsSnapshot: List<RadioDirectory.RadioStation> = emptyList()
         @Volatile var cityName = "Konum aranıyor..."
+        @Volatile var weatherTempText = "--"
+        @Volatile var weatherFeelsText = "--"
+        @Volatile var weatherWindText = "--"
+        @Volatile var weatherDescText = "Güncelleniyor"
 
-        fun notifyCarUiChanged() {
-            carUiInvalidator?.invoke()
-        }
-
-        fun triggerScanFromCar() {
-            activeInstance?.obd?.requestDiag("SCAN", false)
-        }
-
-        fun clearDtcFromCar() {
-            activeInstance?.obd?.requestDiag("CLEAR", false)
-        }
-
-        fun playRadioFromCar(id: String) {
-            activeInstance?.mwv?.playRadio(id)
-        }
-
-        fun stopRadioFromCar() {
-            activeInstance?.mwv?.stopRadio()
-        }
-
-        fun toggleYtMusicPlayPause() {
-            activeInstance?.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-        }
+        fun notifyCarUiChanged() { carUiInvalidator?.invoke() }
+        fun triggerScanFromCar() { activeInstance?.obd?.requestDiag("SCAN", false) }
+        fun clearDtcFromCar() { activeInstance?.obd?.requestDiag("CLEAR", false) }
+        fun runHealthFromCar() { activeInstance?.obd?.requestDiag("HEALTH", false) }
+        fun explainFromCar() { activeInstance?.mwv?.explainWithAi("dtc") }
+        fun playRadioFromCar(id: String) { activeInstance?.mwv?.playRadio(id) }
+        fun stopRadioFromCar() { activeInstance?.mwv?.stopRadio() }
+        fun toggleYtMusicPlayPause() { activeInstance?.sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
 
         fun toggleDemoFromCar() {
             val srv = activeInstance ?: return
             srv.obd.demoMode = !srv.obd.demoMode
             srv.obd.statusText = if (srv.obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."
-            srv.syncStats()
-            notifyCarUiChanged()   
+            srv.syncStats(); notifyCarUiChanged()
+        }
+
+        fun refreshWeatherFromCar() {
+            val srv = activeInstance ?: return
+            srv.pool.execute { srv.mwv.fetchWeatherAndCity(true); srv.syncStats(); notifyCarUiChanged() }
         }
     }
 
@@ -96,6 +95,9 @@ class BridgeService : Service() {
     private lateinit var obd: ObdEngine
     private lateinit var aiBrain: AiBrain
     private lateinit var radioDir: RadioDirectory
+    private lateinit var tvDir: TvDirectory
+    private lateinit var eqManager: AudioEqManager
+    private lateinit var localMedia: LocalMediaProvider
     private lateinit var ytEngine: YouTubeEngine
     private lateinit var mwv: MediaWeatherVoice
 
@@ -113,24 +115,25 @@ class BridgeService : Service() {
         voiceAlertsEnabled = prefs.getBoolean("voice_alerts", true)
 
         createNotificationChannel()
-        startForegroundCompat("OtoKokpit v5 Hibrit hazır")
+        startForegroundCompat("OtoKokpit Pro hazır")
 
         aiBrain = AiBrain(prefs)
         radioDir = RadioDirectory(prefs)
         radioStationsSnapshot = radioDir.stations
+        tvDir = TvDirectory(prefs)
+        eqManager = AudioEqManager(prefs)
+        localMedia = LocalMediaProvider(this)
         ytEngine = YouTubeEngine()
+
         obd = ObdEngine(
             context = this, prefs = prefs,
             onAlertCheck = { syncStats(); checkAndSpeakAlerts() },
-            onDiagComplete = { type, summary ->
-                syncStats()
-                mwv.onObdDiagComplete(type, summary)
-                notifyCarUiChanged()
-            }
+            onDiagComplete = { type, summary -> syncStats(); mwv.onObdDiagComplete(type, summary); notifyCarUiChanged() }
         )
         mwv = MediaWeatherVoice(
             context = this, mainHandler = mainHandler, pool = pool,
-            aiBrain = aiBrain, radioDir = radioDir, obd = obd, ytEngine = ytEngine,
+            aiBrain = aiBrain, radioDir = radioDir, tvDir = tvDir, eqManager = eqManager,
+            obd = obd, ytEngine = ytEngine,
             getObdStats = {
                 val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
@@ -146,6 +149,7 @@ class BridgeService : Service() {
         startHttpServer()
         obd.start(pool, alive)
         mwv.startLocationUpdates()
+        pool.execute { tvDir.loadChannels(false) }
     }
 
     fun sendMediaKey(keyCode: Int) {
@@ -164,30 +168,69 @@ class BridgeService : Service() {
                 putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            startActivity(intent)
-            true
-        } catch (_: Exception) {
-            false
+            startActivity(intent); true
+        } catch (_: Exception) { false }
+    }
+
+    private fun openNavigation(dest: String, customQuery: String = "") {
+        val navApp = prefs.getString("nav_app", "auto") ?: "auto"
+        val q = when (dest) {
+            "home" -> (prefs.getString("nav_home", "") ?: "").ifBlank { "Ev" }
+            "work" -> (prefs.getString("nav_work", "") ?: "").ifBlank { "İş" }
+            "benzinlik" -> "akaryakıt istasyonu benzinlik"
+            "otopark" -> "otopark"
+            "dinlenme" -> "dinlenme tesisi"
+            "sarj" -> "elektrikli araç şarj istasyonu"
+            else -> customQuery.ifBlank { dest }
         }
+        try {
+            val isCoord = Regex("^-?\\d+\\.\\d+,\\s*-?\\d+\\.\\d+$").matches(q.trim())
+            val uri = when {
+                navApp == "yandex" -> Uri.parse("yandexnavi://map_search?text=${URLEncoder.encode(q, "UTF-8")}")
+                isCoord -> Uri.parse("google.navigation:q=${q.trim()}")
+                dest in listOf("benzinlik", "otopark", "dinlenme", "sarj") -> Uri.parse("geo:${mwv.lat},${mwv.lon}?q=${URLEncoder.encode(q, "UTF-8")}")
+                else -> Uri.parse("google.navigation:q=${URLEncoder.encode(q, "UTF-8")}")
+            }
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (navApp == "maps") setPackage("com.google.android.apps.maps")
+                else if (navApp == "yandex") setPackage("ru.yandex.yandexnavi")
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${URLEncoder.encode(q, "UTF-8")}")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun saveParkingLocation() {
+        prefs.edit()
+            .putString("park_lat", mwv.lat.toString())
+            .putString("park_lon", mwv.lon.toString())
+            .putLong("park_time", System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun openParkingInMap(mode: String) {
+        val pLat = prefs.getString("park_lat", "") ?: ""
+        val pLon = prefs.getString("park_lon", "") ?: ""
+        if (pLat.isEmpty() || pLon.isEmpty()) return
+        val uri = if (mode == "walk") Uri.parse("google.navigation:q=$pLat,$pLon&mode=w")
+        else Uri.parse("geo:$pLat,$pLon?q=$pLat,$pLon(Arabam)")
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        } catch (_: Exception) {}
     }
 
     private fun handleAppControl(cmd: String, value: String) {
         when (cmd) {
-            "set_max_speed" -> value.toIntOrNull()?.let {
-                maxSpeed = it.coerceIn(40, 240); prefs.edit().putInt("max_speed", maxSpeed).apply()
-            }
-            "set_max_temp" -> value.toIntOrNull()?.let {
-                maxTemp = it.coerceIn(70, 130); prefs.edit().putInt("max_temp", maxTemp).apply()
-            }
-            "set_alerts" -> {
-                voiceAlertsEnabled = (value == "1" || value == "true" || value == "on")
-                prefs.edit().putBoolean("voice_alerts", voiceAlertsEnabled).apply()
-            }
-            "set_demo" -> {
-                val on = (value == "1" || value == "true" || value == "on")
-                obd.demoMode = on
-                obd.statusText = if (on) "Demo Modu Aktif" else "Bağlanıyor..."
-            }
+            "set_max_speed" -> value.toIntOrNull()?.let { maxSpeed = it.coerceIn(40, 240); prefs.edit().putInt("max_speed", maxSpeed).apply() }
+            "set_max_temp" -> value.toIntOrNull()?.let { maxTemp = it.coerceIn(70, 130); prefs.edit().putInt("max_temp", maxTemp).apply() }
+            "set_alerts" -> { voiceAlertsEnabled = (value == "1" || value == "true" || value == "on"); prefs.edit().putBoolean("voice_alerts", voiceAlertsEnabled).apply() }
+            "set_demo" -> { val on = (value == "1" || value == "true" || value == "on"); obd.demoMode = on; obd.statusText = if (on) "Demo Modu Aktif" else "Bağlanıyor..." }
             "set_volume" -> {
                 val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
@@ -200,15 +243,14 @@ class BridgeService : Service() {
                 }
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, targetV, 0)
             }
-            "media_pause" -> {
-                if (mwv.radioPlaying) mwv.stopRadio() else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
-            }
+            "media_pause" -> if (mwv.radioPlaying) mwv.stopRadio() else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
             "media_play" -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
-            "media_next" -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
-            "media_prev" -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            "media_next" -> if (mwv.activeMediaType == "radio") mwv.skipRadio(1) else sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            "media_prev" -> if (mwv.activeMediaType == "radio") mwv.skipRadio(-1) else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            "nav_go" -> openNavigation(value)
+            "park_save" -> saveParkingLocation()
         }
-        syncStats()
-        notifyCarUiChanged()
+        syncStats(); notifyCarUiChanged()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -217,10 +259,10 @@ class BridgeService : Service() {
     }
 
     override fun onDestroy() {
-        activeInstance = null
-        alive.set(false); isRunning = false
+        if (prefs.getBoolean("auto_park", true) && mwv.hasRealGps) saveParkingLocation()
+        activeInstance = null; alive.set(false); isRunning = false
         try { serverSocket?.close() } catch (_: Exception) {}
-        obd.stop(); mwv.destroy(); pool.shutdownNow()
+        eqManager.release(); obd.stop(); mwv.destroy(); pool.shutdownNow()
         super.onDestroy()
     }
 
@@ -234,6 +276,8 @@ class BridgeService : Service() {
         dtcListSnapshot = obd.dtcList
         radioPlayingFlag = mwv.radioPlaying; activeRadioIdText = mwv.activeRadioId
         activeRadioNameText = mwv.activeRadioName; cityName = mwv.cityName
+        weatherTempText = mwv.weatherTemp; weatherFeelsText = mwv.weatherFeels
+        weatherWindText = mwv.weatherWind; weatherDescText = mwv.weatherDesc
     }
 
     private fun hasPerm(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -248,7 +292,6 @@ class BridgeService : Service() {
         val notif = Notification.Builder(this, channelId)
             .setContentTitle("OtoKokpit Çalışıyor").setContentText(text)
             .setSmallIcon(android.R.drawable.ic_media_play).setContentIntent(openIntent).setOngoing(true).build()
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -282,78 +325,305 @@ class BridgeService : Service() {
         }
     }
 
+    private fun readRequest(inp: InputStream): Triple<String, Map<String, String>, String>? {
+        val headerBuf = ByteArrayOutputStream()
+        var matched = 0
+        while (headerBuf.size() < 32768) {
+            val b = inp.read()
+            if (b == -1) return null
+            headerBuf.write(b)
+            matched = when {
+                matched == 0 && b == 13 -> 1
+                matched == 1 && b == 10 -> 2
+                matched == 2 && b == 13 -> 3
+                matched == 3 && b == 10 -> 4
+                else -> 0
+            }
+            if (matched == 4) break
+        }
+        val lines = headerBuf.toString("UTF-8").split("\r\n")
+        if (lines.isEmpty()) return null
+        val reqLine = lines[0]
+        val headers = HashMap<String, String>()
+        for (i in 1 until lines.size) {
+            val idx = lines[i].indexOf(':')
+            if (idx > 0) headers[lines[i].substring(0, idx).trim().lowercase(Locale.US)] = lines[i].substring(idx + 1).trim()
+        }
+        val len = (headers["content-length"]?.toIntOrNull() ?: 0).coerceIn(0, 524288)
+        var body = ""
+        if (len > 0) {
+            val arr = ByteArray(len)
+            var got = 0
+            while (got < len) {
+                val n = inp.read(arr, got, len - got)
+                if (n <= 0) break
+                got += n
+            }
+            body = String(arr, 0, got, Charsets.UTF_8)
+        }
+        return Triple(reqLine, headers, body)
+    }
+
     private fun handleHttp(socket: java.net.Socket) {
         socket.use { s ->
             try {
                 s.soTimeout = 20000
-                val reader = BufferedReader(InputStreamReader(s.getInputStream()))
-                val reqLine = reader.readLine() ?: return
-                while (true) { val line = reader.readLine() ?: break; if (line.isEmpty()) break }
+                val parsed = readRequest(s.getInputStream()) ?: return
+                val (reqLine, headers, bodyStr) = parsed
                 val parts = reqLine.split(" ")
                 if (parts.size < 2) return
                 val fullPath = parts[1]
                 val qIdx = fullPath.indexOf('?')
                 val path = if (qIdx >= 0) fullPath.substring(0, qIdx) else fullPath
                 val query = if (qIdx >= 0) parseQuery(fullPath.substring(qIdx + 1)) else emptyMap()
+                val out = s.getOutputStream()
 
                 when (path) {
-                    "/", "/index.html" -> writeResponse(s.getOutputStream(), "200 OK", "text/html; charset=utf-8", assets.open("index.html").readBytes())
-                    "/style.css" -> writeResponse(s.getOutputStream(), "200 OK", "text/css; charset=utf-8", assets.open("style.css").readBytes())
-                    "/app.js" -> writeResponse(s.getOutputStream(), "200 OK", "application/javascript; charset=utf-8", assets.open("app.js").readBytes())
-                    "/api/state" -> { syncStats(); writeResponse(s.getOutputStream(), "200 OK", "application/json; charset=utf-8", buildStateJson().toString().toByteArray(Charsets.UTF_8)) }
+                    "/", "/index.html" -> writeResponse(out, "200 OK", "text/html; charset=utf-8", assets.open("index.html").readBytes())
+                    "/style.css" -> writeResponse(out, "200 OK", "text/css; charset=utf-8", assets.open("style.css").readBytes())
+                    "/app.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("app.js").readBytes())
+                    "/api/state" -> { syncStats(); writeJson(out, buildStateJson()) }
+                    "/api/prefs/get" -> writeJson(out, buildPrefsJson())
+                    "/api/prefs/set" -> { applyPrefsJson(bodyStr); writeJsonOk(out) }
+                    "/api/backup/export" -> writeJson(out, buildPrefsJson())
+                    "/api/backup/import" -> { applyPrefsJson(bodyStr); writeJsonOk(out) }
                     "/api/limits" -> {
                         query["maxTemp"]?.toIntOrNull()?.let { maxTemp = it.coerceIn(70, 130); prefs.edit().putInt("max_temp", maxTemp).apply() }
                         query["maxSpeed"]?.toIntOrNull()?.let { maxSpeed = it.coerceIn(40, 240); prefs.edit().putInt("max_speed", maxSpeed).apply() }
                         query["alerts"]?.let { voiceAlertsEnabled = (it == "1" || it == "true"); prefs.edit().putBoolean("voice_alerts", voiceAlertsEnabled).apply() }
-                        writeJsonOk(s.getOutputStream())
+                        writeJsonOk(out)
                     }
-                    "/api/demo" -> { obd.demoMode = query["on"] == "1"; obd.statusText = if (obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."; notifyCarUiChanged(); writeJsonOk(s.getOutputStream()) }
-                    "/api/obd/scan" -> { obd.requestDiag("SCAN", false); writeJsonOk(s.getOutputStream()) }
-                    "/api/obd/clear" -> { obd.requestDiag("CLEAR", false); writeJsonOk(s.getOutputStream()) }
-                    "/api/obd/health" -> { obd.requestDiag("HEALTH", false); writeJsonOk(s.getOutputStream()) }
-                    "/api/obd/explain" -> { mwv.explainWithAi(query["mode"] ?: "dtc"); writeJsonOk(s.getOutputStream()) }
-                    "/api/radio/play" -> { mwv.playRadio(query["id"] ?: ""); writeJsonOk(s.getOutputStream()) }
-                    "/api/radio/stop" -> { mwv.stopRadio(); writeJsonOk(s.getOutputStream()) }
-                    "/api/radio/refresh" -> { mwv.refreshAllRadios(); writeJsonOk(s.getOutputStream()) }
-                    "/api/weather/refresh" -> { pool.execute { mwv.fetchWeatherAndCity(true) }; writeJsonOk(s.getOutputStream()) }
-                    "/api/voice/start" -> { mwv.startVoiceRecognition(false); writeJsonOk(s.getOutputStream()) }
-                    "/api/voice/auto" -> { mwv.setAutoListenMode(query["on"] == "1"); writeJsonOk(s.getOutputStream()) }
+                    "/api/demo" -> { obd.demoMode = query["on"] == "1"; obd.statusText = if (obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."; notifyCarUiChanged(); writeJsonOk(out) }
+                    "/api/obd/scan" -> { obd.requestDiag("SCAN", false); writeJsonOk(out) }
+                    "/api/obd/clear" -> { obd.requestDiag("CLEAR", false); writeJsonOk(out) }
+                    "/api/obd/health" -> { obd.requestDiag("HEALTH", false); writeJsonOk(out) }
+                    "/api/obd/explain" -> { mwv.explainWithAi(query["mode"] ?: "dtc"); writeJsonOk(out) }
+                    "/api/tv/list" -> {
+                        val list = tvDir.loadChannels(false)
+                        val m3uArr = JSONArray(); tvDir.getCustomM3uUrls().forEach { m3uArr.put(it) }
+                        writeJson(out, JSONObject().put("ok", true).put("count", list.size).put("channels", tvDir.toJsonArray()).put("customM3u", m3uArr))
+                    }
+                    "/api/tv/refresh" -> {
+                        tvDir.loadChannels(true)
+                        writeJson(out, JSONObject().put("ok", true).put("channels", tvDir.toJsonArray()))
+                    }
+                    "/api/tv/m3u/add" -> { tvDir.addCustomM3u(query["url"] ?: ""); tvDir.loadChannels(true); writeJsonOk(out) }
+                    "/api/tv/m3u/del" -> { tvDir.removeCustomM3u(query["url"] ?: ""); tvDir.loadChannels(true); writeJsonOk(out) }
+                    "/api/tv/play" -> {
+                        mwv.markTvPlaying(query["id"] ?: "", query["name"] ?: "TV", query["url"] ?: "", query["logo"] ?: "", query["audioOnly"] == "1")
+                        writeJsonOk(out)
+                    }
+                    "/api/radio/play" -> { mwv.playRadio(query["id"] ?: ""); writeJsonOk(out) }
+                    "/api/radio/playUrl" -> {
+                        mwv.playRadioUrl(query["id"] ?: "rb", query["name"] ?: "Radyo", query["url"] ?: "", query["logo"] ?: "", query["sub"] ?: "İnternet Radyosu")
+                        writeJsonOk(out)
+                    }
+                    "/api/radio/browse" -> {
+                        val arr = radioDir.browseCategory(query["cat"] ?: "tr", query["q"] ?: "")
+                        writeJson(out, JSONObject().put("ok", true).put("items", arr))
+                    }
+                    "/api/radio/stop" -> { mwv.stopRadio(); writeJsonOk(out) }
+                    "/api/radio/refresh" -> { mwv.refreshAllRadios(); writeJsonOk(out) }
+                    "/api/media/toggle" -> { mwv.togglePlayPause(); writeJsonOk(out) }
+                    "/api/media/skip" -> { mwv.skipRadio(query["dir"]?.toIntOrNull() ?: 1); writeJsonOk(out) }
+                    "/api/media/seek" -> { mwv.seekBySeconds(query["sec"]?.toIntOrNull() ?: 10); writeJsonOk(out) }
+                    "/api/media/list" -> writeJson(out, JSONObject().put("ok", true).put("items", localMedia.listToJson(query["type"] ?: "audio")))
+                    "/api/media/playAudio" -> {
+                        val id = query["id"]?.toLongOrNull() ?: 0L
+                        val uri = localMedia.getContentUri("audio", id)
+                        mwv.playLocalMedia(uri.toString(), query["title"] ?: "Müzik")
+                        writeJsonOk(out)
+                    }
+                    "/api/media/stream" -> streamLocalMedia(out, query["type"] ?: "video", query["id"]?.toLongOrNull() ?: 0L, headers["range"])
+                    "/api/eq/get" -> writeJson(out, eqManager.toJson())
+                    "/api/eq/set" -> { applyEqJson(bodyStr); writeJson(out, eqManager.toJson()) }
+                    "/api/nav/go" -> { openNavigation(query["dest"] ?: "custom", query["q"] ?: ""); writeJsonOk(out) }
+                    "/api/park/save" -> { saveParkingLocation(); writeJsonOk(out) }
+                    "/api/park/forget" -> { prefs.edit().remove("park_lat").remove("park_lon").remove("park_time").apply(); writeJsonOk(out) }
+                    "/api/park/open" -> { openParkingInMap(query["mode"] ?: "map"); writeJsonOk(out) }
+                    "/api/greet/test" -> writeJson(out, JSONObject().put("ok", true).put("msg", mwv.speakGreeting(true)))
+                    "/api/greet/auto" -> writeJson(out, JSONObject().put("ok", true).put("msg", mwv.speakGreeting(false)))
+                    "/api/ai/clear" -> { aiBrain.clearMemory(); writeJsonOk(out) }
+                    "/api/ai/test" -> writeJson(out, JSONObject().put("ok", true).put("msg", mwv.testAiAssistant()))
+                    "/api/bt/paired" -> writeJson(out, getPairedBtJson())
+                    "/api/bt/select" -> { prefs.edit().putString("obd_mac", query["mac"] ?: "").apply(); writeJsonOk(out) }
+                    "/api/sys/check" -> writeJson(out, buildSystemCheckJson())
+                    "/api/weather/refresh" -> { pool.execute { mwv.fetchWeatherAndCity(true) }; writeJsonOk(out) }
+                    "/api/voice/start" -> { mwv.startVoiceRecognition(false); writeJsonOk(out) }
+                    "/api/voice/auto" -> { mwv.setAutoListenMode(query["on"] == "1"); writeJsonOk(out) }
                     "/api/yt/search" -> {
                         val q = query["q"] ?: ""
                         val resJson = try {
                             val items = if (q.isNotBlank()) ytEngine.search(q) else emptyList()
                             val arr = JSONArray()
-                            for (it in items) {
-                                arr.put(JSONObject().apply {
-                                    put("id", it.id); put("title", it.title); put("channel", it.channel)
-                                    put("url", it.url); put("thumb", it.thumb); put("dur", it.durationSec)
-                                })
-                            }
+                            for (it in items) arr.put(JSONObject().apply {
+                                put("id", it.id); put("title", it.title); put("channel", it.channel)
+                                put("url", it.url); put("thumb", it.thumb); put("dur", it.durationSec)
+                            })
                             JSONObject().put("ok", true).put("items", arr)
-                        } catch (e: Exception) {
-                            JSONObject().put("ok", false).put("error", e.message ?: "Arama hatası")
-                        }
-                        writeResponse(s.getOutputStream(), "200 OK", "application/json; charset=utf-8", resJson.toString().toByteArray(Charsets.UTF_8))
+                        } catch (e: Exception) { JSONObject().put("ok", false).put("error", e.message ?: "Arama hatası") }
+                        writeJson(out, resJson)
                     }
                     "/api/yt/play" -> {
-                        val url = query["url"] ?: ""
-                        val type = query["type"] ?: "audio"
+                        val url = query["url"] ?: ""; val type = query["type"] ?: "audio"; val logo = query["logo"] ?: ""
                         val resJson = try {
                             val stream = ytEngine.extractStream(url)
-                            if (type == "audio") mwv.playDirectAudio(stream.title, stream.audioUrl)
+                            if (type == "audio") mwv.playDirectAudio(stream.title, stream.audioUrl, logo, "YouTube Music")
                             else mwv.stopRadio()
                             JSONObject().apply {
                                 put("ok", true); put("id", stream.id); put("title", stream.title)
                                 put("audioUrl", stream.audioUrl); put("videoUrl", stream.videoUrl)
                             }
-                        } catch (e: Exception) {
-                            JSONObject().put("ok", false).put("error", e.message ?: "Oynatma hatası")
-                        }
-                        writeResponse(s.getOutputStream(), "200 OK", "application/json; charset=utf-8", resJson.toString().toByteArray(Charsets.UTF_8))
+                        } catch (e: Exception) { JSONObject().put("ok", false).put("error", e.message ?: "Oynatma hatası") }
+                        writeJson(out, resJson)
                     }
-                    else -> writeResponse(s.getOutputStream(), "404 Not Found", "text/plain", "Not Found".toByteArray())
+                    else -> writeResponse(out, "404 Not Found", "text/plain", "Not Found".toByteArray())
                 }
             } catch (_: Exception) {}
+        }
+    }
+
+    private fun streamLocalMedia(out: OutputStream, type: String, id: Long, rangeHeader: String?) {
+        try {
+            val uri = localMedia.getContentUri(type, id)
+            val mime = contentResolver.getType(uri) ?: if (type == "video") "video/mp4" else "audio/mpeg"
+            val pfd = contentResolver.openFileDescriptor(uri, "r") ?: return
+            val total = pfd.statSize
+            pfd.close()
+
+            var start = 0L
+            var end = (total - 1L).coerceAtLeast(0L)
+            var status = "200 OK"
+            if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                val r = rangeHeader.removePrefix("bytes=").split("-")
+                start = r[0].toLongOrNull() ?: 0L
+                if (r.size > 1 && r[1].isNotEmpty()) end = r[1].toLongOrNull()?.coerceAtMost(total - 1L) ?: (total - 1L)
+                status = "206 Partial Content"
+            }
+            val len = (end - start + 1L).coerceAtLeast(0L)
+            val headers = "HTTP/1.1 $status\r\nContent-Type: $mime\r\nAccept-Ranges: bytes\r\n" +
+                (if (status.startsWith("206")) "Content-Range: bytes $start-$end/$total\r\n" else "") +
+                "Content-Length: $len\r\nConnection: close\r\n\r\n"
+            out.write(headers.toByteArray(Charsets.US_ASCII))
+            contentResolver.openInputStream(uri)?.use { inp ->
+                if (start > 0) inp.skip(start)
+                val buf = ByteArray(32768)
+                var rem = len
+                while (rem > 0) {
+                    val n = inp.read(buf, 0, minOf(buf.size.toLong(), rem).toInt())
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    rem -= n
+                }
+            }
+            out.flush()
+        } catch (_: Exception) {}
+    }
+
+    private fun applyEqJson(body: String) {
+        try {
+            val j = JSONObject(body)
+            val bArr = j.optJSONArray("bands")
+            val bands = if (bArr != null && bArr.length() == 10) IntArray(10) { bArr.optInt(it, 0) } else null
+            eqManager.updateSettings(
+                isEnabled = j.optBoolean("enabled", eqManager.enabled),
+                preset = j.optString("preset", eqManager.presetName),
+                bands = bands,
+                preamp = j.optInt("preamp", eqManager.preampDb),
+                bassOn = j.optBoolean("bassEnabled", eqManager.bassEnabled),
+                bassVal = j.optInt("bassPct", eqManager.bassPct),
+                boostOn = j.optBoolean("boostEnabled", eqManager.boostEnabled),
+                boostVal = j.optInt("boostPct", eqManager.boostPct)
+            )
+        } catch (_: Exception) {}
+    }
+
+    private fun buildPrefsJson(): JSONObject = JSONObject().apply {
+        put("theme", prefs.getString("ui_theme", "Kokpit"))
+        put("pattern", prefs.getString("ui_pattern", "gold"))
+        put("scale", prefs.getString("ui_scale", "1.0"))
+        put("drivingWarn", prefs.getBoolean("drv_warn", true))
+        put("hideVideoSpeed", prefs.getBoolean("drv_hide_vid", false))
+        put("radarAlert", prefs.getBoolean("drv_radar", true))
+        put("trafficAlert", prefs.getBoolean("drv_traffic", true))
+        put("autoPark", prefs.getBoolean("auto_park", true))
+        put("greetName", prefs.getString("greet_name", ""))
+        put("greetCustom", prefs.getString("greet_custom", ""))
+        put("greetBday", prefs.getString("greet_birthday", ""))
+        put("greetOnce", prefs.getBoolean("greet_once_day", false))
+        put("greetSmartAi", prefs.getBoolean("greet_smart_ai", true))
+        put("greetFarewell", prefs.getBoolean("greet_farewell", true))
+        put("aiProvider", prefs.getString("ai_provider", "auto"))
+        put("aiKey", prefs.getString("ai_key", ""))
+        put("aiModel", prefs.getString("ai_model", ""))
+        put("aiCustomUrl", prefs.getString("ai_custom_url", ""))
+        put("aiNaturalVoice", prefs.getBoolean("ai_natural_voice", true))
+        put("aiVoiceName", prefs.getString("ai_voice_name", "Kore"))
+        put("aiFollowUp", prefs.getBoolean("ai_followup", true))
+        put("navHome", prefs.getString("nav_home", ""))
+        put("navWork", prefs.getString("nav_work", ""))
+        put("navApp", prefs.getString("nav_app", "auto"))
+        put("navPlaces", prefs.getString("nav_places", "[]"))
+        put("favorites", prefs.getString("favorites_json", "[]"))
+        put("shortcuts", prefs.getString("shortcuts_json", "[]"))
+        put("dashOrder", prefs.getString("dash_order_json", "[]"))
+        put("dashHidden", prefs.getString("dash_hidden_json", "[]"))
+        put("obdMac", prefs.getString("obd_mac", ""))
+        put("eq", eqManager.toJson())
+    }
+
+    private fun applyPrefsJson(body: String) {
+        try {
+            val j = JSONObject(body)
+            val ed = prefs.edit()
+            fun str(jk: String, pk: String) { if (j.has(jk)) ed.putString(pk, j.optString(jk, "")) }
+            fun bool(jk: String, pk: String) { if (j.has(jk)) ed.putBoolean(pk, j.optBoolean(jk, false)) }
+            str("theme", "ui_theme"); str("pattern", "ui_pattern"); str("scale", "ui_scale")
+            bool("drivingWarn", "drv_warn"); bool("hideVideoSpeed", "drv_hide_vid")
+            bool("radarAlert", "drv_radar"); bool("trafficAlert", "drv_traffic"); bool("autoPark", "auto_park")
+            str("greetName", "greet_name"); str("greetCustom", "greet_custom"); str("greetBday", "greet_birthday")
+            bool("greetOnce", "greet_once_day"); bool("greetSmartAi", "greet_smart_ai"); bool("greetFarewell", "greet_farewell")
+            str("aiProvider", "ai_provider"); str("aiKey", "ai_key"); str("aiModel", "ai_model"); str("aiCustomUrl", "ai_custom_url")
+            bool("aiNaturalVoice", "ai_natural_voice"); str("aiVoiceName", "ai_voice_name"); bool("aiFollowUp", "ai_followup")
+            str("navHome", "nav_home"); str("navWork", "nav_work"); str("navApp", "nav_app"); str("navPlaces", "nav_places")
+            str("favorites", "favorites_json"); str("shortcuts", "shortcuts_json")
+            str("dashOrder", "dash_order_json"); str("dashHidden", "dash_hidden_json"); str("obdMac", "obd_mac")
+            ed.apply()
+            if (j.has("eq")) applyEqJson(j.getJSONObject("eq").toString())
+        } catch (_: Exception) {}
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun getPairedBtJson(): JSONObject {
+        val arr = JSONArray()
+        val ok = Build.VERSION.SDK_INT < 31 || hasPerm(Manifest.permission.BLUETOOTH_CONNECT)
+        if (ok) {
+            try {
+                val bm = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+                for (d in bm.adapter?.bondedDevices ?: emptySet()) {
+                    arr.put(JSONObject().put("name", d.name ?: "Cihaz").put("mac", d.address))
+                }
+            } catch (_: Exception) {}
+        }
+        return JSONObject().put("ok", ok).put("selected", prefs.getString("obd_mac", "")).put("devices", arr)
+    }
+
+    private fun buildSystemCheckJson(): JSONObject {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val mediaOk = if (Build.VERSION.SDK_INT >= 33) {
+            hasPerm(Manifest.permission.READ_MEDIA_AUDIO) || hasPerm(Manifest.permission.READ_MEDIA_VIDEO)
+        } else hasPerm(Manifest.permission.READ_EXTERNAL_STORAGE)
+        val btOk = Build.VERSION.SDK_INT < 31 || hasPerm(Manifest.permission.BLUETOOTH_CONNECT)
+        val notifOk = Build.VERSION.SDK_INT < 33 || hasPerm(Manifest.permission.POST_NOTIFICATIONS)
+        return JSONObject().apply {
+            put("serviceRunning", isRunning)
+            put("obdStatus", obd.statusText)
+            put("location", hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) || hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION))
+            put("mic", hasPerm(Manifest.permission.RECORD_AUDIO))
+            put("bluetooth", btOk)
+            put("notifications", notifOk)
+            put("media", mediaOk)
+            put("batteryIgnored", pm.isIgnoringBatteryOptimizations(packageName))
         }
     }
 
@@ -367,6 +637,7 @@ class BridgeService : Service() {
     }
 
     private fun writeJsonOk(out: OutputStream) = writeResponse(out, "200 OK", "application/json; charset=utf-8", "{\"ok\":true}".toByteArray())
+    private fun writeJson(out: OutputStream, j: JSONObject) = writeResponse(out, "200 OK", "application/json; charset=utf-8", j.toString().toByteArray(Charsets.UTF_8))
 
     private fun writeResponse(out: OutputStream, status: String, contentType: String, body: ByteArray) {
         val headers = "HTTP/1.1 $status\r\nContent-Type: $contentType\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
@@ -385,6 +656,18 @@ class BridgeService : Service() {
         val dtcsArr = JSONArray()
         for (d in obd.dtcList) dtcsArr.put(JSONObject().apply { put("code", d.code); put("desc", d.desc); put("pending", d.pending) })
 
+        val pLat = prefs.getString("park_lat", "") ?: ""
+        val pLon = prefs.getString("park_lon", "") ?: ""
+        val pTime = prefs.getLong("park_time", 0L)
+        var parkDist = -1
+        if (pLat.isNotEmpty() && pLon.isNotEmpty()) {
+            try {
+                val res = FloatArray(1)
+                Location.distanceBetween(mwv.lat, mwv.lon, pLat.toDouble(), pLon.toDouble(), res)
+                parkDist = res[0].roundToInt()
+            } catch (_: Exception) {}
+        }
+
         return JSONObject().apply {
             put("obdStatus", obd.statusText); put("demoMode", obd.demoMode)
             put("speed", obd.speed); put("rpm", obd.rpm)
@@ -396,8 +679,13 @@ class BridgeService : Service() {
             put("diagBusy", obd.diagBusy); put("diagMessage", obd.diagMessage); put("dtcs", dtcsArr)
             put("maxTemp", maxTemp); put("maxSpeed", maxSpeed)
             put("voiceAlerts", voiceAlertsEnabled); put("alerts", alerts)
+            put("activeMediaType", mwv.activeMediaType)
             put("radioPlaying", mwv.radioPlaying); put("activeRadioId", mwv.activeRadioId)
-            put("activeRadioName", mwv.activeRadioName); put("stations", stationsArr)
+            put("activeRadioName", mwv.activeRadioName); put("activeMediaSub", mwv.activeMediaSub)
+            put("activeMediaLogo", mwv.activeMediaLogo); put("activeMediaUrl", mwv.activeMediaUrl)
+            put("stations", stationsArr)
+            put("lat", mwv.lat); put("lon", mwv.lon); put("hasRealGps", mwv.hasRealGps)
+            put("parkSaved", pLat.isNotEmpty()); put("parkTime", pTime); put("parkDistM", parkDist)
             put("city", mwv.cityName); put("weatherTemp", mwv.weatherTemp)
             put("weatherFeels", mwv.weatherFeels); put("weatherHumidity", mwv.weatherHumidity)
             put("weatherWind", mwv.weatherWind); put("weatherCode", mwv.weatherCode)
@@ -408,6 +696,8 @@ class BridgeService : Service() {
             put("ytPlayVideoId", mwv.ytPlayVideoId); put("ytPlayVideoUrl", mwv.ytPlayVideoUrl)
             put("ytPlayTitle", mwv.ytPlayTitle); put("ytPlayActionId", mwv.ytPlayActionId)
             put("ytCloseActionId", mwv.ytCloseActionId)
+            put("tvPlayId", mwv.tvPlayId); put("tvPlayName", mwv.tvPlayName)
+            put("tvPlayUrl", mwv.tvPlayUrl); put("tvPlayLogo", mwv.tvPlayLogo); put("tvPlayActionId", mwv.tvPlayActionId)
         }
     }
 }
