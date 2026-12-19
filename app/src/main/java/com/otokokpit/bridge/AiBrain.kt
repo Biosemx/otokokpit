@@ -66,7 +66,9 @@ powerturk (Türkçe pop), powerfm (yabancı pop), superfm (Türkçe pop), joytur
 Aksiyonlar:
 - Radyo aç -> play_radio (target=radyo_id) | Radyo kapat -> stop_radio
 - TV aç -> play_tv (target=kanal adı, örn "TRT 1", "Star TV", "NTV")
-- YT Music'ten çal -> play_yt_music (target=şarkı/sanatçı) | YouTube video -> play_yt_video (target=arama)
+- Şarkı/müzik çal ("pop müzik aç", "Tarkan çal", "90lar çal", "YT Music ...") -> play_yt_music (target=şarkı/sanatçı/tür)
+- Video/belgesel/film izle ("belgesel aç", "komik video aç", "maç özeti aç", "YouTube'da ... izle") -> play_yt_video (target=aranacak konu)
+- Sadece YouTube veya YouTube Music ekranını aç -> open_youtube veya open_yt_music
 - Medya kontrol -> media_pause, media_play, media_next, media_prev, close_video
 - Navigasyon -> nav_go (target="home"|"work"|"benzinlik"|"otopark"|"dinlenme"|"sarj"|adres)
 - Park yeri -> park_save ("buraya park ettim")
@@ -181,11 +183,8 @@ SADECE şu JSON formatında yanıt ver:
     }
 
     private fun callGemini(key: String, customModel: String, systemPrompt: String, userText: String): String? {
-        val models = if (customModel.isNotEmpty()) {
-            listOf(customModel, "gemini-2.5-flash")
-        } else {
-            listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
-        }
+        val models = if (customModel.isNotEmpty()) listOf(customModel, "gemini-2.5-flash")
+        else listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
         for (model in models) {
             try {
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
