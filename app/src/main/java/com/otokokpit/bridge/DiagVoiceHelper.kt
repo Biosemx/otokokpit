@@ -1,0 +1,159 @@
+package com.otokokpit.bridge
+
+import java.util.Locale
+import java.util.concurrent.ExecutorService
+
+class DiagVoiceHelper(
+    private val pool: ExecutorService,
+    private val aiBrain: AiBrain,
+    private val obd: ObdEngine,
+    private val getStats: () -> Triple<Int, Int, String>,
+    private val getWeather: () -> Triple<String, String, String>,
+    private val onUiAction: (tab: Int, url: String) -> Unit,
+    private val onPlayRadio: (String) -> Unit,
+    private val onStopRadio: () -> Unit,
+    private val onYtVoice: (query: String, audioOnly: Boolean) -> Unit,
+    private val onSpeak: (String) -> Unit,
+    private val onReplyText: (String) -> Unit,
+    private val onResumeWake: (Long) -> Unit
+) {
+    fun onObdDiagComplete(type: String, summary: String) {
+        when (type) {
+            "SCAN_VOICE" -> {
+                onUiAction(4, "")
+                if (obd.dtcList.isEmpty()) {
+                    val msg = "Arıza kodu bulunamadı, motor beyni temiz."
+                    onReplyText(msg); onSpeak(msg); onResumeWake(1500L)
+                } else if (aiBrain.hasKey()) {
+                    explainWithAi("dtc")
+                } else {
+                    val msg = obd.dtcList.joinToString(". ") { "${it.code}: ${it.desc}" }
+                    onReplyText(msg); onSpeak(msg); onResumeWake(1500L)
+                }
+            }
+            "HEALTH_VOICE" -> {
+                onUiAction(4, "")
+                if (aiBrain.hasKey()) {
+                    explainWithAi("health")
+                } else {
+                    val msg = "Getz test: Akü ${"%.1f".format(Locale.US, obd.voltage)} volt, su ${obd.coolantTemp} derece, turbo ${obd.mapKpa} kilopaskal, yakıt rayı ${obd.railBar} bar."
+                    onReplyText(msg); onSpeak(msg); onResumeWake(1500L)
+                }
+            }
+            "CLEAR_VOICE", "CLEAR_DENIED", "ERROR" -> {
+                onReplyText(summary); onSpeak(summary); onResumeWake(1500L)
+            }
+        }
+    }
+
+    fun explainWithAi(mode: String) {
+        pool.execute {
+            if (!aiBrain.hasKey()) {
+                val msg = "Lütfen önce telefon uygulamasından Gemini API anahtarını kaydedin."
+                onReplyText(msg); onSpeak(msg); return@execute
+            }
+            onReplyText("Gemini verileri inceliyor...")
+            val prompt = if (mode == "health") {
+                "Şu anki 2006 Hyundai Getz 1.5 CRDi VGT canlı sensör verilerini (Turbo MAP, Yakıt Ray Basıncı bar, MAF, Emme Havası, Akü, Su Sıcaklığı, MIL) değerlendir; sağlıklı olup olmadığını kısaca söyle."
+            } else {
+                if (obd.dtcList.isEmpty()) "Motor ECU'sunda kayıtlı arıza kodu yok, sürücüye kısaca durumu özetle."
+                else "Okunan arıza kodlarını 2006 Hyundai Getz 1.5 CRDi VGT motoru için en olası sebepleriyle kısaca açıkla."
+            }
+            val res = aiBrain.ask(prompt, getStats().third)
+            if (res != null) {
+                onReplyText(res.reply); onSpeak(res.reply)
+            } else {
+                onReplyText("Gemini yanıt veremedi."); onSpeak("Gemini şu an yanıt veremedi.")
+            }
+            onResumeWake(1500L)
+        }
+    }
+
+    fun handleSpoken(text: String) {
+        pool.execute {
+            val cleaned = text.replace(Regex("\\b(kral|kıral)\\b", RegexOption.IGNORE_CASE), "").trim()
+            val query = cleaned.ifEmpty { text }
+            if (aiBrain.hasKey()) {
+                val res = aiBrain.ask(query, getStats().third)
+                if (res != null) {
+                    executeAction(res.action, res.target)
+                    onReplyText(res.reply)
+                    if (res.action !in listOf("scan_dtc", "health_test", "clear_dtc", "play_yt_video", "play_yt_music")) {
+                        onSpeak(res.reply); onResumeWake(1500L)
+                    }
+                    return@execute
+                }
+            }
+            processKeywordCommand(query)
+        }
+    }
+
+    private fun executeAction(action: String, target: String) {
+        when (action) {
+            "play_radio" -> { onUiAction(2, ""); onPlayRadio(target) }
+            "stop_radio" -> onStopRadio()
+            "tab_obd" -> onUiAction(1, "")
+            "tab_radio" -> onUiAction(2, "")
+            "tab_diag" -> onUiAction(4, "")
+            "open_youtube", "open_yt_music" -> onUiAction(3, "")
+            "play_yt_video" -> {
+                if (target.isNotBlank()) onYtVoice(target, false) else onUiAction(3, "")
+            }
+            "play_yt_music" -> {
+                if (target.isNotBlank()) onYtVoice(target, true) else onUiAction(3, "")
+            }
+            "scan_dtc" -> { onUiAction(4, ""); obd.requestDiag("SCAN", true) }
+            "explain_dtc" -> onUiAction(4, "")
+            "health_test" -> { onUiAction(4, ""); obd.requestDiag("HEALTH", true) }
+            "clear_dtc" -> { onUiAction(4, ""); obd.requestDiag("CLEAR", true) }
+        }
+    }
+
+    private fun processKeywordCommand(raw: String) {
+        val cmd = raw.lowercase(Locale("tr", "TR"))
+        var reply = ""
+        when {
+            cmd.contains("kod") && cmd.contains("sil") -> { executeAction("clear_dtc", ""); return }
+            cmd.contains("arıza") && (cmd.contains("açıkla") || cmd.contains("yorum")) -> { executeAction("explain_dtc", ""); explainWithAi("dtc"); return }
+            cmd.contains("arıza") || cmd.contains("tarama") || cmd.contains("hata kod") -> { executeAction("scan_dtc", ""); return }
+            cmd.contains("test") || cmd.contains("vgt") || cmd.contains("sağlık") -> { executeAction("health_test", ""); return }
+            cmd.contains("youtube music") || cmd.contains("müzik") -> {
+                val q = cmd.replace(Regex("youtube music|yt music|müzik|aç|çal|dinle|te|ten|dan"), "").trim()
+                if (q.length > 2) { onYtVoice(q, true); return }
+                executeAction("open_yt_music", ""); reply = "YouTube Music açıldı"
+            }
+            cmd.contains("youtube") -> {
+                val q = cmd.replace(Regex("youtube|aç|izle|oynat|da|de|dan|den"), "").trim()
+                if (q.length > 2) { onYtVoice(q, false); return }
+                executeAction("open_youtube", ""); reply = "YouTube sekmesi açıldı"
+            }
+            cmd.contains("kapat") || cmd.contains("durdur") || cmd.contains("sus") -> { onStopRadio(); reply = "Durduruldu" }
+            cmd.contains("power türk") || cmd.contains("powertürk") -> { executeAction("play_radio", "powerturk"); reply = "PowerTürk açılıyor" }
+            cmd.contains("power") -> { executeAction("play_radio", "powerfm"); reply = "Power FM açılıyor" }
+            cmd.contains("süper") -> { executeAction("play_radio", "superfm"); reply = "Süper FM açılıyor" }
+            cmd.contains("joy") -> { executeAction("play_radio", "joyturk"); reply = "JoyTürk açılıyor" }
+            cmd.contains("metro") -> { executeAction("play_radio", "metrofm"); reply = "Metro FM açılıyor" }
+            cmd.contains("slow") -> { executeAction("play_radio", "slowturk"); reply = "Slow Türk açılıyor" }
+            cmd.contains("trt") -> { executeAction("play_radio", "trtfm"); reply = "TRT FM açılıyor" }
+            cmd.contains("kafa") -> { executeAction("play_radio", "kafaradyo"); reply = "Kafa Radyo açılıyor" }
+            cmd.contains("best") -> { executeAction("play_radio", "bestfm"); reply = "Best FM açılıyor" }
+            cmd.contains("alem") -> { executeAction("play_radio", "alemfm"); reply = "Alem FM açılıyor" }
+            cmd.contains("kral pop") || cmd.contains("pop") -> { executeAction("play_radio", "kralpop"); reply = "Kral Pop açılıyor" }
+            cmd.contains("fenomen") -> { executeAction("play_radio", "fenomen"); reply = "Radyo Fenomen açılıyor" }
+            cmd.contains("voyage") || cmd.contains("voyager") -> { executeAction("play_radio", "voyage"); reply = "Voyage açılıyor" }
+            cmd.contains("2000") || cmd.contains("iki bin") -> { executeAction("play_radio", "radyo2000"); reply = "Radyo 2000 açılıyor" }
+            cmd.contains("istanbul") -> { executeAction("play_radio", "istanbulfm"); reply = "İstanbul FM açılıyor" }
+            cmd.contains("radyo") -> { executeAction("play_radio", "powerturk"); reply = "Radyo açılıyor" }
+            cmd.contains("hava") -> {
+                val (city, desc, temp) = getWeather()
+                executeAction("tab_radio", ""); reply = "$city hava durumu $desc, $temp derece"
+            }
+            cmd.contains("sıcaklık") || cmd.contains("hararet") || cmd.contains("hız") || cmd.contains("araç") || cmd.contains("obd") -> {
+                val stats = getStats(); executeAction("tab_obd", "")
+                reply = "Motor suyu ${stats.first} derece, hızınız ${stats.second} kilometre"
+            }
+        }
+        if (reply.isNotEmpty()) { onReplyText(reply); onSpeak(reply) }
+        onResumeWake(1500L)
+    }
+}
