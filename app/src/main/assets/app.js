@@ -15,6 +15,8 @@ const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const EQ_FREQ = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
 
+const DEFAULT_HIDDEN = ['netflix', 'disney', 'prime', 'tabii', 'exxen', 'max'];
+
 const BASE_CARDS = [
   { id: 'getz', ico: '🚗', ttl: 'Getz', sub: 'OBD2, VGT Test ve Arıza', tint: 'rgba(16,185,129,0.22)', badge: 'rgba(16,185,129,0.25)' },
   { id: 'tv', ico: '📺', ttl: 'TV', sub: 'Canlı TV ve IPTV', tint: 'rgba(217,180,91,0.20)', badge: 'rgba(217,180,91,0.24)' },
@@ -23,9 +25,16 @@ const BASE_CARDS = [
   { id: 'radio', ico: '📻', ttl: 'Radyo', sub: 'İnternet Radyoları', tint: 'rgba(20,184,166,0.20)', badge: 'rgba(20,184,166,0.24)' },
   { id: 'media', ico: '🎬', ttl: 'Medya', sub: 'Telefondaki video ve müzikler', tint: 'rgba(139,92,246,0.20)', badge: 'rgba(139,92,246,0.25)' },
   { id: 'web', ico: '🌐', ttl: 'Web', sub: 'Tarayıcı ve Medya', tint: 'rgba(14,165,233,0.18)', badge: 'rgba(14,165,233,0.24)' },
+  { id: 'tod', brand: 'TOD', bCls: 'brand-tod', sub: 'todtv.com.tr', url: 'https://www.todtv.com.tr', tint: 'rgba(0,229,176,0.16)' },
   { id: 'nav', ico: '🧭', ttl: 'Yol Tarifi', sub: 'Ev, iş ve kayıtlı yerler', tint: 'rgba(34,197,94,0.18)', badge: 'rgba(34,197,94,0.24)' },
   { id: 'park', ico: '🅿️', ttl: 'Arabam nerede?', sub: 'Park yeri kaydı & rota', tint: 'rgba(16,185,129,0.16)', badge: 'rgba(16,185,129,0.22)' },
   { id: 'favorites', ico: '♥', ttl: 'Favoriler', sub: 'Kaydettiğin kanallar', tint: 'rgba(217,180,91,0.15)', badge: 'rgba(255,255,255,0.12)' },
+  { id: 'netflix', brand: 'NETFLIX', bCls: 'brand-netflix', sub: 'netflix.com', url: 'https://www.netflix.com', tint: 'rgba(229,9,20,0.14)' },
+  { id: 'disney', brand: 'Disney+', bCls: 'brand-disney', sub: 'disneyplus.com', url: 'https://www.disneyplus.com', tint: 'rgba(56,189,248,0.14)' },
+  { id: 'prime', brand: 'prime video', bCls: 'brand-prime', sub: 'primevideo.com', url: 'https://www.primevideo.com', tint: 'rgba(59,130,246,0.14)' },
+  { id: 'tabii', brand: 'tabii', bCls: 'brand-tabii', sub: 'tabii.com', url: 'https://www.tabii.com', tint: 'rgba(34,197,94,0.14)' },
+  { id: 'exxen', brand: 'EXXEN', bCls: 'brand-exxen', sub: 'exxen.com', url: 'https://www.exxen.com', tint: 'rgba(250,204,21,0.14)' },
+  { id: 'max', brand: 'MAX', bCls: 'brand-max', sub: 'max.com', url: 'https://www.max.com', tint: 'rgba(139,92,246,0.16)' },
   { id: 'shortcut', ico: '＋', ttl: 'Kısayol ekle', sub: 'Kendi web siteniz', tint: 'rgba(56,189,248,0.14)', badge: 'rgba(56,189,248,0.22)' },
   { id: 'settings', ico: '⚙️', ttl: 'Ayarlar', sub: 'Uygulama ayarları', tint: 'rgba(148,163,184,0.14)', badge: 'rgba(148,163,184,0.20)' },
   { id: 'eq', ico: '🎛️', ttl: 'Ekolayzır', sub: 'Ses ve bas ayarları', tint: 'rgba(45,212,191,0.16)', badge: 'rgba(45,212,191,0.22)' }
@@ -40,6 +49,20 @@ function toast(msg) {
 function esc(s) { return String(s || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }
 function jParse(str, fb) { try { return JSON.parse(str || ''); } catch { return fb; } }
 function wmoEmoji(c) { return c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 67 ? '🌧️' : c <= 77 ? '❄️' : c <= 82 ? '🌦️' : '⛈️'; }
+
+function openBrandUrl(url) {
+  if (window.AndroidHost && window.AndroidHost.openExternalWeb) {
+    window.AndroidHost.openExternalWeb(url);
+  } else {
+    location.href = url;
+  }
+}
+
+function getHiddenIds() {
+  const arr = jParse(prefs.dashHidden, []);
+  if (!arr.includes('__init__')) return DEFAULT_HIDDEN.slice();
+  return arr.filter(x => x !== '__init__');
+}
 
 function updateClock() {
   const d = new Date();
@@ -132,7 +155,7 @@ function getOrderedCards() {
     id: 'sc_' + i, ico: '🌐', ttl: s.name || s.url.replace(/^https?:\/\//, '').slice(0, 18),
     sub: s.url, tint: 'rgba(14,165,233,0.14)', badge: 'rgba(14,165,233,0.22)', scUrl: s.url
   }));
-  const all = [...BASE_CARDS.slice(0, 10), ...scs, ...BASE_CARDS.slice(10)];
+  const all = [...BASE_CARDS.slice(0, 17), ...scs, ...BASE_CARDS.slice(17)];
   const order = jParse(prefs.dashOrder, []);
   if (!order.length) return all;
   const map = Object.fromEntries(all.map(c => [c.id, c]));
@@ -156,13 +179,13 @@ async function moveCard(id, dir) {
   await savePrefs({ dashOrder: JSON.stringify(list) }); renderHome();
 }
 async function toggleHideCard(id) {
-  let hid = jParse(prefs.dashHidden, []);
+  let hid = getHiddenIds();
   hid = hid.includes(id) ? hid.filter(x => x !== id) : [...hid, id];
-  await savePrefs({ dashHidden: JSON.stringify(hid) }); renderHome();
+  await savePrefs({ dashHidden: JSON.stringify(['__init__', ...hid]) }); renderHome();
 }
 function renderHome() {
   const vb = document.getElementById('viewBox');
-  const hid = jParse(prefs.dashHidden, []);
+  const hid = getHiddenIds();
   const cards = getOrderedCards().filter(c => editDash || !hid.includes(c.id));
   const parkSub = st.parkSaved ? ('Park: ' + (st.parkDistM >= 0 ? '±' + st.parkDistM + ' m' : 'Kayıtlı')) : 'Park yeri kaydı & rota';
   const getzSub = st.obdStatus && st.obdStatus.includes('Bağlı') ? ('Su: ' + st.coolantTemp + '°C • ' + st.speed + ' km/s') : 'OBD2, VGT Test ve Arıza';
@@ -170,6 +193,17 @@ function renderHome() {
   let html = '<div class="card-grid">';
   cards.forEach(c => {
     const isHid = hid.includes(c.id);
+    if (c.brand) {
+      html += '<div class="k-card brand-card' + (isHid ? ' hidden-card' : '') + '" style="--c-tint:' + c.tint + '" ' +
+        (editDash ? '' : 'onclick="openBrandUrl(\'' + esc(c.url) + '\')"') + '>' +
+        '<div class="kc-top"><span></span>' +
+        (editDash
+          ? '<div class="kc-edit-row"><button class="kc-eb" onclick="event.stopPropagation();moveCard(\'' + c.id + '\',-1)">◀</button><button class="kc-eb" onclick="event.stopPropagation();moveCard(\'' + c.id + '\',1)">▶</button><button class="kc-eb" onclick="event.stopPropagation();toggleHideCard(\'' + c.id + '\')">' + (isHid ? '🙈' : '👁') + '</button></div>'
+          : '<span class="kc-arr">›</span>') +
+        '</div><div class="brand-logo-wrap"><span class="brand-logo ' + c.bCls + '">' + esc(c.brand) + '</span></div>' +
+        '<div class="brand-sub">' + esc(c.sub) + '</div></div>';
+      return;
+    }
     const isPlaying = st.radioPlaying && ((c.id === 'radio' && st.activeMediaType === 'radio') || (c.id === 'tv' && st.activeMediaType === 'tv') || (c.id === 'ytmusic' && st.activeMediaType === 'yt'));
     const sub = c.id === 'park' ? parkSub : (c.id === 'getz' ? getzSub : c.sub);
     html += '<div class="k-card' + (isPlaying ? ' playing' : '') + (isHid ? ' hidden-card' : '') + '" style="--c-tint:' + c.tint + ';--c-badge:' + c.badge + '" ' +
@@ -392,7 +426,7 @@ async function dClr() {
   clearTimeout(clearTmr); clearArm = false; b.textContent = '🗑️ Kodları Sil'; await fetch('/api/obd/clear'); toast('Kodlar siliniyor...'); poll();
 }
 
-/* ============ CANLI TV (CORS-SIZ PROXY + OTOMATİK YEDEK ATLAMA) ============ */
+/* ============ CANLI TV (HLS PROXY + OTOMATİK YEDEK ATLAMA) ============ */
 async function renderTvView() {
   document.getElementById('viewBox').innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Türkiye Kanalları</div><input class="inp" style="max-width:200px" placeholder="Kanal ara..." oninput="tvQuery=this.value;renderTvGrid()"><button class="s-btn" onclick="openM3uModal()">＋ M3U</button><button class="s-btn" onclick="refreshTvList()">🔄</button></div><div id="tvVidWrap" style="display:none;flex-direction:column;gap:6px"><div class="set-row"><b id="tvNowTitle">Canlı TV</b><div style="display:flex;gap:6px"><button class="s-btn" onclick="tvSwitchAudioOnly()">🔊 Sadece Ses</button><button class="s-btn red" onclick="closeTvVideo()">✖ Kapat</button></div></div><div class="vid-box"><video id="tvVid" controls autoplay playsinline></video></div></div><div id="tvCats" class="chip-row"></div><div id="tvGrid" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
   if (!tvChannels.length) await loadTvList(false);
@@ -420,48 +454,25 @@ function destroyTvHls() { if (tvHls) { tvHls.destroy(); tvHls = null; } }
 function closeTvVideo() { destroyTvHls(); const w = document.getElementById('tvVidWrap'); if (w) w.style.display = 'none'; const v = document.getElementById('tvVid'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } }
 
 function tryTvSource() {
-  const v = document.getElementById('tvVid');
-  const ttl = document.getElementById('tvNowTitle');
+  const v = document.getElementById('tvVid'), ttl = document.getElementById('tvNowTitle');
   if (!v || !tvCurUrls.length) return;
-
   if (tvCurIdx >= tvCurUrls.length) {
-    if (!tvTryDirect) {
-      tvTryDirect = true; tvCurIdx = 0;
-    } else {
-      if (ttl) ttl.textContent = '❌ ' + tvCurName + ' (Yanıt vermiyor)';
-      toast(tvCurName + ' şu an yayın vermiyor');
-      return;
-    }
+    if (!tvTryDirect) { tvTryDirect = true; tvCurIdx = 0; }
+    else { if (ttl) ttl.textContent = '❌ ' + tvCurName + ' (Yanıt vermiyor)'; toast(tvCurName + ' şu an yayın vermiyor'); return; }
   }
-
   const rawUrl = tvCurUrls[tvCurIdx];
   const srcUrl = tvTryDirect ? rawUrl : ('/api/tv/proxy?u=' + encodeURIComponent(rawUrl));
   if (ttl) ttl.textContent = '📺 ' + tvCurName + (tvCurIdx > 0 || tvTryDirect ? ' (Yedek ' + (tvCurIdx + 1) + ')' : '');
-
-  destroyTvHls();
-  v.onerror = null;
-
+  destroyTvHls(); v.onerror = null;
   let failed = false;
-  const onFail = () => {
-    if (failed) return;
-    failed = true;
-    tvCurIdx++;
-    tryTvSource();
-  };
-
+  const onFail = () => { if (failed) return; failed = true; tvCurIdx++; tryTvSource(); };
   if (window.Hls && Hls.isSupported() && rawUrl.toLowerCase().includes('.m3u8')) {
     tvHls = new Hls({ enableWorker: true, lowLatencyMode: false, maxBufferLength: 20, manifestLoadingTimeOut: 9000, fragLoadingTimeOut: 12000 });
     tvHls.on(Hls.Events.ERROR, (ev, data) => { if (data && data.fatal) onFail(); });
     tvHls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
-    tvHls.loadSource(srcUrl);
-    tvHls.attachMedia(v);
-  } else {
-    v.onerror = onFail;
-    v.src = srcUrl;
-    v.play().catch(() => {});
-  }
+    tvHls.loadSource(srcUrl); tvHls.attachMedia(v);
+  } else { v.onerror = onFail; v.src = srcUrl; v.play().catch(() => {}); }
 }
-
 async function playTvChannel(id, directObj) {
   const c = directObj || tvChannels.find(x => x.id === id); if (!c) return;
   const urls = (c.urls && c.urls.length) ? c.urls.slice() : [c.url];
@@ -472,11 +483,7 @@ async function playTvChannel(id, directObj) {
   }
   await fetch('/api/tv/play?audioOnly=0&id=' + encodeURIComponent(c.id) + '&name=' + encodeURIComponent(c.name) + '&url=' + encodeURIComponent(urls[0]) + '&logo=' + encodeURIComponent(c.logo || ''));
   const w = document.getElementById('tvVidWrap');
-  if (w) {
-    w.style.display = 'flex';
-    tvCurUrls = urls; tvCurIdx = 0; tvCurName = c.name; tvTryDirect = false;
-    tryTvSource();
-  }
+  if (w) { w.style.display = 'flex'; tvCurUrls = urls; tvCurIdx = 0; tvCurName = c.name; tvTryDirect = false; tryTvSource(); }
   poll(); renderTvGrid();
 }
 async function tvSwitchAudioOnly() {
@@ -537,7 +544,7 @@ async function playLocalIdx(i) {
 
 function renderWebView(initialUrl) {
   const u = initialUrl || 'https://www.google.com';
-  document.getElementById('viewBox').innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><input id="webUrl" class="inp" value="${esc(u)}" onkeydown="if(event.key==='Enter')loadWebFrame()"><button class="p-btn" onclick="loadWebFrame()">Git</button><button class="s-btn" onclick="saveCurrentShortcut()">⭐ Kısayol</button></div><div class="vid-box" style="flex:1;height:auto;min-height:260px"><iframe id="webFrm" src="${esc(u)}"></iframe></div>`;
+  document.getElementById('viewBox').innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><input id="webUrl" class="inp" value="${esc(u)}" onkeydown="if(event.key==='Enter')loadWebFrame()"><button class="p-btn" onclick="loadWebFrame()">Git</button><button class="s-btn" onclick="openBrandUrl(document.getElementById('webUrl').value.trim())">⛶ Tam Sayfa</button><button class="s-btn" onclick="saveCurrentShortcut()">⭐ Kısayol</button></div><div class="vid-box" style="flex:1;height:auto;min-height:260px"><iframe id="webFrm" src="${esc(u)}"></iframe></div>`;
 }
 function loadWebFrame() { let u = document.getElementById('webUrl').value.trim(); if (!u.startsWith('http')) u = 'https://' + u; document.getElementById('webUrl').value = u; document.getElementById('webFrm').src = u; }
 function openShortcutUrl(url) { curView = 'web'; document.getElementById('rail').classList.add('show'); document.getElementById('poiBar').style.display = 'none'; renderWebView(url); }
@@ -582,14 +589,13 @@ function renderSettings() {
   document.getElementById('viewBox').innerHTML = '<div class="sub-hdr"><button class="back-btn" onclick="openSetSection(\'menu\')">←</button><div class="sub-ttl">' + (titles[curSetTab] || 'Ayarlar') + '</div></div><div id="setBody" class="set-body"></div>';
   renderSetBody();
 }
-
 async function renderSetBody() {
   const b = document.getElementById('setBody'); if (!b) return;
   if (curSetTab === 'ui') {
     const pats = [['gold', 'Altın (varsayılan)'], ['ice', 'Buz Mavisi • Hız çizgisi'], ['silver', 'Gümüş • Kapitone'], ['coral', 'Mercan • Puantiye'], ['red', 'Kırmızı • Lastik izi'], ['orange', 'Turuncu • Karbon örgü']];
     b.innerHTML = '<div class="set-card"><h4>Desen (Kokpit Teması)</h4>' + pats.map(([k, l]) => '<button class="m-opt' + ((prefs.pattern || 'gold') === k ? ' sel' : '') + '" onclick="savePrefs({pattern:\'' + k + '\'}).then(renderSetBody)">' + l + '</button>').join('') + '</div>';
   } else if (curSetTab === 'home_cfg') {
-    b.innerHTML = '<div class="set-card"><div class="set-row"><div><h4>Gösterge tablosunu düzenle</h4><p>Kartların sırasını değiştir veya gizle</p></div><button class="p-btn" onclick="toggleEditDash()">✏️ Düzenle</button></div></div><div class="set-card"><div class="set-row"><div><h4>Ana ekran sırasını sıfırla</h4><p>Varsayılan kart düzenine geri dön</p></div><button class="s-btn" onclick="savePrefs({dashOrder:\'[]\',dashHidden:\'[]\'}).then(()=>toast(\'Sıfırlandı\'))">🔄 Sıfırla</button></div></div>';
+    b.innerHTML = '<div class="set-card"><div class="set-row"><div><h4>Gösterge tablosunu düzenle</h4><p>Kartları sırala veya gizli Netflix/Disney+/Prime kartlarını aç</p></div><button class="p-btn" onclick="toggleEditDash()">✏️ Düzenle</button></div></div><div class="set-card"><div class="set-row"><div><h4>Ana ekran sırasını sıfırla</h4><p>Varsayılan kart düzenine geri dön</p></div><button class="s-btn" onclick="savePrefs({dashOrder:\'[]\',dashHidden:\'' + esc(JSON.stringify(['__init__', ...DEFAULT_HIDDEN])) + '\'}).then(()=>toast(\'Sıfırlandı\'))">🔄 Sıfırla</button></div></div>';
   } else if (curSetTab === 'ai') {
     const provs = [['auto', 'Otomatik'], ['gemini', 'Google Gemini (Ücretsiz)'], ['groq', 'Groq (Ücretsiz)'], ['openrouter', 'OpenRouter (Ücretsiz)'], ['openai', 'OpenAI'], ['custom', 'Özel Adres (Ollama/LM Studio)']];
     const voices = [['Kore', 'Kore — kadın, net'], ['Aoede', 'Aoede — kadın, yumuşak'], ['Zephyr', 'Zephyr — kadın, enerjik'], ['Puck', 'Puck — erkek, neşeli'], ['Charon', 'Charon — erkek, sakin'], ['Fenrir', 'Fenrir — erkek, canlı']];
