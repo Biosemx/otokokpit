@@ -43,6 +43,7 @@ class BridgeService : Service() {
     private lateinit var obd: ObdEngine
     private lateinit var aiBrain: AiBrain
     private lateinit var radioDir: RadioDirectory
+    private lateinit var ytEngine: YouTubeEngine
     private lateinit var mwv: MediaWeatherVoice
 
     @Volatile private var voiceAlertsEnabled = true
@@ -58,38 +59,30 @@ class BridgeService : Service() {
         voiceAlertsEnabled = prefs.getBoolean("voice_alerts", true)
 
         createNotificationChannel()
-        startForegroundCompat("OtoKokpit v3.1 hazır")
+        startForegroundCompat("OtoKokpit v4 hazır")
 
         aiBrain = AiBrain(prefs)
         radioDir = RadioDirectory(prefs)
+        ytEngine = YouTubeEngine()
         obd = ObdEngine(
-            context = this,
-            prefs = prefs,
-            onAlertCheck = {
-                syncStats()
-                checkAndSpeakAlerts()
-            },
-            onDiagComplete = { type, summary ->
-                mwv.onObdDiagComplete(type, summary)
-            }
+            context = this, prefs = prefs,
+            onAlertCheck = { syncStats(); checkAndSpeakAlerts() },
+            onDiagComplete = { type, summary -> mwv.onObdDiagComplete(type, summary) }
         )
-        mwv = MediaWeatherVoice(this, mainHandler, pool, aiBrain, radioDir, obd) {
+        mwv = MediaWeatherVoice(this, mainHandler, pool, aiBrain, radioDir, obd, ytEngine) {
             val dtcsStr = if (obd.dtcList.isEmpty()) "Yok" else obd.dtcList.joinToString(", ") { "${it.code} (${it.desc})" }
-            val ctx = "Araç: 2006 Hyundai Getz 1.5 CRDi VGT | Hız: ${obd.speed} km/s, Su: ${obd.coolantTemp} °C, Devir: ${obd.rpm} RPM, Akü: ${"%.1f".format(Locale.US, obd.voltage)} V, Turbo MAP: ${obd.mapKpa} kPa, Yakıt Rayı: ${obd.railBar} bar, MAF: ${"%.1f".format(Locale.US, obd.mafGs)} g/s, Emme Havası: ${obd.iatTemp} °C, MIL Lambası: ${if (obd.milOn) "YANIK" else "Sönük"}, Arıza Kodları: $dtcsStr | Konum: ${mwv.cityName}, Hava: ${mwv.weatherTemp} °C (${mwv.weatherDesc}), Çalan Radyo: ${mwv.activeRadioName}"
+            val ctx = "Araç: 2006 Hyundai Getz 1.5 CRDi VGT | Hız: ${obd.speed} km/s, Su: ${obd.coolantTemp} °C, Devir: ${obd.rpm} RPM, Akü: ${"%.1f".format(Locale.US, obd.voltage)} V, Turbo MAP: ${obd.mapKpa} kPa, Yakıt Rayı: ${obd.railBar} bar, MAF: ${"%.1f".format(Locale.US, obd.mafGs)} g/s, Emme Havası: ${obd.iatTemp} °C, MIL: ${if (obd.milOn) "YANIK" else "Sönük"}, Kodlar: $dtcsStr | Konum: ${mwv.cityName}, Hava: ${mwv.weatherTemp} °C (${mwv.weatherDesc}), Çalan: ${mwv.activeRadioName}"
             Triple(obd.coolantTemp, obd.speed, ctx)
         }
 
-        alive.set(true)
-        isRunning = true
-
+        alive.set(true); isRunning = true
         startHttpServer()
         obd.start(pool, alive)
         mwv.startLocationUpdates()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        syncStats()
-        startForegroundCompat("OtoKokpit aktif • $obdStatusText")
+        syncStats(); startForegroundCompat("OtoKokpit aktif • $obdStatusText")
         return START_STICKY
     }
 
@@ -136,11 +129,9 @@ class BridgeService : Service() {
         val now = System.currentTimeMillis()
         if (now - lastAlertSpeechMs < 15000) return
         if (obd.coolantTemp >= maxTemp && obd.coolantTemp > 0) {
-            lastAlertSpeechMs = now
-            mwv.speak("Dikkat! Motor suyu sıcaklığı ${obd.coolantTemp} derece!")
+            lastAlertSpeechMs = now; mwv.speak("Dikkat! Motor suyu sıcaklığı ${obd.coolantTemp} derece!")
         } else if (obd.speed >= maxSpeed && obd.speed > 0) {
-            lastAlertSpeechMs = now
-            mwv.speak("Dikkat! Hız sınırı aşıldı, ${obd.speed} kilometre.")
+            lastAlertSpeechMs = now; mwv.speak("Dikkat! Hız sınırı aşıldı, ${obd.speed} kilometre.")
         }
     }
 
@@ -159,7 +150,7 @@ class BridgeService : Service() {
     private fun handleHttp(socket: java.net.Socket) {
         socket.use { s ->
             try {
-                s.soTimeout = 5000
+                s.soTimeout = 20000
                 val reader = BufferedReader(InputStreamReader(s.getInputStream()))
                 val reqLine = reader.readLine() ?: return
                 while (true) { val line = reader.readLine() ?: break; if (line.isEmpty()) break }
@@ -172,6 +163,8 @@ class BridgeService : Service() {
 
                 when (path) {
                     "/", "/index.html" -> writeResponse(s.getOutputStream(), "200 OK", "text/html; charset=utf-8", assets.open("index.html").readBytes())
+                    "/style.css" -> writeResponse(s.getOutputStream(), "200 OK", "text/css; charset=utf-8", assets.open("style.css").readBytes())
+                    "/app.js" -> writeResponse(s.getOutputStream(), "200 OK", "application/javascript; charset=utf-8", assets.open("app.js").readBytes())
                     "/api/state" -> { syncStats(); writeResponse(s.getOutputStream(), "200 OK", "application/json; charset=utf-8", buildStateJson().toString().toByteArray(Charsets.UTF_8)) }
                     "/api/limits" -> {
                         query["maxTemp"]?.toIntOrNull()?.let { maxTemp = it.coerceIn(70, 130); prefs.edit().putInt("max_temp", maxTemp).apply() }
@@ -179,11 +172,7 @@ class BridgeService : Service() {
                         query["alerts"]?.let { voiceAlertsEnabled = (it == "1" || it == "true"); prefs.edit().putBoolean("voice_alerts", voiceAlertsEnabled).apply() }
                         writeJsonOk(s.getOutputStream())
                     }
-                    "/api/demo" -> {
-                        obd.demoMode = query["on"] == "1"
-                        obd.statusText = if (obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."
-                        writeJsonOk(s.getOutputStream())
-                    }
+                    "/api/demo" -> { obd.demoMode = query["on"] == "1"; obd.statusText = if (obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."; writeJsonOk(s.getOutputStream()) }
                     "/api/obd/scan" -> { obd.requestDiag("SCAN", false); writeJsonOk(s.getOutputStream()) }
                     "/api/obd/clear" -> { obd.requestDiag("CLEAR", false); writeJsonOk(s.getOutputStream()) }
                     "/api/obd/health" -> { obd.requestDiag("HEALTH", false); writeJsonOk(s.getOutputStream()) }
@@ -194,6 +183,42 @@ class BridgeService : Service() {
                     "/api/weather/refresh" -> { pool.execute { mwv.fetchWeatherAndCity(true) }; writeJsonOk(s.getOutputStream()) }
                     "/api/voice/start" -> { mwv.startVoiceRecognition(false); writeJsonOk(s.getOutputStream()) }
                     "/api/voice/auto" -> { mwv.setAutoListenMode(query["on"] == "1"); writeJsonOk(s.getOutputStream()) }
+                    "/api/yt/search" -> {
+                        val q = query["q"] ?: ""
+                        val resJson = try {
+                            val items = if (q.isNotBlank()) ytEngine.search(q) else emptyList()
+                            val arr = JSONArray()
+                            for (it in items) {
+                                arr.put(JSONObject().apply {
+                                    put("id", it.id); put("title", it.title); put("channel", it.channel)
+                                    put("url", it.url); put("thumb", it.thumb); put("dur", it.durationSec)
+                                })
+                            }
+                            JSONObject().put("ok", true).put("items", arr)
+                        } catch (e: Exception) {
+                            JSONObject().put("ok", false).put("error", e.message ?: "Arama hatası")
+                        }
+                        writeResponse(s.getOutputStream(), "200 OK", "application/json; charset=utf-8", resJson.toString().toByteArray(Charsets.UTF_8))
+                    }
+                    "/api/yt/play" -> {
+                        val url = query["url"] ?: ""
+                        val type = query["type"] ?: "audio"
+                        val resJson = try {
+                            val stream = ytEngine.extractStream(url)
+                            if (type == "audio") {
+                                mwv.playDirectAudio(stream.title, stream.audioUrl)
+                            } else {
+                                mwv.stopRadio()
+                            }
+                            JSONObject().apply {
+                                put("ok", true); put("id", stream.id); put("title", stream.title)
+                                put("audioUrl", stream.audioUrl); put("videoUrl", stream.videoUrl)
+                            }
+                        } catch (e: Exception) {
+                            JSONObject().put("ok", false).put("error", e.message ?: "Oynatma hatası")
+                        }
+                        writeResponse(s.getOutputStream(), "200 OK", "application/json; charset=utf-8", resJson.toString().toByteArray(Charsets.UTF_8))
+                    }
                     else -> writeResponse(s.getOutputStream(), "404 Not Found", "text/plain", "Not Found".toByteArray())
                 }
             } catch (_: Exception) {}
@@ -248,6 +273,8 @@ class BridgeService : Service() {
             put("autoListen", mwv.autoListen); put("lastTranscript", mwv.lastTranscript)
             put("lastAiReply", mwv.lastAiReply); put("pendingTab", mwv.pendingTab)
             put("pendingUrl", mwv.pendingUrl); put("pendingActionId", mwv.pendingActionId)
+            put("ytPlayVideoId", mwv.ytPlayVideoId); put("ytPlayVideoUrl", mwv.ytPlayVideoUrl)
+            put("ytPlayTitle", mwv.ytPlayTitle); put("ytPlayActionId", mwv.ytPlayActionId)
         }
     }
 }
