@@ -51,6 +51,16 @@ function esc(s) { return String(s || '').replace(/[&<>"']/g, m => ({ '&': '&amp;
 function jParse(str, fb) { try { return JSON.parse(str || ''); } catch { return fb; } }
 function wmoEmoji(c) { return c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 67 ? '🌧️' : c <= 77 ? '❄️' : c <= 82 ? '🌦️' : '⛈️'; }
 
+function vidFitCss() {
+  const s = (typeof eGet === 'function') ? eGet('vidScale', 'En uygun') : 'En uygun';
+  return s === 'Ekranı doldur' ? 'cover' : (s === 'Orjinal boyut' ? 'none' : (s === '4x3' || s === '16x9' ? 'fill' : 'contain'));
+}
+function ytRateNum() {
+  const s = (typeof eGet === 'function') ? eGet('ytSpeed', '1x (normal)') : '1x (normal)';
+  const m = { '0,75x': 0.75, '1x (normal)': 1, '1,25x': 1.25, '1,5x': 1.5, '2x': 2 };
+  return m[s] || 1;
+}
+
 function openBrandUrl(url) {
   if (window.AndroidHost && window.AndroidHost.openExternalWeb) window.AndroidHost.openExternalWeb(url);
   else location.href = url;
@@ -76,7 +86,9 @@ function updateClock() {
 async function loadPrefs() {
   try {
     prefs = await (await fetch('/api/prefs/get')).json();
-    document.body.setAttribute('data-pattern', prefs.pattern || 'gold');
+    window._extCfg = null;
+    if (typeof applyRuntimeCfg === 'function') applyRuntimeCfg();
+    else document.body.setAttribute('data-pattern', prefs.pattern || 'gold');
   } catch (e) {}
 }
 async function savePrefs(patch) {
@@ -107,7 +119,7 @@ window.kokpitBack = function () {
   if (document.getElementById('modalBg').classList.contains('show')) { closeModal(); return true; }
   if (document.getElementById('fullPlayer').classList.contains('show')) { closeFullPlayer(); return true; }
   if (curView === 'tv' && tvFull) { toggleTvFull(); return true; }
-  if (curView === 'settings' && curSetTab !== 'menu') { curSetTab = 'menu'; renderSettings(); return true; }
+  if (curView === 'settings' && typeof settingsBack === 'function' && settingsBack()) return true;
   if (curView === 'radio' && radioScreen !== 'menu') { radioScreen = 'menu'; renderRadioView(); return true; }
   if (curView !== 'home') { goView('home'); return true; }
   return false;
@@ -144,12 +156,11 @@ function goView(v) {
 function openSettings(sec) {
   tvPlayingUi = false; tvFull = false; destroyTvHls();
   curView = 'settings';
-  curSetTab = (!sec || sec === 'menu' || sec === 'ui') ? 'menu' : sec;
+  curSetTab = sec || 'menu';
   document.getElementById('rail').classList.add('show');
   document.getElementById('poiBar').style.display = 'none';
   renderSettings(); syncDockUi();
 }
-function openSetSection(sec) { curSetTab = sec; renderSettings(); }
 
 /* ============ HOME GRID ============ */
 function getOrderedCards() {
@@ -185,10 +196,18 @@ async function toggleHideCard(id) {
   hid = hid.includes(id) ? hid.filter(x => x !== id) : [...hid, id];
   await savePrefs({ dashHidden: JSON.stringify(['__init__', ...hid]) }); renderHome();
 }
+function isPluginEnabled(id) {
+  if (typeof eGet !== 'function') return true;
+  if (id === 'tv') return eGet('plTv', true);
+  if (id === 'youtube' || id === 'ytmusic') return eGet('plYt', true);
+  if (id === 'radio') return eGet('plRad', true);
+  if (id === 'web') return eGet('plWeb', true);
+  return true;
+}
 function renderHome() {
   const vb = document.getElementById('viewBox');
   const hid = getHiddenIds();
-  const cards = getOrderedCards().filter(c => editDash || !hid.includes(c.id));
+  const cards = getOrderedCards().filter(c => editDash || (!hid.includes(c.id) && isPluginEnabled(c.id)));
   const parkSub = st.parkSaved ? ('Park: ' + (st.parkDistM >= 0 ? '±' + st.parkDistM + ' m' : 'Kayıtlı')) : 'Park yeri kaydı & rota';
   const getzSub = st.obdStatus && st.obdStatus.includes('Bağlı') ? ('Su: ' + st.coolantTemp + '°C • ' + st.speed + ' km/s') : 'OBD2, VGT Test ve Arıza';
 
@@ -489,6 +508,7 @@ function closeTvVideo() {
 function tryTvSource() {
   const v = document.getElementById('tvVid'), ttl = document.getElementById('tvNowTitle');
   if (!v || !tvCurUrls.length) return;
+  v.style.objectFit = vidFitCss();
   if (tvCurIdx >= tvCurUrls.length) {
     if (!tvTryDirect) { tvTryDirect = true; tvCurIdx = 0; }
     else { if (ttl) ttl.textContent = '❌ ' + tvCurName + ' (Yanıt vermiyor)'; toast(tvCurName + ' şu an yayın vermiyor'); return; }
@@ -555,6 +575,7 @@ function openInTabVideo(vidId, videoUrl, title) {
   document.getElementById('ytTitle').textContent = title || 'Video'; w.style.display = 'flex'; b.innerHTML = '';
   if (videoUrl) {
     const v = document.createElement('video'); v.src = videoUrl; v.controls = true; v.autoplay = true; v.playsInline = true;
+    v.style.objectFit = vidFitCss(); v.playbackRate = ytRateNum();
     v.onerror = () => { if (vidId) b.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(vidId) + '?autoplay=1&rel=0" allow="autoplay;fullscreen" allowfullscreen></iframe>'; };
     b.appendChild(v);
   } else if (vidId) b.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + encodeURIComponent(vidId) + '?autoplay=1&rel=0" allow="autoplay;fullscreen" allowfullscreen></iframe>';
@@ -574,7 +595,7 @@ async function renderMediaView() {
 async function playLocalIdx(i) {
   const m = (window._locItems || [])[i]; if (!m) return;
   if (m.type === 'audio') { await fetch('/api/media/playAudio?id=' + m.id + '&title=' + encodeURIComponent(m.title)); toast('Çalınıyor: ' + m.title); poll(); }
-  else { const w = document.getElementById('locVidWrap'), v = document.getElementById('locVid'); w.style.display = 'block'; v.src = '/api/media/stream?type=video&id=' + m.id; v.play().catch(() => {}); }
+  else { const w = document.getElementById('locVidWrap'), v = document.getElementById('locVid'); w.style.display = 'block'; v.style.objectFit = vidFitCss(); v.src = '/api/media/stream?type=video&id=' + m.id; v.play().catch(() => {}); }
 }
 
 function renderWebView(initialUrl) {
@@ -603,103 +624,6 @@ async function playFavIdx(i) {
   else { await fetch('/api/radio/playUrl?id=' + encodeURIComponent(f.id) + '&name=' + encodeURIComponent(f.name) + '&url=' + encodeURIComponent(f.url) + '&logo=' + encodeURIComponent(f.logo || '')); poll(); }
 }
 async function removeFavIdx(i) { const favs = getFavs(); favs.splice(i, 1); await savePrefs({ favorites: JSON.stringify(favs) }); renderFavorites(); }
-
-/* ============ DİKEY AYAR KARTLARI ============ */
-function renderSettings() {
-  const titles = { menu: 'Ayarlar', ui: 'Arayüz', ai: 'Ses ve asistan', eq: 'Ses ve ekolayzır', home_cfg: 'Ana ekran', drive: 'Sürüş ve navigasyon', sys: 'Bağlantı ve izin denetimi', backup: 'Yedekleme ve geri yükleme' };
-  document.getElementById('botTitle').textContent = titles[curSetTab] || 'Ayarlar';
-  if (curSetTab === 'menu') {
-    const cards = [
-      ['ui', '⚙️', 'Arayüz', 'Kokpit teması ve desen seçimi', 'rgba(59,130,246,0.16)', 'rgba(59,130,246,0.28)'],
-      ['ai', '🎤', 'Ses ve asistan', 'Sesli komutlar, yapay zeka asistanı, karşılama mesajı', 'rgba(217,119,6,0.18)', 'rgba(217,119,6,0.28)'],
-      ['eq', '🎛️', 'Oynatma ayarları', '10 bant ekolayzır, bass güçlendirme ve ses efekti', 'rgba(139,92,246,0.16)', 'rgba(139,92,246,0.28)'],
-      ['home_cfg', '🏠', 'Ana ekran', 'Kart sıralama, gizleme ve varsayılan düzene dön', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.26)'],
-      ['drive', '🚗', 'Sürüş ve navigasyon', 'Hız güvenliği, otomatik park ve harita tercihi', 'rgba(14,165,233,0.16)', 'rgba(14,165,233,0.26)'],
-      ['sys', '🔌', 'Bağlantı ve izin denetimi', 'Vgate cihazı, konum, mikrofon, pil ve sistem ayarları', 'rgba(16,185,129,0.18)', 'rgba(16,185,129,0.26)'],
-      ['backup', '💾', 'Yedekleme ve geri yükleme', 'Tüm ayar, favori ve adresleri dışa/içe aktar', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.24)']
-    ];
-    document.getElementById('viewBox').innerHTML = '<div class="set-menu-list">' + cards.map(([k, ic, t, s, ti, bd]) => '<button class="set-menu-card" style="--c-tint:' + ti + ';--c-badge:' + bd + '" onclick="openSetSection(\'' + k + '\')"><span class="smc-ico">' + ic + '</span><div class="smc-info"><div class="smc-ttl">' + t + '</div><div class="smc-sub">' + s + '</div></div><span class="smc-arr">›</span></button>').join('') + '</div>';
-    return;
-  }
-  document.getElementById('viewBox').innerHTML = '<div class="sub-hdr"><button class="back-btn" onclick="openSetSection(\'menu\')">←</button><div class="sub-ttl">' + (titles[curSetTab] || 'Ayarlar') + '</div></div><div id="setBody" class="set-body"></div>';
-  renderSetBody();
-}
-async function renderSetBody() {
-  const b = document.getElementById('setBody'); if (!b) return;
-  if (curSetTab === 'ui') {
-    const pats = [['gold', 'Altın (varsayılan)'], ['ice', 'Buz Mavisi • Hız çizgisi'], ['silver', 'Gümüş • Kapitone'], ['coral', 'Mercan • Puantiye'], ['red', 'Kırmızı • Lastik izi'], ['orange', 'Turuncu • Karbon örgü']];
-    b.innerHTML = '<div class="set-card"><h4>Desen (Kokpit Teması)</h4>' + pats.map(([k, l]) => '<button class="m-opt' + ((prefs.pattern || 'gold') === k ? ' sel' : '') + '" onclick="savePrefs({pattern:\'' + k + '\'}).then(renderSetBody)">' + l + '</button>').join('') + '</div>';
-  } else if (curSetTab === 'home_cfg') {
-    b.innerHTML = '<div class="set-card"><div class="set-row"><div><h4>Gösterge tablosunu düzenle</h4><p>Kartları sırala veya gizli Netflix/Disney+/Prime kartlarını aç</p></div><button class="p-btn" onclick="toggleEditDash()">✏️ Düzenle</button></div></div><div class="set-card"><div class="set-row"><div><h4>Ana ekran sırasını sıfırla</h4><p>Varsayılan kart düzenine geri dön</p></div><button class="s-btn" onclick="savePrefs({dashOrder:\'[]\',dashHidden:\'' + esc(JSON.stringify(['__init__', ...DEFAULT_HIDDEN])) + '\'}).then(()=>toast(\'Sıfırlandı\'))">🔄 Sıfırla</button></div></div>';
-  } else if (curSetTab === 'ai') {
-    const provs = [['auto', 'Otomatik'], ['gemini', 'Google Gemini (Ücretsiz)'], ['groq', 'Groq (Ücretsiz)'], ['openrouter', 'OpenRouter (Ücretsiz)'], ['openai', 'OpenAI'], ['custom', 'Özel Adres (Ollama/LM Studio)']];
-    const voices = [['Kore', 'Kore — kadın, net'], ['Aoede', 'Aoede — kadın, yumuşak'], ['Zephyr', 'Zephyr — kadın, enerjik'], ['Puck', 'Puck — erkek, neşeli'], ['Charon', 'Charon — erkek, sakin'], ['Fenrir', 'Fenrir — erkek, canlı']];
-    b.innerHTML = `<div class="set-card"><div class="set-row"><div><h4>"Kral" deyince sesli komutu aç</h4><p>Çevrimdışı sessiz uyandırma (müziği bölmez)</p></div><button class="tog${st.autoListen ? ' on' : ''}" onclick="fetch('/api/voice/auto?on=${st.autoListen ? 0 : 1}').then(poll).then(renderSetBody)"></button></div></div>
-      <div class="set-card"><h4>Yapay zeka asistanı</h4>
-        <select id="sProv" class="inp">${provs.map(([v, l]) => '<option value="' + v + '"' + ((prefs.aiProvider || 'auto') === v ? ' selected' : '') + '>' + l + '</option>').join('')}</select>
-        <input id="sKey" class="inp" value="${esc(prefs.aiKey)}" placeholder="API Anahtarı (AQ. / AIza... / gsk_...)">
-        <input id="sMod" class="inp" value="${esc(prefs.aiModel)}" placeholder="Model (Boşsa önerilen)">
-        <input id="sUrl" class="inp" value="${esc(prefs.aiCustomUrl)}" placeholder="Özel adres">
-        <div class="set-row"><div><h4>Doğal ses (Gemini)</h4><p>İnsan gibi doğal konuşma</p></div><button id="tNat" class="tog${prefs.aiNaturalVoice !== false ? ' on' : ''}" onclick="this.classList.toggle('on')"></button></div>
-        <select id="sVoice" class="inp">${voices.map(([v, l]) => '<option value="' + v + '"' + ((prefs.aiVoiceName || 'Kore') === v ? ' selected' : '') + '>' + l + '</option>').join('')}</select>
-        <div class="set-row"><div><h4>Sorudan sonra dinlemeye devam et</h4></div><button id="tFup" class="tog${prefs.aiFollowUp !== false ? ' on' : ''}" onclick="this.classList.toggle('on')"></button></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="p-btn" onclick="saveAiSet()">✓ Kaydet</button><button class="s-btn" onclick="fetch('/api/ai/test').then(()=>toast('Test ediliyor...'))">▶ Şimdi Dene</button><button class="s-btn red" onclick="fetch('/api/ai/clear').then(()=>toast('Hafıza silindi'))">🗑️ Hafızayı Sil</button></div></div>
-      <div class="set-card"><h4>Sesli karşılama</h4>
-        <input id="gName" class="inp" value="${esc(prefs.greetName)}" placeholder="Adınız">
-        <input id="gCust" class="inp" value="${esc(prefs.greetCustom)}" placeholder="Özel metin ({selam} {isim})">
-        <input id="gBday" class="inp" value="${esc(prefs.greetBday)}" placeholder="Doğum günü (GG.AA)">
-        <div class="set-row"><div><h4>Günde yalnızca bir kez</h4></div><button id="tGOnce" class="tog${prefs.greetOnce ? ' on' : ''}" onclick="this.classList.toggle('on')"></button></div>
-        <div class="set-row"><div><h4>Akıllı karşılama (AI)</h4></div><button id="tGSm" class="tog${prefs.greetSmartAi !== false ? ' on' : ''}" onclick="this.classList.toggle('on')"></button></div>
-        <div style="display:flex;gap:8px"><button class="p-btn" onclick="saveGreetSet()">✓ Kaydet</button><button class="s-btn" onclick="fetch('/api/greet/test').then(()=>toast('Okunuyor...'))">▶ Şimdi Dene</button></div></div>`;
-  } else if (curSetTab === 'eq') {
-    const eq = await (await fetch('/api/eq/get')).json(); window._eq = eq;
-    const preList = ['Düz', 'Pop', 'Rock', 'Klasik', 'Dans', 'Özel'];
-    b.innerHTML = `<div class="set-card"><div class="set-row"><div><h4>Ses efekti & 10 bant ekolayzır</h4></div><button id="eqOn" class="tog${eq.enabled ? ' on' : ''}" onclick="window._eq.enabled=!window._eq.enabled;this.classList.toggle('on');pushEq()"></button></div>
-      <div class="chip-row">${preList.map(p => '<button class="chip' + (eq.preset === p ? ' on' : '') + '" onclick="setEqPreset(\'' + p + '\')">' + p + '</button>').join('')}</div>
-      <div class="eq-box">${EQ_FREQ.map((f, i) => '<div class="eq-col"><span id="eqv_' + i + '">' + (eq.bands[i] || 0) + '</span><input type="range" min="-15" max="15" value="' + (eq.bands[i] || 0) + '" oninput="setEqBand(' + i + ',this.value)"><span>' + f + '</span></div>').join('')}</div>
-      <div class="set-row"><span>Ön Yükseltici: <b id="eqPreV">${eq.preamp} dB</b></span><input type="range" min="-10" max="15" value="${eq.preamp}" oninput="window._eq.preamp=+this.value;document.getElementById('eqPreV').textContent=this.value+' dB'"></div>
-      <div class="set-row"><span>Bass Güçlendirme: <b id="eqBasV">${eq.bassPct}%</b></span><button class="tog${eq.bassEnabled ? ' on' : ''}" onclick="window._eq.bassEnabled=!window._eq.bassEnabled;this.classList.toggle('on');pushEq()"></button></div>
-      <input type="range" min="0" max="100" value="${eq.bassPct}" oninput="window._eq.bassPct=+this.value;document.getElementById('eqBasV').textContent=this.value+'%'">
-      <div class="set-row"><span>Ses Artırma: <b id="eqBstV">${eq.boostPct}%</b></span><button class="tog${eq.boostEnabled ? ' on' : ''}" onclick="window._eq.boostEnabled=!window._eq.boostEnabled;this.classList.toggle('on');pushEq()"></button></div>
-      <input type="range" min="0" max="100" value="${eq.boostPct}" oninput="window._eq.boostPct=+this.value;document.getElementById('eqBstV').textContent=this.value+'%'">
-      <div style="display:flex;gap:8px"><button class="p-btn" onclick="pushEq(true)">✓ Uygula</button><button class="s-btn" onclick="setEqPreset('Düz')">Sıfırla</button></div></div>`;
-  } else if (curSetTab === 'drive') {
-    const apps = [['auto', 'Otomatik'], ['maps', 'Google Maps'], ['yandex', 'Yandex Navigator']];
-    b.innerHTML = `<div class="set-card">
-      <div class="set-row"><div><h4>Sürüş uyarısı</h4><p>20 km/s üzerinde uyarı</p></div><button class="tog${prefs.drivingWarn !== false ? ' on' : ''}" onclick="savePrefs({drivingWarn:${prefs.drivingWarn === false}}).then(renderSetBody)"></button></div>
-      <div class="set-row"><div><h4>Hızda görüntüyü kapat (20 km/s)</h4><p>TV/YouTube ses olarak devam eder</p></div><button class="tog${prefs.hideVideoSpeed ? ' on' : ''}" onclick="savePrefs({hideVideoSpeed:${!prefs.hideVideoSpeed}}).then(renderSetBody)"></button></div>
-      <div class="set-row"><div><h4>Otomatik park kaydı</h4><p>Servis kapanınca konumu sakla</p></div><button class="tog${prefs.autoPark !== false ? ' on' : ''}" onclick="savePrefs({autoPark:${prefs.autoPark === false}}).then(renderSetBody)"></button></div></div>
-      <div class="set-card"><h4>Varsayılan navigasyon</h4>${apps.map(([k, l]) => '<button class="m-opt' + ((prefs.navApp || 'auto') === k ? ' sel' : '') + '" onclick="savePrefs({navApp:\'' + k + '\'}).then(renderSetBody)">' + l + '</button>').join('')}</div>`;
-  } else if (curSetTab === 'sys') {
-    const [bt, sys] = await Promise.all([fetch('/api/bt/paired').then(r => r.json()), fetch('/api/sys/check').then(r => r.json())]);
-    b.innerHTML = `<div class="set-card"><h4>Vgate iCar Pro 2S (Bluetooth)</h4>
-      <select id="btSel" class="inp">${(bt.devices || []).length ? bt.devices.map(d => '<option value="' + esc(d.mac) + '"' + (bt.selected === d.mac ? ' selected' : '') + '>' + esc(d.name) + ' (' + esc(d.mac) + ')</option>').join('') : '<option value="">Eşleşmiş cihaz yok</option>'}</select>
-      <button class="p-btn" onclick="fetch('/api/bt/select?mac='+encodeURIComponent(document.getElementById('btSel').value)).then(()=>toast('Vgate kaydedildi!'))">✓ Kaydet</button></div>
-      <div class="set-card"><h4>İzinler ve durum</h4>
-      <div class="set-row"><span>📍 Konum: ${sys.location ? '✅ Açık' : '❌ Kapalı'} ${st.hasRealGps ? '(' + st.city + ')' : '(GPS bekleniyor)'}</span><button class="s-btn" onclick="reqHostPerm('location')">İzin Ver</button></div>
-      <div class="set-row"><span>🎤 Mikrofon: ${sys.mic ? '✅ Açık' : '❌ Kapalı'}</span><button class="s-btn" onclick="reqHostPerm('mic')">İzin Ver</button></div>
-      <div class="set-row"><span>🔵 Bluetooth: ${sys.bluetooth ? '✅ Açık' : '❌ Kapalı'}</span><button class="s-btn" onclick="reqHostPerm('bluetooth')">İzin Ver</button></div>
-      <div class="set-row"><span>🎵 Medya: ${sys.media ? '✅ Açık' : '❌ Kapalı'}</span><button class="s-btn" onclick="reqHostPerm('media')">İzin Ver</button></div>
-      <div class="set-row"><span>🔋 Pil: ${sys.batteryIgnored ? '✅ Kısıtlama Yok' : '⚠️ Kısıtlı'}</span><button class="s-btn" onclick="hostCall('openBatterySettings')">Pil Ayarı</button></div>
-      <div class="set-row"><span>🌐 Adres: <b>http://127.0.0.1:8765</b></span><button class="s-btn" onclick="copyUrl()">Kopyala</button></div>
-      <button class="s-btn" onclick="hostCall('openDevSettings')">⚙️ Geliştirici Seçenekleri</button></div>`;
-  } else if (curSetTab === 'backup') {
-    b.innerHTML = `<div class="set-card"><h4>Yedekleme ve geri yükleme</h4><textarea id="bkTxt" class="inp" rows="6" placeholder="JSON yedek..."></textarea><div style="display:flex;gap:8px"><button class="p-btn" onclick="exportBackup()">📤 Yedek Al</button><button class="s-btn" onclick="importBackup()">📥 Geri Yükle</button></div></div>`;
-  }
-}
-async function saveAiSet() {
-  await savePrefs({ aiProvider: document.getElementById('sProv').value, aiKey: document.getElementById('sKey').value.trim(), aiModel: document.getElementById('sMod').value.trim(), aiCustomUrl: document.getElementById('sUrl').value.trim(), aiNaturalVoice: document.getElementById('tNat').classList.contains('on'), aiVoiceName: document.getElementById('sVoice').value, aiFollowUp: document.getElementById('tFup').classList.contains('on') });
-  toast('Yapay zeka ayarları kaydedildi ✓');
-}
-async function saveGreetSet() {
-  await savePrefs({ greetName: document.getElementById('gName').value.trim(), greetCustom: document.getElementById('gCust').value.trim(), greetBday: document.getElementById('gBday').value.trim(), greetOnce: document.getElementById('tGOnce').classList.contains('on'), greetSmartAi: document.getElementById('tGSm').classList.contains('on') });
-  toast('Karşılama kaydedildi ✓');
-}
-function setEqBand(i, v) { window._eq.bands[i] = +v; window._eq.preset = 'Özel'; document.getElementById('eqv_' + i).textContent = v; }
-async function setEqPreset(p) { window._eq.preset = p; await pushEq(false); renderSetBody(); }
-async function pushEq(m) { window._eq = await (await fetch('/api/eq/set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(window._eq) })).json(); if (m) toast('Ekolayzır uygulandı ✓'); }
-async function exportBackup() { document.getElementById('bkTxt').value = JSON.stringify(await (await fetch('/api/backup/export')).json(), null, 2); toast('Yedek oluşturuldu!'); }
-async function importBackup() { const t = document.getElementById('bkTxt').value.trim(); if (!t) return; await fetch('/api/backup/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: t }); await loadPrefs(); toast('Geri yüklendi ✓'); }
 
 /* ============ MODALS ============ */
 function showModal(html) { document.getElementById('modalBox').innerHTML = html; document.getElementById('modalBg').classList.add('show'); }
