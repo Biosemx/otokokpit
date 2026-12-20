@@ -7,7 +7,7 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
@@ -42,10 +42,13 @@ class WakeWordEngine(
     private var worker: Thread? = null
     private var lastTriggerMs = 0L
 
+    // Müzik çalarken bile "Kral" kelimesini şaşırmadan yakalayan odaklı gramer
     private val fastGrammar = "[" +
         "\"hey kral\", \"kral\", \"kralım\", " +
-        "\"radyo aç\", \"radyoyu aç\", \"radyo kapat\", \"müzik aç\", \"müziği aç\", \"durdur\", \"devam et\", " +
-        "\"sesi aç\", \"sesi kıs\", \"sonraki\", \"önceki\", \"hava durumu\", \"motor sıcaklığı\", \"arıza tara\", " +
+        "\"radyo aç\", \"radyoyu aç\", \"radyo kapat\", \"radyoyu kapat\", " +
+        "\"müzik aç\", \"müziği aç\", \"durdur\", \"devam et\", " +
+        "\"sesi aç\", \"sesi kıs\", \"sonraki\", \"önceki\", " +
+        "\"hava durumu\", \"motor sıcaklığı\", \"arıza tara\", " +
         "\"[unk]\"" +
         "]"
 
@@ -74,7 +77,7 @@ class WakeWordEngine(
     fun pauseAndWait() {
         paused.set(true)
         try { activeRecorder?.stop() } catch (_: Exception) {}
-        val deadline = System.currentTimeMillis() + 150L
+        val deadline = System.currentTimeMillis() + 180L
         while (recorderActive.get() && System.currentTimeMillis() < deadline) {
             try { Thread.sleep(10) } catch (_: Exception) {}
         }
@@ -102,22 +105,32 @@ class WakeWordEngine(
         return sqrt(sum / len)
     }
 
-    private fun extractCommand(text: String): Pair<Boolean, String> {
-        val low = text.lowercase(Locale("tr", "TR")).trim()
-        val m = kralRegex.find(low) ?: return Pair(false, "")
-        val after = low.substring(m.range.last + 1).trim()
-        if ((after == "fm" || after == "pop") && !low.contains("aç") && !low.contains("çal")) {
-            return Pair(false, "")
+    private fun extractCommand(text: String): Triple<Boolean, String, Boolean> {
+        val rawLow = text.lowercase(Locale("tr", "TR")).trim()
+        val hadUnk = rawLow.contains("[unk]")
+        val clean = rawLow.replace("[unk]", " ").replace(Regex("\\s+"), " ").trim()
+        val m = kralRegex.find(clean) ?: return Triple(false, "", hadUnk)
+        val after = clean.substring(m.range.last + 1).trim()
+        if ((after == "fm" || after == "pop") && !clean.contains("aç") && !clean.contains("çal")) {
+            return Triple(false, "", hadUnk)
         }
-        return Pair(true, after)
+        return Triple(true, after, hadUnk)
     }
 
     @SuppressLint("MissingPermission")
     private fun createAudioRecord(bufBytes: Int): AudioRecord? {
-        val sources = listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
+        val sources = listOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC
+        )
         for (src in sources) {
             try {
-                val r = AudioRecord(src, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes)
+                val r = AudioRecord(
+                    src, 16000,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufBytes
+                )
                 if (r.state == AudioRecord.STATE_INITIALIZED) return r
                 r.release()
             } catch (_: Exception) {}
@@ -143,13 +156,13 @@ class WakeWordEngine(
         var model: Model? = null
         var recognizer: Recognizer? = null
         var recorder: AudioRecord? = null
-        var aec: AcousticEchoCanceler? = null
+        var ns: NoiseSuppressor? = null
 
         fun releaseRecorder() {
-            try { aec?.release() } catch (_: Exception) {}
+            try { ns?.release() } catch (_: Exception) {}
             try { recorder?.stop() } catch (_: Exception) {}
             try { recorder?.release() } catch (_: Exception) {}
-            aec = null; recorder = null; activeRecorder = null
+            ns = null; recorder = null; activeRecorder = null
             recorderActive.set(false)
         }
 
@@ -164,6 +177,7 @@ class WakeWordEngine(
 
             val shortBuf = ShortArray(512)
             var peakRms = 0.0
+            var lastResetMs = System.currentTimeMillis()
 
             while (shouldRun.get()) {
                 if (paused.get() || isMuted()) {
@@ -182,19 +196,25 @@ class WakeWordEngine(
                         Thread.sleep(300)
                         continue
                     }
-                    if (AcousticEchoCanceler.isAvailable()) {
-                        try { aec = AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) {}
+                    if (NoiseSuppressor.isAvailable()) {
+                        try {
+                            ns = NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
+                        } catch (_: Exception) {}
                     }
                     recorder = rec
                     activeRecorder = rec
                     recognizer.reset()
                     peakRms = 0.0
+                    lastResetMs = System.currentTimeMillis()
                     rec.startRecording()
                     recorderActive.set(true)
                 }
 
                 val read = try { recorder?.read(shortBuf, 0, shortBuf.size) ?: -1 } catch (_: Exception) { -1 }
-                if (paused.get() || isMuted()) { releaseRecorder(); continue }
+                if (paused.get() || isMuted()) {
+                    releaseRecorder()
+                    continue
+                }
 
                 if (read > 0) {
                     val rms = calcRms(shortBuf, read)
@@ -205,25 +225,32 @@ class WakeWordEngine(
                     val field = if (isFinal) "text" else "partial"
                     val heard = try { JSONObject(jsonStr).optString(field, "") } catch (_: Exception) { "" }
 
-                    val (hasKral, afterCmd) = extractCommand(heard)
-                    if (hasKral && peakRms >= 8.0) {
+                    val (hasKral, afterCmd, hadUnk) = extractCommand(heard)
+                    if (hasKral && peakRms >= 4.0) {
                         val now = System.currentTimeMillis()
-                        if (now - lastTriggerMs > 1500L) {
+                        if (now - lastTriggerMs > 1200L) {
                             lastTriggerMs = now
                             paused.set(true)
                             releaseRecorder()
                             recognizer.reset()
-                            
-                            Thread.sleep(50)
+                            Thread.sleep(60)
 
-                            if (afterCmd.length >= 2) {
+                            // [unk] içermeyen, kesinleşmiş tam komut varsa direkt uygula;
+                            // aksi halde müziği hemen kısıp Google mikrofonunu aç!
+                            if (isFinal && !hadUnk && afterCmd.length >= 4 && !afterCmd.contains("kral")) {
                                 onFullCommand(afterCmd)
                             } else {
                                 onWakeDetected()
                             }
                         }
                     }
-                    if (isFinal) peakRms = 0.0
+
+                    val now = System.currentTimeMillis()
+                    if (isFinal || now - lastResetMs > 4500L) {
+                        if (!isFinal) recognizer.reset()
+                        peakRms = 0.0
+                        lastResetMs = now
+                    }
                 } else {
                     Thread.sleep(10)
                 }
