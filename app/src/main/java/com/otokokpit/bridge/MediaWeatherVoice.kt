@@ -99,16 +99,17 @@ class MediaWeatherVoice(
     private var candidateUrls: List<String> = emptyList()
     private var currentUrlIdx = 0
     private var triedLiveLookup = false
-    private var speechRecognizer: SpeechRecognizer? = null
     private var wakeEngine: WakeWordEngine? = null
     private var locationRegistered = false
     private val captureBusy = AtomicBoolean(false)
     @Volatile private var lastWeatherFetch = 0L
     private val locationListener = LocationListener { loc -> updateLocation(loc) }
 
+    private var speechRecognizer: SpeechRecognizer? = null
+
     private val resumeRunnable = Runnable {
         if (isAnySpeaking() || captureBusy.get() || voiceState == "listening" || voiceState == "processing") {
-            scheduleWakeResume(900L)
+            scheduleWakeResume(600L)
         } else {
             exoPlayer?.volume = 1.0f
             if (autoListen) {
@@ -144,6 +145,45 @@ class MediaWeatherVoice(
         if (status == TextToSpeech.SUCCESS) { tts?.language = Locale("tr", "TR"); ttsReady = true }
     }
 
+    private fun createRecognizer(): SpeechRecognizer? {
+        if (!hasPerm(Manifest.permission.RECORD_AUDIO) || !SpeechRecognizer.isRecognitionAvailable(context)) return null
+        return try {
+            SpeechRecognizer.createSpeechRecognizer(context).apply {
+                setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        voiceState = "listening"
+                    }
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {
+                        voiceState = "processing"
+                    }
+                    override fun onError(error: Int) {
+                        captureBusy.set(false)
+                        exoPlayer?.volume = 1.0f
+                        voiceState = "idle"
+                        scheduleWakeResume(800L)
+                    }
+                    override fun onResults(results: Bundle?) {
+                        captureBusy.set(false)
+                        voiceState = "idle"
+                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                        lastTranscript = spoken
+                        if (spoken.isBlank()) {
+                            exoPlayer?.volume = 1.0f
+                            scheduleWakeResume(800L)
+                        } else {
+                            diagHelper.handleSpoken(spoken, prefs.getBoolean("ai_followup", false))
+                        }
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+            }
+        } catch (_: Exception) { null }
+    }
+
     fun speak(text: String) {
         if (text.isBlank()) return
         pool.execute {
@@ -154,7 +194,7 @@ class MediaWeatherVoice(
             if (!usedNatural && ttsReady) {
                 tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "oto_${System.currentTimeMillis()}")
             }
-            scheduleWakeResume(if (usedNatural) 900L else 2200L)
+            scheduleWakeResume(if (usedNatural) 800L else 2000L)
         }
     }
 
@@ -203,38 +243,6 @@ class MediaWeatherVoice(
             lastAiReply = msg; speak(msg); return msg
         }
     }
-
-    fun runOnboardingIntro(): String {
-        val msg = "Merhaba kaptan! Ben KRAL sesli asistanın. Size nasıl hitap etmemi istersiniz ve sürüşte hangi tonda konuşayım?"
-        lastAiReply = msg
-        speak(msg)
-        return msg
-    }
-
-    fun testAiAssistant(): String {
-        if (!aiBrain.hasKey()) return "API anahtarı girilmemiş."
-        pool.execute {
-            lastAiReply = "Asistan test ediliyor..."
-            val res = aiBrain.ask("Kendini tek cümleyle tanıt ve her şeyin hazır olduğunu söyle.", getObdStats().third)
-            if (res != null) { lastAiReply = res.reply; speak(res.reply) }
-            else lastAiReply = "Bağlantı hatası: ${aiBrain.lastError.ifEmpty { "Anahtarı veya interneti kontrol edin." }}"
-        }
-        return "Asistan test ediliyor..."
-    }
-
-    fun downloadVoskModelManual() {
-        setAutoListenMode(true)
-    }
-
-    fun deleteVoskModel(repairHelper: SystemRepairHelper) {
-        setAutoListenMode(false)
-        wakeEngine = null
-        repairHelper.deleteVoskModel()
-        lastAiReply = "Yerel ses paketi silindi."
-    }
-
-    fun onObdDiagComplete(type: String, summary: String) = diagHelper.onObdDiagComplete(type, summary)
-    fun explainWithAi(mode: String) = diagHelper.explainWithAi(mode)
 
     @OptIn(UnstableApi::class)
     private fun ensurePlayer(): ExoPlayer {
@@ -364,12 +372,6 @@ class MediaWeatherVoice(
         }
     }
 
-    fun seekBySeconds(deltaSec: Int) {
-        mainHandler.post {
-            try { exoPlayer?.let { p -> p.seekTo((p.currentPosition + deltaSec * 1000L).coerceAtLeast(0L)) } } catch (_: Exception) {}
-        }
-    }
-
     fun togglePlayPause() {
         mainHandler.post {
             val p = exoPlayer
@@ -478,13 +480,6 @@ class MediaWeatherVoice(
                         catch (_: Exception) {}
                     }
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && providers.isNotEmpty()) {
-                    try {
-                        lm.getCurrentLocation(providers.first(), null, context.mainExecutor) { fresh ->
-                            if (fresh != null) { updateLocation(fresh); onFix?.invoke(fresh.latitude, fresh.longitude) }
-                        }
-                    } catch (_: Exception) {}
-                }
             } catch (_: Exception) {}
         }
     }
@@ -542,7 +537,7 @@ class MediaWeatherVoice(
                     context = context,
                     isMuted = { isAnySpeaking() || captureBusy.get() || voiceState == "listening" || voiceState == "processing" },
                     onStatus = { lastAiReply = it },
-                    onWakeDetected = { mainHandler.post { onKralWakeTriggered() } },
+                    onWakeDetected = { mainHandler.post { onKralWakeDetected() } },
                     onFullCommand = { cmd -> mainHandler.post { onKralFullCommand(cmd) } }
                 )
             }
@@ -562,18 +557,20 @@ class MediaWeatherVoice(
         mainHandler.removeCallbacks(resumeRunnable)
         lastTranscript = "Kral $cmd"
         lastAiReply = "İşleniyor..."
-        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45).startTone(ToneGenerator.TONE_PROP_ACK, 60) } catch (_: Exception) {}
+        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45).startTone(ToneGenerator.TONE_PROP_ACK, 40) } catch (_: Exception) {}
         diagHelper.handleSpoken(cmd, prefs.getBoolean("ai_followup", false))
     }
 
-    private fun onKralWakeTriggered() {
+    private fun onKralWakeDetected() {
         if (!captureBusy.compareAndSet(false, true)) return
         mainHandler.removeCallbacks(resumeRunnable)
         if (radioPlaying) exoPlayer?.volume = 0.08f
-        lastTranscript = "Kral dinliyor..."
+        lastTranscript = "KRAL dinliyor..."
         lastAiReply = "Sizi dinliyorum..."
-        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55).startTone(ToneGenerator.TONE_PROP_BEEP, 70) } catch (_: Exception) {}
-        mainHandler.postDelayed({ startSingleCommandCapture() }, 40L)
+        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55).startTone(ToneGenerator.TONE_PROP_BEEP, 50) } catch (_: Exception) {}
+        
+        // Donanımın boşa çıkmasını bekleyip dinlemeyi başlat
+        mainHandler.postDelayed({ startActiveListeningImmediate() }, 80L)
     }
 
     fun startVoiceRecognition(fromAuto: Boolean = false) {
@@ -583,7 +580,7 @@ class MediaWeatherVoice(
                 captureBusy.set(false)
                 voiceState = "idle"
                 exoPlayer?.volume = 1.0f
-                scheduleWakeResume(800L)
+                scheduleWakeResume(400L)
             }
             return
         }
@@ -592,7 +589,7 @@ class MediaWeatherVoice(
             wakeEngine?.pauseAndWait()
             mainHandler.post {
                 if (radioPlaying) exoPlayer?.volume = 0.08f
-                startSingleCommandCapture()
+                startActiveListeningImmediate()
             }
         }
     }
@@ -600,53 +597,24 @@ class MediaWeatherVoice(
     private fun triggerFollowUpCapture() {
         mainHandler.postDelayed({
             if (isAnySpeaking()) triggerFollowUpCapture() else startVoiceRecognition(false)
-        }, 600L)
+        }, 500L)
     }
 
-    private fun startSingleCommandCapture() {
-        if (!hasPerm(Manifest.permission.RECORD_AUDIO) || !SpeechRecognizer.isRecognitionAvailable(context)) {
-            captureBusy.set(false)
-            voiceState = "error"; lastTranscript = "Mikrofon veya Google ses servisi yok"
-            scheduleWakeResume(1200L); return
+    private fun startActiveListeningImmediate() {
+        if (!hasPerm(Manifest.permission.RECORD_AUDIO)) {
+            captureBusy.set(false); voiceState = "error"
+            lastTranscript = "Mikrofon izni yok"; scheduleWakeResume(1000L); return
         }
         try {
-            speechRecognizer?.destroy()
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
-                setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { voiceState = "listening" }
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { voiceState = "processing" }
-                    override fun onError(error: Int) {
-                        captureBusy.set(false)
-                        exoPlayer?.volume = 1.0f
-                        voiceState = "idle"
-                        lastTranscript = ""
-                        scheduleWakeResume(1200L)
-                    }
-                    override fun onResults(results: Bundle?) {
-                        captureBusy.set(false)
-                        voiceState = "idle"
-                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-                        lastTranscript = spoken
-                        if (spoken.isBlank()) {
-                            exoPlayer?.volume = 1.0f
-                            scheduleWakeResume(1200L)
-                        } else {
-                            diagHelper.handleSpoken(spoken, prefs.getBoolean("ai_followup", false))
-                        }
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-            }
+            try { speechRecognizer?.destroy() } catch (_: Exception) {}
+            speechRecognizer = createRecognizer()
+
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 4000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
             }
             voiceState = "listening"
             speechRecognizer?.startListening(intent)
@@ -654,7 +622,7 @@ class MediaWeatherVoice(
             captureBusy.set(false)
             exoPlayer?.volume = 1.0f
             voiceState = "idle"
-            scheduleWakeResume(1500L)
+            scheduleWakeResume(800L)
         }
     }
 
@@ -671,6 +639,7 @@ class MediaWeatherVoice(
         exoPlayer = null
         try { (context.getSystemService(Context.LOCATION_SERVICE) as LocationManager).removeUpdates(locationListener) } catch (_: Exception) {}
         try { speechRecognizer?.destroy() } catch (_: Exception) {}
+        speechRecognizer = null
         try { tts?.shutdown() } catch (_: Exception) {}
     }
 }
