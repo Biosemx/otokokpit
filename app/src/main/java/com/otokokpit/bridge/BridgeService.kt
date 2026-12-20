@@ -441,7 +441,7 @@ class BridgeService : Service() {
         val sys = buildSystemCheckJson()
         val rep = repairHelper.getRepairStatusJson()
         val logs = diagLogger.readRecent(300)
-        val selectedMac = prefs.getString("obd_mac", "").ifEmpty { "Seçilmedi" }
+        val selectedMac = (prefs.getString("obd_mac", "") ?: "").ifEmpty { "Seçilmedi" }
         return "=== KRAL TANILAMA RAPORU ===\n" +
             "Cihaz: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}) | Sürüm: ${rep.optString("versionName")}\n" +
             "Kurulum: Installed by=${rep.optString("installedBy")} | Requested by=${rep.optString("requestedBy")}\n" +
@@ -486,7 +486,7 @@ class BridgeService : Service() {
                     "/api/ai/onboard" -> writeJson(out, JSONObject().put("ok", true).put("msg", mwv.runOnboardingIntro()))
                     "/api/diag/get" -> {
                         val (cnt, sz) = diagLogger.stats()
-                        val selectedMac = prefs.getString("obd_mac", "").ifEmpty { "Seçilmedi" }
+                        val selectedMac = (prefs.getString("obd_mac", "") ?: "").ifEmpty { "Seçilmedi" }
                         writeJson(out, JSONObject().apply {
                             put("enabled", diagLogger.isEnabled())
                             put("count", cnt); put("sizeBytes", sz)
