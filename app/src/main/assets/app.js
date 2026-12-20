@@ -114,7 +114,9 @@ function applyGaugeThemeVars(cfg) {
 const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const EQ_FREQ = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
-const DEFAULT_HIDDEN = ['netflix', 'disney', 'prime', 'tabii', 'exxen', 'max'];
+
+// Varsayılan pasif (gizli) kartlar — kalem (✏️) düzenleme ekranından aktif edilir
+const DEFAULT_HIDDEN = ['netflix', 'disney', 'prime', 'tabii', 'exxen', 'max', 'mirror', 'phoneapps'];
 
 const TR_RADIOS_FALLBACK = [
   { id: 'powerturk', name: 'PowerTürk', sub: 'Türkçe Pop', builtin: true },
@@ -157,6 +159,8 @@ const BASE_CARDS = [
   { id: 'nav', ico: '🧭', ttl: 'Yol Tarifi', sub: 'Ev, iş ve kayıtlı yerler', tint: 'rgba(34,197,94,0.18)', badge: 'rgba(34,197,94,0.24)' },
   { id: 'park', ico: '🅿️', ttl: 'Arabam nerede?', sub: 'Park yeri kaydı & rota', tint: 'rgba(16,185,129,0.16)', badge: 'rgba(16,185,129,0.22)' },
   { id: 'favorites', ico: '♥', ttl: 'Favoriler', sub: 'Kaydettiğin kanallar', tint: 'rgba(217,180,91,0.15)', badge: 'rgba(255,255,255,0.12)' },
+  { id: 'mirror', ico: '📲', ttl: 'Ekran Yansıtma', sub: 'Telefon ekranını araçta göster', tint: 'rgba(14,165,233,0.18)', badge: 'rgba(14,165,233,0.26)' },
+  { id: 'phoneapps', ico: '📱', ttl: 'Telefon Uygulamaları', sub: 'Yüklü uygulamaları kullan', tint: 'rgba(168,85,247,0.18)', badge: 'rgba(168,85,247,0.26)' },
   { id: 'netflix', brand: 'NETFLIX', bCls: 'brand-netflix', sub: 'netflix.com', url: 'https://www.netflix.com', tint: 'rgba(229,9,20,0.14)' },
   { id: 'disney', brand: 'Disney+', bCls: 'brand-disney', sub: 'disneyplus.com', url: 'https://www.disneyplus.com', tint: 'rgba(56,189,248,0.14)' },
   { id: 'prime', brand: 'prime video', bCls: 'brand-prime', sub: 'primevideo.com', url: 'https://www.primevideo.com', tint: 'rgba(59,130,246,0.14)' },
@@ -192,7 +196,13 @@ function openBrandUrl(url) {
 function getHiddenIds() {
   const arr = jParse(prefs.dashHidden, []);
   if (!arr.includes('__init__')) return DEFAULT_HIDDEN.slice();
-  return arr.filter(x => x !== '__init__');
+  const out = arr.filter(x => x !== '__init__' && x !== '__v2_mirror__');
+  // Daha önce kayıtlı düzen varsa bile mirror & phoneapps varsayılan olarak pasif başlar
+  if (!arr.includes('__v2_mirror__')) {
+    if (!out.includes('mirror')) out.push('mirror');
+    if (!out.includes('phoneapps')) out.push('phoneapps');
+  }
+  return out;
 }
 
 function updateClock() {
@@ -262,6 +272,8 @@ function goView(v) {
   if (v === 'nav') return openNavModal();
   if (v === 'park') return openParkModal();
   if (v === 'shortcut') return openShortcutModal();
+  if (v === 'mirror') return openMirrorModal();
+  if (v === 'phoneapps') return openSettings('car_apps');
   if (v === 'eq') return openSettings('eq');
   if (v === 'settings') return openSettings('menu');
   if (v === 'ytmusic') return openBrandUrl('https://music.youtube.com');
@@ -299,6 +311,19 @@ function openSettings(sec) {
   syncDockUi();
 }
 
+/* ============ EKRAN YANSITMA MODALI ============ */
+function openMirrorModal() {
+  showModal(
+    '<h3>📲 Ekran Yansıtma</h3>' +
+    '<p style="font-size:12px;color:var(--muted);line-height:1.4">Ekran yansıtma, Android Auto / Fermata Fork &amp; Mirror köprüsüyle çalışır. Aşağıdan izinleri ve bağlantı ayarlarını açabilirsiniz.</p>' +
+    '<button class="m-opt sel" onclick="closeModal();hostCall(\'openOverlaySettings\')">🪟 Üstte Gösterme İzni</button>' +
+    '<button class="m-opt" onclick="closeModal();openSettings(\'sys_auth_setup\')">⚡ Yerleşik Yetki &amp; Kurulum</button>' +
+    '<button class="m-opt" onclick="closeModal();hostCall(\'openAndroidAutoSettings\')">🚗 Android Auto Ayarları</button>' +
+    '<button class="m-opt" onclick="copyUrl()">🔗 Yerel Adresi Kopyala (8765)</button>' +
+    '<button class="s-btn" onclick="closeModal()">Kapat</button>'
+  );
+}
+
 /* ============ GETZ 1.5 CRDi VGT • OBD2 MODÜLÜ ============ */
 function obdNum(v, fb) { const n = Number(v); return isFinite(n) ? n : fb; }
 function renderGetz() {
@@ -327,7 +352,7 @@ function renderGetz() {
         <button class="p-btn" style="background:#059669;color:#fff" onclick="obdActionScan()">📡 Arıza Tara</button>
         <button id="gzClearBtn" class="s-btn red" onclick="obdActionClear()">🧹 Arıza Sil</button>
         <button class="s-btn" onclick="obdActionAi()">🤖 AI'ya Yorumlat</button>
-        <button class="s-btn" onclick="goView('settings');setTimeout(()=>{if(typeof openSetSection==='function')openSetSection('sys_conn');},60)">🔵 Vgate Seç</button>
+        <button class="s-btn" onclick="openSettings('sys_conn')">🔵 Vgate Seç</button>
       </div>
     </div>
 
@@ -347,9 +372,7 @@ function updateGetzLive() {
     stEl.style.color = ok ? '#34D399' : '#FBBF24';
   }
   const setCard = (id, val, pct, dng) => {
-    const ve = document.getElementById('gzV_' + id);
-    const be = document.getElementById('gzB_' + id);
-    const ce = document.getElementById('gzC_' + id);
+    const ve = document.getElementById('gzV_' + id), be = document.getElementById('gzB_' + id), ce = document.getElementById('gzC_' + id);
     if (ve) ve.textContent = val;
     if (be) {
       be.style.width = Math.max(0, Math.min(100, pct)) + '%';
@@ -357,16 +380,9 @@ function updateGetzLive() {
     }
     if (ce) ce.classList.toggle('dng', !!dng);
   };
-
-  const spd = obdNum(st.speed, 0);
-  const rpm = obdNum(st.rpm, 0);
+  const spd = obdNum(st.speed, 0), rpm = obdNum(st.rpm, 0);
   const tmp = st.coolantTemp !== undefined && st.coolantTemp !== null && st.coolantTemp !== '' ? obdNum(st.coolantTemp, NaN) : NaN;
-  const mapV = st.map ?? st.turboMap ?? st.boost;
-  const railV = st.rail ?? st.railPressure;
-  const mafV = st.maf;
-  const voltV = st.voltage ?? st.volt;
-  const loadV = st.load ?? st.engineLoad;
-
+  const mapV = st.map ?? st.turboMap ?? st.boost, railV = st.rail ?? st.railPressure, mafV = st.maf, voltV = st.voltage ?? st.volt, loadV = st.load ?? st.engineLoad;
   setCard('spd', Math.round(spd), (spd / 200) * 100, spd >= (st.maxSpeed || 120));
   setCard('rpm', Math.round(rpm), (rpm / 5000) * 100, rpm >= 4400);
   setCard('tmp', isFinite(tmp) ? Math.round(tmp) : '--', isFinite(tmp) ? (tmp / 120) * 100 : 0, isFinite(tmp) && tmp >= (st.maxTemp || 102));
@@ -375,56 +391,34 @@ function updateGetzLive() {
   setCard('maf', mafV !== undefined ? Number(mafV).toFixed(1) : '--', mafV !== undefined ? (Number(mafV) / 150) * 100 : 0, false);
   setCard('volt', voltV !== undefined ? Number(voltV).toFixed(1) : '--', voltV !== undefined ? ((Number(voltV) - 10) / 5.5) * 100 : 0, voltV !== undefined && Number(voltV) > 0 && Number(voltV) < 11.8);
   setCard('load', loadV !== undefined ? Math.round(Number(loadV)) : '--', loadV !== undefined ? Number(loadV) : 0, false);
-
   const box = document.getElementById('gzDtcBox');
   if (box) {
     const dtcs = Array.isArray(st.dtcs) ? st.dtcs : (Array.isArray(st.dtcList) ? st.dtcList : []);
     const alerts = Array.isArray(st.alerts) ? st.alerts : [];
     const lines = [...dtcs.map(x => typeof x === 'string' ? x : (x.code + (x.desc ? ' • ' + x.desc : ''))), ...alerts];
-    box.innerHTML = lines.length
-      ? lines.map(l => '<div class="dtc-row">⚠️ ' + esc(l) + '</div>').join('')
-      : '<small style="color:#34D399">Kayıtlı arıza kodu veya aktif uyarı yok ✓</small>';
+    box.innerHTML = lines.length ? lines.map(l => '<div class="dtc-row">⚠️ ' + esc(l) + '</div>').join('') : '<small style="color:#34D399">Kayıtlı arıza kodu veya aktif uyarı yok ✓</small>';
   }
 }
-
-async function obdActionReconnect() {
-  toast('Vgate iCar Pro 2S aranıyor...');
-  try { await fetch('/api/obd/reconnect'); } catch (e) {}
-  setTimeout(poll, 1200);
-}
-async function obdActionScan() {
-  toast('Getz arıza taraması başlatıldı...');
-  try { await fetch('/api/obd/scan'); } catch (e) { toast('Tarama isteği gönderilemedi'); }
-  setTimeout(poll, 1200);
-}
+async function obdActionReconnect() { toast('Vgate iCar Pro 2S aranıyor...'); try { await fetch('/api/obd/reconnect'); } catch (e) {} setTimeout(poll, 1200); }
+async function obdActionScan() { toast('Getz arıza taraması başlatıldı...'); try { await fetch('/api/obd/scan'); } catch (e) { toast('Tarama isteği gönderilemedi'); } setTimeout(poll, 1200); }
 async function obdActionClear() {
   const btn = document.getElementById('gzClearBtn');
   if (!clearArm) {
-    clearArm = true;
-    if (btn) btn.textContent = '⚠️ Onayla (Sil)';
-    toast('Arıza kodlarını silmek için tekrar dokunun');
-    clearTimeout(clearTmr);
-    clearTmr = setTimeout(() => {
-      clearArm = false;
-      const b = document.getElementById('gzClearBtn');
-      if (b) b.textContent = '🧹 Arıza Sil';
-    }, 4000);
+    clearArm = true; if (btn) btn.textContent = '⚠️ Onayla (Sil)'; toast('Arıza kodlarını silmek için tekrar dokunun');
+    clearTimeout(clearTmr); clearTmr = setTimeout(() => { clearArm = false; const b = document.getElementById('gzClearBtn'); if (b) b.textContent = '🧹 Arıza Sil'; }, 4000);
     return;
   }
-  clearArm = false; clearTimeout(clearTmr);
-  if (btn) btn.textContent = '🧹 Arıza Sil';
+  clearArm = false; clearTimeout(clearTmr); if (btn) btn.textContent = '🧹 Arıza Sil';
   try { await fetch('/api/obd/clear'); toast('Arıza silme komutu gönderildi ✓'); } catch (e) { toast('Silme isteği başarısız'); }
   setTimeout(poll, 1200);
 }
 async function obdActionAi() {
   toast('Yapay zekâ motor verilerini inceliyor...');
-  try { await fetch('/api/ai/explain?mode=obd'); } catch (e) {
-    try { await fetch('/api/obd/explain'); } catch (_) {}
-  }
+  try { await fetch('/api/ai/explain?mode=obd'); } catch (e) { try { await fetch('/api/obd/explain'); } catch (_) {} }
   setTimeout(poll, 1000);
 }
 
-/* ============ RADYO MODÜLÜ (DAHİLİ TR + CANLI RADIO-BROWSER) ============ */
+/* ============ RADYO MODÜLÜ ============ */
 function renderRadioView() {
   if (radioScreen === 'list') { renderRadioStations(); return; }
   document.getElementById('viewBox').innerHTML = `
@@ -435,171 +429,82 @@ function renderRadioView() {
       <button class="s-btn" onclick="refreshRadioLinks()">🔄</button>
     </div>
     <div class="card-grid">
-      <div class="k-card" style="--c-tint:rgba(20,184,166,0.22);--c-badge:rgba(20,184,166,0.28)" onclick="openRadioCat('tr','Türk radyoları')">
-        <div class="kc-top"><span class="kc-ico">🇹🇷</span><span class="kc-arr">›</span></div>
-        <div class="kc-bot"><div class="kc-ttl">Türk radyoları</div><div class="kc-sub">15 popüler + canlı liste</div></div><span class="kc-wm">📻</span>
-      </div>
-      <div class="k-card" style="--c-tint:rgba(249,115,22,0.20);--c-badge:rgba(249,115,22,0.26)" onclick="openRadioCat('top','En Popüler Radyolar')">
-        <div class="kc-top"><span class="kc-ico">🔥</span><span class="kc-arr">›</span></div>
-        <div class="kc-bot"><div class="kc-ttl">En Popüler</div><div class="kc-sub">Dünyada en çok dinlenen</div></div><span class="kc-wm">🔥</span>
-      </div>
-      <div class="k-card" style="--c-tint:rgba(56,189,248,0.20);--c-badge:rgba(56,189,248,0.26)" onclick="openRadioCat('countries','Ülkeler')">
-        <div class="kc-top"><span class="kc-ico">🌍</span><span class="kc-arr">›</span></div>
-        <div class="kc-bot"><div class="kc-ttl">Ülkelere Göre</div><div class="kc-sub">Ülke seç ve dinle</div></div><span class="kc-wm">🌍</span>
-      </div>
-      <div class="k-card" style="--c-tint:rgba(168,85,247,0.20);--c-badge:rgba(168,85,247,0.26)" onclick="openRadioCat('tags','Müzik Türleri')">
-        <div class="kc-top"><span class="kc-ico">🎵</span><span class="kc-arr">›</span></div>
-        <div class="kc-bot"><div class="kc-ttl">Türlere Göre</div><div class="kc-sub">Pop, Rock, Arabesk, Jazz</div></div><span class="kc-wm">🎵</span>
-      </div>
-      <div class="k-card" style="--c-tint:rgba(217,180,91,0.18);--c-badge:rgba(217,180,91,0.24)" onclick="goView('favorites')">
-        <div class="kc-top"><span class="kc-ico">♥</span><span class="kc-arr">›</span></div>
-        <div class="kc-bot"><div class="kc-ttl">Favorilerim</div><div class="kc-sub">Kaydettiğin istasyonlar</div></div><span class="kc-wm">♥</span>
-      </div>
-      <div class="k-card" style="--c-tint:rgba(16,185,129,0.18);--c-badge:rgba(16,185,129,0.24)" onclick="refreshRadioLinks()">
-        <div class="kc-top"><span class="kc-ico">🔄</span><span class="kc-arr">›</span></div>
-        <div class="kc-bot"><div class="kc-ttl">Linkleri Yenile</div><div class="kc-sub">Çalışan yayınları tara</div></div><span class="kc-wm">🔄</span>
-      </div>
+      <div class="k-card" style="--c-tint:rgba(20,184,166,0.22);--c-badge:rgba(20,184,166,0.28)" onclick="openRadioCat('tr','Türk radyoları')"><div class="kc-top"><span class="kc-ico">🇹🇷</span><span class="kc-arr">›</span></div><div class="kc-bot"><div class="kc-ttl">Türk radyoları</div><div class="kc-sub">15 popüler + canlı liste</div></div><span class="kc-wm">📻</span></div>
+      <div class="k-card" style="--c-tint:rgba(249,115,22,0.20);--c-badge:rgba(249,115,22,0.26)" onclick="openRadioCat('top','En Popüler Radyolar')"><div class="kc-top"><span class="kc-ico">🔥</span><span class="kc-arr">›</span></div><div class="kc-bot"><div class="kc-ttl">En Popüler</div><div class="kc-sub">Dünyada en çok dinlenen</div></div><span class="kc-wm">🔥</span></div>
+      <div class="k-card" style="--c-tint:rgba(56,189,248,0.20);--c-badge:rgba(56,189,248,0.26)" onclick="openRadioCat('countries','Ülkeler')"><div class="kc-top"><span class="kc-ico">🌍</span><span class="kc-arr">›</span></div><div class="kc-bot"><div class="kc-ttl">Ülkelere Göre</div><div class="kc-sub">Ülke seç ve dinle</div></div><span class="kc-wm">🌍</span></div>
+      <div class="k-card" style="--c-tint:rgba(168,85,247,0.20);--c-badge:rgba(168,85,247,0.26)" onclick="openRadioCat('tags','Müzik Türleri')"><div class="kc-top"><span class="kc-ico">🎵</span><span class="kc-arr">›</span></div><div class="kc-bot"><div class="kc-ttl">Türlere Göre</div><div class="kc-sub">Pop, Rock, Arabesk, Jazz</div></div><span class="kc-wm">🎵</span></div>
+      <div class="k-card" style="--c-tint:rgba(217,180,91,0.18);--c-badge:rgba(217,180,91,0.24)" onclick="goView('favorites')"><div class="kc-top"><span class="kc-ico">♥</span><span class="kc-arr">›</span></div><div class="kc-bot"><div class="kc-ttl">Favorilerim</div><div class="kc-sub">Kaydettiğin istasyonlar</div></div><span class="kc-wm">♥</span></div>
+      <div class="k-card" style="--c-tint:rgba(16,185,129,0.18);--c-badge:rgba(16,185,129,0.24)" onclick="refreshRadioLinks()"><div class="kc-top"><span class="kc-ico">🔄</span><span class="kc-arr">›</span></div><div class="kc-bot"><div class="kc-ttl">Linkleri Yenile</div><div class="kc-sub">Çalışan yayınları tara</div></div><span class="kc-wm">🔄</span></div>
     </div>`;
 }
-
-async function refreshRadioLinks() {
-  toast('Radyo linkleri taranıyor...');
-  try { await fetch('/api/radio/refresh'); toast('Radyo kanalları güncellendi ✓'); }
-  catch (e) { toast('Yenileme tamamlandı'); }
-}
-
+async function refreshRadioLinks() { toast('Radyo linkleri taranıyor...'); try { await fetch('/api/radio/refresh'); toast('Radyo kanalları güncellendi ✓'); } catch (e) { toast('Yenileme tamamlandı'); } }
 async function rbFetch(path) {
-  const hosts = ['https://de1.api.radio-browser.info', 'https://all.api.radio-browser.info'];
-  for (const h of hosts) {
-    try {
-      const r = await fetch(h + path);
-      if (r.ok) return await r.json();
-    } catch (e) {}
+  for (const h of ['https://de1.api.radio-browser.info', 'https://all.api.radio-browser.info']) {
+    try { const r = await fetch(h + path); if (r.ok) return await r.json(); } catch (e) {}
   }
   return [];
 }
-
 async function openRadioCat(cat, title) {
-  radioScreen = 'list'; radioListTitle = title || 'Radyolar'; radioFilter = '';
-  radioItems = [];
+  radioScreen = 'list'; radioListTitle = title || 'Radyolar'; radioFilter = ''; radioItems = [];
   if (cat === 'tr') {
-    radioItems = TR_RADIOS_FALLBACK.slice();
-    renderRadioStations();
+    radioItems = TR_RADIOS_FALLBACK.slice(); renderRadioStations();
     try {
       const r = await fetch('/api/radio/list');
       if (r.ok) {
-        const j = await r.json();
-        const arr = j.stations || j.items || (Array.isArray(j) ? j : []);
+        const j = await r.json(), arr = j.stations || j.items || (Array.isArray(j) ? j : []);
         if (arr.length) {
-          radioItems = arr.map(s => ({
-            id: s.id || s.stationuuid || s.name, name: s.name,
-            sub: s.sub || s.tags || 'Türk radyosu', url: s.url || s.url_resolved || '',
-            logo: s.logo || s.favicon || '', builtin: !s.url && !s.url_resolved
-          }));
+          radioItems = arr.map(s => ({ id: s.id || s.stationuuid || s.name, name: s.name, sub: s.sub || s.tags || 'Türk radyosu', url: s.url || s.url_resolved || '', logo: s.logo || s.favicon || '', builtin: !s.url && !s.url_resolved }));
           if (curView === 'radio' && radioScreen === 'list') renderRadioStations();
-          return;
         }
       }
     } catch (e) {}
     return;
   }
-
   renderRadioStations(true);
-  if (cat === 'top') {
-    const data = await rbFetch('/json/stations/topvote/48');
-    radioItems = data.filter(x => x.url_resolved).map(x => ({ id: x.stationuuid, name: x.name, sub: (x.country || '') + (x.tags ? ' • ' + x.tags.split(',')[0] : ''), url: x.url_resolved, logo: x.favicon || '', builtin: false }));
-  } else if (cat === 'countries') {
-    if (!radioCountries.length) radioCountries = await rbFetch('/json/countries?order=stationcount&reverse=true&limit=36');
-    radioItems = radioCountries.map(c => ({ isCat: 'country', name: c.name, sub: c.stationcount + ' istasyon', key: c.name }));
-  } else if (cat === 'tags') {
-    const presets = ['turkish', 'pop', 'rock', 'arabesk', 'folk', 'jazz', 'dance', 'rap', 'news', 'classical', '80s', '90s'];
-    radioItems = presets.map(t => ({ isCat: 'tag', name: t.toUpperCase(), sub: 'Tür seçimi', key: t }));
-  } else if (cat.startsWith('country:')) {
-    const cname = cat.slice(8);
-    const data = await rbFetch('/json/stations/bycountry/' + encodeURIComponent(cname) + '?limit=48&order=clickcount&reverse=true');
-    radioItems = data.filter(x => x.url_resolved).map(x => ({ id: x.stationuuid, name: x.name, sub: (x.tags || '').split(',')[0] || cname, url: x.url_resolved, logo: x.favicon || '', builtin: false }));
-  } else if (cat.startsWith('tag:')) {
-    const tg = cat.slice(4);
-    const data = await rbFetch('/json/stations/bytag/' + encodeURIComponent(tg) + '?limit=48&order=clickcount&reverse=true');
-    radioItems = data.filter(x => x.url_resolved).map(x => ({ id: x.stationuuid, name: x.name, sub: x.country || tg, url: x.url_resolved, logo: x.favicon || '', builtin: false }));
-  }
+  if (cat === 'top') radioItems = (await rbFetch('/json/stations/topvote/48')).filter(x => x.url_resolved).map(x => ({ id: x.stationuuid, name: x.name, sub: (x.country || '') + (x.tags ? ' • ' + x.tags.split(',')[0] : ''), url: x.url_resolved, logo: x.favicon || '', builtin: false }));
+  else if (cat === 'countries') { if (!radioCountries.length) radioCountries = await rbFetch('/json/countries?order=stationcount&reverse=true&limit=36'); radioItems = radioCountries.map(c => ({ isCat: 'country', name: c.name, sub: c.stationcount + ' istasyon', key: c.name })); }
+  else if (cat === 'tags') radioItems = ['turkish', 'pop', 'rock', 'arabesk', 'folk', 'jazz', 'dance', 'rap', 'news', 'classical', '80s', '90s'].map(t => ({ isCat: 'tag', name: t.toUpperCase(), sub: 'Tür seçimi', key: t }));
+  else if (cat.startsWith('country:')) { const cn = cat.slice(8); radioItems = (await rbFetch('/json/stations/bycountry/' + encodeURIComponent(cn) + '?limit=48&order=clickcount&reverse=true')).filter(x => x.url_resolved).map(x => ({ id: x.stationuuid, name: x.name, sub: (x.tags || '').split(',')[0] || cn, url: x.url_resolved, logo: x.favicon || '', builtin: false })); }
+  else if (cat.startsWith('tag:')) { const tg = cat.slice(4); radioItems = (await rbFetch('/json/stations/bytag/' + encodeURIComponent(tg) + '?limit=48&order=clickcount&reverse=true')).filter(x => x.url_resolved).map(x => ({ id: x.stationuuid, name: x.name, sub: x.country || tg, url: x.url_resolved, logo: x.favicon || '', builtin: false })); }
   if (curView === 'radio' && radioScreen === 'list') renderRadioStations();
 }
-
 async function searchRadioLive(q) {
   const query = (q || '').trim(); if (!query) return;
-  radioScreen = 'list'; radioListTitle = 'Arama: ' + query; radioFilter = ''; radioItems = [];
-  renderRadioStations(true);
+  radioScreen = 'list'; radioListTitle = 'Arama: ' + query; radioFilter = ''; radioItems = []; renderRadioStations(true);
   const localMatches = TR_RADIOS_FALLBACK.filter(r => r.name.toLowerCase().includes(query.toLowerCase()));
-  const live = await rbFetch('/json/stations/byname/' + encodeURIComponent(query) + '?limit=36&order=clickcount&reverse=true');
-  const mapped = live.filter(x => x.url_resolved).map(x => ({ id: x.stationuuid, name: x.name, sub: (x.country || '') + (x.tags ? ' • ' + x.tags.split(',')[0] : ''), url: x.url_resolved, logo: x.favicon || '', builtin: false }));
+  const mapped = (await rbFetch('/json/stations/byname/' + encodeURIComponent(query) + '?limit=36&order=clickcount&reverse=true')).filter(x => x.url_resolved).map(x => ({ id: x.stationuuid, name: x.name, sub: (x.country || '') + (x.tags ? ' • ' + x.tags.split(',')[0] : ''), url: x.url_resolved, logo: x.favicon || '', builtin: false }));
   radioItems = [...localMatches, ...mapped];
   if (curView === 'radio' && radioScreen === 'list') renderRadioStations();
 }
-
 function renderRadioStations(loading) {
-  const f = radioFilter.trim().toLowerCase();
-  const list = radioItems.filter(it => !f || (it.name || '').toLowerCase().includes(f));
-  let html = '<div class="sub-hdr">' +
-    '<button class="back-btn" onclick="radioScreen=\'menu\';renderRadioView()">←</button>' +
-    '<div class="sub-ttl">' + esc(radioListTitle) + '</div>' +
-    '<input class="inp" style="max-width:200px;padding:7px 11px;font-size:13px" placeholder="Filtrele..." value="' + esc(radioFilter) + '" oninput="radioFilter=this.value;renderRadioStations()">' +
-    '</div>';
-  if (loading) {
-    html += '<div class="set-card"><small style="color:var(--muted)">İstasyonlar yükleniyor...</small></div>';
-  } else if (!list.length) {
-    html += '<div class="set-card"><small style="color:var(--muted)">Sonuç bulunamadı.</small></div>';
-  } else {
-    html += '<div class="ch-grid">' + list.map((it, i) => {
-      const idx = radioItems.indexOf(it);
-      if (it.isCat) {
-        return '<div class="ch-card" onclick="openRadioCat(\'' + esc(it.isCat + ':' + it.key).replace(/'/g, "\\'") + '\',\'' + esc(it.name).replace(/'/g, "\\'") + '\')">' +
-          '<div class="ch-logo">' + (it.isCat === 'country' ? '🌍' : '🎵') + '</div>' +
-          '<div class="ch-name">' + esc(it.name) + '</div><div class="ch-info">' + esc(it.sub) + '</div></div>';
-      }
-      const playing = st.activeMediaType === 'radio' && (st.activeRadioId === it.id || st.activeRadioName === it.name);
-      const favOn = isFav(it.id);
-      return '<div class="ch-card' + (playing ? ' playing' : '') + '" onclick="playRadioByIdx(' + idx + ')">' +
-        '<button class="ch-fav" onclick="event.stopPropagation();toggleRadioFavIdx(' + idx + ')">' + (favOn ? '♥' : '♡') + '</button>' +
-        '<div class="ch-logo">' + (it.logo ? '<img src="' + esc(it.logo) + '" onerror="this.remove()">' : '📻') + '</div>' +
-        '<div class="ch-name">' + esc(it.name) + '</div><div class="ch-info">' + esc(it.sub || 'Canlı') + '</div></div>';
-    }).join('') + '</div>';
-  }
+  const f = radioFilter.trim().toLowerCase(), list = radioItems.filter(it => !f || (it.name || '').toLowerCase().includes(f));
+  let html = '<div class="sub-hdr"><button class="back-btn" onclick="radioScreen=\'menu\';renderRadioView()">←</button><div class="sub-ttl">' + esc(radioListTitle) + '</div><input class="inp" style="max-width:200px;padding:7px 11px;font-size:13px" placeholder="Filtrele..." value="' + esc(radioFilter) + '" oninput="radioFilter=this.value;renderRadioStations()"></div>';
+  if (loading) html += '<div class="set-card"><small style="color:var(--muted)">İstasyonlar yükleniyor...</small></div>';
+  else if (!list.length) html += '<div class="set-card"><small style="color:var(--muted)">Sonuç bulunamadı.</small></div>';
+  else html += '<div class="ch-grid">' + list.map(it => {
+    const idx = radioItems.indexOf(it);
+    if (it.isCat) return '<div class="ch-card" onclick="openRadioCat(\'' + esc(it.isCat + ':' + it.key).replace(/'/g, "\\'") + '\',\'' + esc(it.name).replace(/'/g, "\\'") + '\')"><div class="ch-logo">' + (it.isCat === 'country' ? '🌍' : '🎵') + '</div><div class="ch-name">' + esc(it.name) + '</div><div class="ch-info">' + esc(it.sub) + '</div></div>';
+    const playing = st.activeMediaType === 'radio' && (st.activeRadioId === it.id || st.activeRadioName === it.name);
+    return '<div class="ch-card' + (playing ? ' playing' : '') + '" onclick="playRadioByIdx(' + idx + ')"><button class="ch-fav" onclick="event.stopPropagation();toggleRadioFavIdx(' + idx + ')">' + (isFav(it.id) ? '♥' : '♡') + '</button><div class="ch-logo">' + (it.logo ? '<img src="' + esc(it.logo) + '" onerror="this.remove()">' : '📻') + '</div><div class="ch-name">' + esc(it.name) + '</div><div class="ch-info">' + esc(it.sub || 'Canlı') + '</div></div>';
+  }).join('') + '</div>';
   document.getElementById('viewBox').innerHTML = html;
 }
-
-async function playRadioByIdx(i) {
-  const it = radioItems[i]; if (!it) return;
-  await playRadioItemObj(it);
-}
+async function playRadioByIdx(i) { const it = radioItems[i]; if (it) await playRadioItemObj(it); }
 async function playRadioItemObj(it) {
-  if (!it) return;
-  if (it.builtin || !it.url) {
-    toast('Açılıyor: ' + it.name);
-    await fetch('/api/radio/play?id=' + encodeURIComponent(it.id));
-  } else {
-    toast('Açılıyor: ' + it.name);
-    await fetch('/api/radio/playUrl?id=' + encodeURIComponent(it.id) + '&name=' + encodeURIComponent(it.name) + '&url=' + encodeURIComponent(it.url) + '&logo=' + encodeURIComponent(it.logo || ''));
-  }
+  if (!it) return; toast('Açılıyor: ' + it.name);
+  if (it.builtin || !it.url) await fetch('/api/radio/play?id=' + encodeURIComponent(it.id));
+  else await fetch('/api/radio/playUrl?id=' + encodeURIComponent(it.id) + '&name=' + encodeURIComponent(it.name) + '&url=' + encodeURIComponent(it.url) + '&logo=' + encodeURIComponent(it.logo || ''));
   setTimeout(poll, 400);
 }
-function toggleRadioFavIdx(i) {
-  const it = radioItems[i]; if (!it || it.isCat) return;
-  toggleFavItem({ id: it.id, name: it.name, type: 'radio', url: it.url || '', logo: it.logo || '', builtin: !!it.builtin });
-}
+function toggleRadioFavIdx(i) { const it = radioItems[i]; if (it && !it.isCat) toggleFavItem({ id: it.id, name: it.name, type: 'radio', url: it.url || '', logo: it.logo || '', builtin: !!it.builtin }); }
 
 /* ============ LIVE SPEEDOMETER COCKPIT (5 MOD + NFS + SWIPE + ÖZELLEŞTİR) ============ */
 function openSpeedo() {
-  buildSpeedoSvg();
-  initSpeedoSwipe();
-  const ov = document.getElementById('speedoOverlay');
-  ov.classList.add('show');
-  const mapBg = document.getElementById('spMapBg');
-  const showMap = (typeof eGet === 'function') && eGet('spMapAnim', false);
+  buildSpeedoSvg(); initSpeedoSwipe();
+  document.getElementById('speedoOverlay').classList.add('show');
+  const mapBg = document.getElementById('spMapBg'), showMap = (typeof eGet === 'function') && eGet('spMapAnim', false);
   mapBg.style.display = showMap ? 'block' : 'none';
-  if (showMap && st.hasRealGps) {
-    mapBg.style.backgroundImage = 'url("https://tile.openstreetmap.org/15/' + lon2tile(st.lon, 15) + '/' + lat2tile(st.lat, 15) + '.png")';
-  }
+  if (showMap && st.hasRealGps) mapBg.style.backgroundImage = 'url("https://tile.openstreetmap.org/15/' + lon2tile(st.lon, 15) + '/' + lat2tile(st.lat, 15) + '.png")';
   setSpeedoMode(spMode, 0);
 }
 function closeSpeedo() { stopGaugeDemo(); closeGaugeCustom(); document.getElementById('speedoOverlay').classList.remove('show'); }
@@ -616,10 +521,7 @@ function setSpeedoMode(m, animDir) {
   document.getElementById('spSegmentWrap').style.display = isDrive ? 'none' : 'flex';
   document.getElementById('spTopCenterTitle').textContent = meta.title;
   document.getElementById('spModeHint').textContent = (spMode + 1) + ' / ' + GAUGE_META.length + ' • ' + meta.name;
-  for (let i = 0; i < GAUGE_META.length; i++) {
-    const d = document.getElementById('spDot' + i);
-    if (d) d.className = 'sp-dot' + (i === spMode ? ' on' : '');
-  }
+  for (let i = 0; i < GAUGE_META.length; i++) { const d = document.getElementById('spDot' + i); if (d) d.className = 'sp-dot' + (i === spMode ? ' on' : ''); }
   if (isNfs) buildNfsSvg(spMode, true);
   if (isAnalog) buildSpeedoSvg(true);
   if (animDir) {
@@ -668,11 +570,9 @@ function startGaugeDemo() {
   const btn = document.getElementById('spTestGasBtn'); if (btn) { btn.classList.add('on'); btn.textContent = '■ Dur'; }
   const tick = (now) => {
     if (!gaugeDemoActive) return;
-    const t = ((now - gaugeDemoStart) / 1000) % 7.5;
-    const mx = Math.min(220, getGaugeCfg(spMode).maxScale || 220);
+    const t = ((now - gaugeDemoStart) / 1000) % 7.5, mx = Math.min(220, getGaugeCfg(spMode).maxScale || 220);
     gaugeDemoSpeed = t < 4.5 ? Math.round(mx * Math.pow(t / 4.5, 0.85)) : (t < 5.2 ? mx : Math.round(mx * (1 - (t - 5.2) / 2.3)));
-    updateSpeedoUi();
-    gaugeDemoRaf = requestAnimationFrame(tick);
+    updateSpeedoUi(); gaugeDemoRaf = requestAnimationFrame(tick);
   };
   gaugeDemoRaf = requestAnimationFrame(tick);
 }
@@ -804,7 +704,8 @@ setInterval(updateSpeedoUi, 400);
 /* ============ HOME GRID ============ */
 function getOrderedCards() {
   const scs = getShortcuts().map((s, i) => ({ id: 'sc_' + i, ico: '🌐', ttl: s.name || s.url.replace(/^https?:\/\//, '').slice(0, 18), sub: s.url, tint: 'rgba(14,165,233,0.14)', badge: 'rgba(14,165,233,0.22)', scUrl: s.url }));
-  const all = [...BASE_CARDS.slice(0, 17), ...scs, ...BASE_CARDS.slice(17)];
+  const scIdx = BASE_CARDS.findIndex(c => c.id === 'shortcut');
+  const all = [...BASE_CARDS.slice(0, scIdx), ...scs, ...BASE_CARDS.slice(scIdx)];
   const order = jParse(prefs.dashOrder, []);
   if (!order.length) return all;
   const map = Object.fromEntries(all.map(c => [c.id, c]));
@@ -826,7 +727,8 @@ async function moveCard(id, dir) {
 }
 async function toggleHideCard(id) {
   let hid = getHiddenIds(); hid = hid.includes(id) ? hid.filter(x => x !== id) : [...hid, id];
-  await savePrefs({ dashHidden: JSON.stringify(['__init__', ...hid]) }); renderHome();
+  await savePrefs({ dashHidden: JSON.stringify(['__init__', '__v2_mirror__', ...hid]) });
+  renderHome();
 }
 function isPluginEnabled(id) {
   if (typeof eGet !== 'function') return true;
@@ -841,20 +743,20 @@ function renderHome() {
   const cards = getOrderedCards().filter(c => editDash || (!hid.includes(c.id) && isPluginEnabled(c.id)));
   const parkSub = st.parkSaved ? ('Park: ' + (st.parkDistM >= 0 ? '±' + st.parkDistM + ' m' : 'Kayıtlı')) : 'Park yeri kaydı & rota';
   const getzSub = st.obdStatus && st.obdStatus.includes('Bağlı') ? ('Su: ' + st.coolantTemp + '°C • ' + st.speed + ' km/s') : 'OBD2, VGT Test ve Arıza';
-  let html = editDash ? '<div class="sub-hdr" style="margin-bottom:8px;background:var(--surface);padding:8px 12px;border-radius:14px;border:1px solid var(--border)"><button class="p-btn" onclick="toggleEditDash()">← Kaydet & Çık</button><div class="sub-ttl" style="font-size:15px">Gösterge Tablosunu Düzenle</div><button class="p-btn" style="background:#16A34A;color:#fff" onclick="toggleEditDash()">✓ Bitti</button></div>' : '';
+  let html = editDash ? '<div class="sub-hdr" style="margin-bottom:8px;background:var(--surface);padding:8px 12px;border-radius:14px;border:1px solid var(--border)"><button class="p-btn" onclick="toggleEditDash()">← Kaydet & Çık</button><div class="sub-ttl" style="font-size:14px">Düzenle <small style="color:var(--muted);font-weight:600">(Pasif kartları 🙈 ile aç)</small></div><button class="p-btn" style="background:#16A34A;color:#fff" onclick="toggleEditDash()">✓ Bitti</button></div>' : '';
   html += '<div class="card-grid">';
   cards.forEach(c => {
     const isHid = hid.includes(c.id);
     if (c.brand) {
       html += '<div class="k-card brand-card' + (isHid ? ' hidden-card' : '') + '" style="--c-tint:' + c.tint + '" ' + (editDash ? '' : 'onclick="openBrandUrl(\'' + esc(c.url) + '\')"') + '><div class="kc-top"><span></span>' +
-        (editDash ? '<div class="kc-edit-row"><button class="kc-eb" onclick="event.stopPropagation();moveCard(\'' + c.id + '\',-1)">◀</button><button class="kc-eb" onclick="event.stopPropagation();moveCard(\'' + c.id + '\',1)">▶</button><button class="kc-eb" onclick="event.stopPropagation();toggleHideCard(\'' + c.id + '\')">' + (isHid ? '🙈' : '👁') + '</button></div>' : '<span class="kc-arr">›</span>') +
+        (editDash ? '<div class="kc-edit-row"><button class="kc-eb" onclick="event.stopPropagation();moveCard(\'' + c.id + '\',-1)">◀</button><button class="kc-eb" onclick="event.stopPropagation();moveCard(\'' + c.id + '\',1)">▶</button><button class="kc-eb" onclick="event.stopPropagation();toggleHideCard(\'' + c.id + '\')" title="' + (isHid ? 'Aktif Et' : 'Pasif Yap') + '">' + (isHid ? '🙈' : '👁') + '</button></div>' : '<span class="kc-arr">›</span>') +
         '</div><div class="brand-logo-wrap"><span class="brand-logo ' + c.bCls + '">' + esc(c.brand) + '</span></div><div class="brand-sub">' + esc(c.sub) + '</div></div>';
       return;
     }
     const isPlaying = st.radioPlaying && ((c.id === 'radio' && st.activeMediaType === 'radio') || (c.id === 'tv' && st.activeMediaType === 'tv') || (c.id === 'ytmusic' && st.activeMediaType === 'yt'));
-    const sub = c.id === 'park' ? parkSub : (c.id === 'getz' ? getzSub : c.sub);
+    const sub = c.id === 'park' ? parkSub : (c.id === 'getz' ? getzSub : (isHid && editDash ? 'Pasif — açmak için 🙈' : c.sub));
     html += '<div class="k-card' + (isPlaying ? ' playing' : '') + (isHid ? ' hidden-card' : '') + '" style="--c-tint:' + c.tint + ';--c-badge:' + c.badge + '" ' + (editDash ? '' : (c.scUrl ? 'onclick="openShortcutUrl(\'' + esc(c.scUrl) + '\')"' : 'onclick="goView(\'' + c.id + '\')"')) + '><div class="kc-top"><span class="kc-ico">' + c.ico + '</span>' +
-      (editDash ? '<div class="kc-edit-row"><button class="kc-eb" onclick="event.stopPropagation();moveCard(\'' + c.id + '\',-1)">◀</button><button class="kc-eb" onclick="event.stopPropagation();moveCard(\'' + c.id + '\',1)">▶</button><button class="kc-eb" onclick="event.stopPropagation();toggleHideCard(\'' + c.id + '\')">' + (isHid ? '🙈' : '👁') + '</button></div>' : (isPlaying ? '<span class="kc-play">• OYNUYOR</span>' : '<span class="kc-arr">›</span>')) +
+      (editDash ? '<div class="kc-edit-row"><button class="kc-eb" onclick="event.stopPropagation();moveCard(\'' + c.id + '\',-1)">◀</button><button class="kc-eb" onclick="event.stopPropagation();moveCard(\'' + c.id + '\',1)">▶</button><button class="kc-eb" onclick="event.stopPropagation();toggleHideCard(\'' + c.id + '\')" title="' + (isHid ? 'Aktif Et' : 'Pasif Yap') + '">' + (isHid ? '🙈' : '👁') + '</button></div>' : (isPlaying ? '<span class="kc-play">• OYNUYOR</span>' : '<span class="kc-arr">›</span>')) +
       '</div><div class="kc-bot"><div class="kc-ttl">' + esc(c.ttl) + '</div><div class="kc-sub">' + esc(sub) + '</div></div><span class="kc-wm">' + c.ico + '</span></div>';
   });
   vb.innerHTML = html + '</div>';
