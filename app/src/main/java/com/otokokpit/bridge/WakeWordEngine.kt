@@ -177,7 +177,11 @@ class WakeWordEngine(
                 }
 
                 if (recorder == null) {
-                    val rec = createAudioRecord(minBuf * 2) ?: run { Thread.sleep(300); continue }
+                    val rec = createAudioRecord(minBuf * 2)
+                    if (rec == null) {
+                        Thread.sleep(300)
+                        continue
+                    }
                     if (AcousticEchoCanceler.isAvailable()) {
                         try { aec = AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) {}
                     }
@@ -202,7 +206,6 @@ class WakeWordEngine(
                     val heard = try { JSONObject(jsonStr).optString(field, "") } catch (_: Exception) { "" }
 
                     val (hasKral, afterCmd) = extractCommand(heard)
-                    // RMS barajı 8.0'a çekilerek araç içi fısıltı ve normal konuşma algılaması açıldı
                     if (hasKral && peakRms >= 8.0) {
                         val now = System.currentTimeMillis()
                         if (now - lastTriggerMs > 1500L) {
@@ -211,7 +214,6 @@ class WakeWordEngine(
                             releaseRecorder()
                             recognizer.reset()
                             
-                            // Donanımın Google ses motoruna tamamen devredilmesi için mikrofonun kapanmasını bekle
                             Thread.sleep(50)
 
                             if (afterCmd.length >= 2) {
