@@ -190,7 +190,7 @@ function renderSettings() {
       setCardHtml('▶', 'YouTube', '', 'rgba(220,38,38,0.16)', 'rgba(220,38,38,0.26)', "openSetSection('yt_cfg')") +
       setCardHtml('🌐', 'Eklentiler', '', 'rgba(16,185,129,0.16)', 'rgba(16,185,129,0.26)', "openSetSection('plugins')") +
       setCardHtml('⋯', 'Diğer', '', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.22)', "openSetSection('other')") +
-      setCardHtml('🔌', 'Bağlantı ve izin denetimi', 'Android Auto bağlantısını ve sistem ayarlarını görüntüleyin.', 'rgba(20,184,166,0.18)', 'rgba(20,184,166,0.26)', "openSetSection('sys')") +
+      setCardHtml('🔌', 'Bağlantı ve izin denetimi', 'Android Auto bağlantısını ve isteğe bağlı sistem ayarlarını görüntüleyin.', 'rgba(20,184,166,0.18)', 'rgba(20,184,166,0.26)', "openSetSection('sys')") +
       '</div>';
     return;
   }
@@ -443,14 +443,16 @@ async function renderSetBody() {
     const [bt, sys] = await Promise.all([fetch('/api/bt/paired').then(r => r.json()), fetch('/api/sys/check').then(r => r.json())]);
     b.innerHTML =
       setCardHtml('🔄', 'Yeniden denetle', 'Ayarları değiştirmeden durumu yenileyin.', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.24)', "renderSetBody();toast('Yenilendi')") +
+      setCardHtml('🚗', 'Android Auto bağlantısı', sys.serviceRunning ? 'KRAL arka plan servisi ve araç bağlantısı aktif.' : 'Servis beklemede.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openDevSettings')") +
+      setCardHtml('🔗', 'Kontrol oturumu', sys.serviceRunning ? 'Kontrol bağlantısı hazır (127.0.0.1:8765).' : 'Kapalı', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "copyUrl()") +
+      setCardHtml('🔔', 'Bildirimler', sys.notifications ? 'Bildirimler açık ✓' : 'Bildirimler kapalı. Buradan yönetebilirsiniz.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "reqHostPerm('notifications')") +
+      setCardHtml('🪟', 'Diğer uygulamaların üzerinde göster', 'Xiaomi izin ve pencere ayarlarını yönetin.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openAppSettings')") +
+      setCardHtml('📲', 'Ekran paylaşımı', 'Ekran paylaşımı başlarken Android onayınızı isteyecek. (Fermata Fork aşamasında aktif olur.)', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "toast('Ekran paylaşımı Fermata Fork / Mirror aşamasında açılır')") +
+      setCardHtml('🔋', 'Pil optimizasyonu', sys.batteryIgnored ? 'Kısıtlama yok ✓ (Arka planda kesintisiz çalışır)' : 'Android pil kullanımını yönetiyor; Kısıtlama yok önerilir.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openBatterySettings')") +
       '<div class="set-card"><h4>Vgate iCar Pro 2S (Bluetooth)</h4><select id="btSel" class="inp">' + ((bt.devices || []).length ? bt.devices.map(d => '<option value="' + esc(d.mac) + '"' + (bt.selected === d.mac ? ' selected' : '') + '>' + esc(d.name) + ' (' + esc(d.mac) + ')</option>').join('') : '<option value="">Eşleşmiş cihaz yok</option>') + '</select><button class="p-btn" onclick="fetch(\'/api/bt/select?mac=\'+encodeURIComponent(document.getElementById(\'btSel\').value)).then(()=>toast(\'Vgate kaydedildi!\'))">✓ Cihazı Kaydet</button></div>' +
-      '<div class="set-card"><div class="set-row"><div><h4>Kontrol oturumu</h4><p>' + (sys.serviceRunning ? 'Hazır (127.0.0.1:8765).' : 'Kapalı') + '</p></div><button class="s-btn" onclick="copyUrl()">Kopyala</button></div></div>' +
       '<div class="set-card"><div class="set-row"><div><h4>Konum / GPS</h4><p>' + (sys.location ? 'Açık ✓ • ' + esc(st.city) : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'location\')">İzin Ver</button></div></div>' +
-      '<div class="set-card"><div class="set-row"><div><h4>Bildirimler</h4><p>' + (sys.notifications ? 'Açık ✓' : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'notifications\')">Aç</button></div></div>' +
       '<div class="set-card"><div class="set-row"><div><h4>Mikrofon</h4><p>' + (sys.mic ? 'Açık ✓' : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'mic\')">İzin Ver</button></div></div>' +
-      '<div class="set-card"><div class="set-row"><div><h4>Bluetooth</h4><p>' + (sys.bluetooth ? 'Açık ✓' : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'bluetooth\')">İzin Ver</button></div></div>' +
-      '<div class="set-card"><div class="set-row"><div><h4>Pil optimizasyonu</h4><p>' + (sys.batteryIgnored ? 'Kısıtlama yok ✓' : 'Kısıtlı') + '</p></div><button class="s-btn" onclick="hostCall(\'openBatterySettings\')">Ayar</button></div></div>' +
-      '<div class="set-card"><div class="set-row"><div><h4>Uygulama Ayarları</h4><p>Tüm izinleri manuel yönet</p></div><button class="s-btn" onclick="hostCall(\'openAppSettings\')">Aç</button></div></div>';
+      '<div class="set-card"><div class="set-row"><div><h4>Bluetooth</h4><p>' + (sys.bluetooth ? 'Açık ✓' : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'bluetooth\')">İzin Ver</button></div></div>';
   }
 }
 
