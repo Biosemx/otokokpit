@@ -9,8 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -64,7 +62,6 @@ class MainActivity : Activity() {
                 loadWithOverviewMode = true
                 databaseEnabled = true
                 javaScriptCanOpenWindowsAutomatically = true
-                // TOD / Netflix / Disney+ icin "; wv" isaretini kaldir
                 userAgentString = userAgentString.replace("; wv", "")
             }
             addJavascriptInterface(AndroidHost(), "AndroidHost")
@@ -82,14 +79,8 @@ class MainActivity : Activity() {
                 }
             }
             webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    updateBackButton(url)
-                }
-
-                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                    updateBackButton(url)
-                }
-
+                override fun onPageFinished(view: WebView?, url: String?) = updateBackButton(url)
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) = updateBackButton(url)
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                     if (request?.isForMainFrame == true && (request.url?.toString()?.startsWith(homeUrl) == true) && retries < 8) {
                         retries++
@@ -103,9 +94,9 @@ class MainActivity : Activity() {
             text = "← KRAL"
             textSize = 14f
             setTextColor(Color.parseColor("#111111"))
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(null, android.graphics.Typeface.BOLD)
             setPadding(34, 18, 34, 18)
-            background = GradientDrawable().apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(Color.parseColor("#D9B45B"))
                 cornerRadius = 48f
             }
@@ -132,19 +123,27 @@ class MainActivity : Activity() {
 
     private fun updateBackButton(url: String?) {
         val isLocal = url.isNullOrBlank() || url.startsWith(homeUrl)
-        runOnUiThread {
-            backHomeBtn.visibility = if (isLocal) View.GONE else View.VISIBLE
-        }
+        runOnUiThread { backHomeBtn.visibility = if (isLocal) View.GONE else View.VISIBLE }
+    }
+
+    private fun notifyWebPermissionsChanged() {
+        handler.postDelayed({
+            try {
+                webView.evaluateJavascript("if(window.refreshSettingsIfOpen)window.refreshSettingsIfOpen();", null)
+            } catch (_: Exception) {}
+        }, 200L)
     }
 
     override fun onResume() {
         super.onResume()
         BridgeService.refreshLocationFromApp()
+        notifyWebPermissionsChanged()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         BridgeService.refreshLocationFromApp()
+        notifyWebPermissionsChanged()
     }
 
     private fun requestMissingBasicPermissions() {
@@ -165,8 +164,26 @@ class MainActivity : Activity() {
             perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
         val missing = perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 101)
-        else BridgeService.refreshLocationFromApp()
+        if (missing.isNotEmpty()) {
+            val prefs = getSharedPreferences("otokokpit", MODE_PRIVATE)
+            val ed = prefs.edit()
+            for (p in missing) ed.putBoolean("asked_$p", true)
+            ed.apply()
+            requestPermissions(missing.toTypedArray(), 101)
+        } else {
+            BridgeService.refreshLocationFromApp()
+        }
+    }
+
+    private fun openNotificationSettings() {
+        try {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -203,7 +220,34 @@ class MainActivity : Activity() {
                     "media" -> if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO) else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
                     else -> { requestMissingBasicPermissions(); return@runOnUiThread }
                 }
-                if (list.isNotEmpty()) requestPermissions(list.toTypedArray(), 102)
+
+                if (list.isEmpty()) {
+                    if (group == "notifications") openNotificationSettings()
+                    return@runOnUiThread
+                }
+
+                val missing = list.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                if (missing.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "Bu izin zaten açık ✓", Toast.LENGTH_SHORT).show()
+                    notifyWebPermissionsChanged()
+                    return@runOnUiThread
+                }
+
+                val prefs = getSharedPreferences("otokokpit", MODE_PRIVATE)
+                val permanentlyBlocked = missing.all { perm ->
+                    prefs.getBoolean("asked_$perm", false) && !shouldShowRequestPermissionRationale(perm)
+                }
+
+                if (permanentlyBlocked) {
+                    Toast.makeText(this@MainActivity, "Ayarlar'dan bu izni manuel açın.", Toast.LENGTH_LONG).show()
+                    if (group == "notifications") openNotificationSettings()
+                    else startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } else {
+                    val ed = prefs.edit()
+                    for (p in missing) ed.putBoolean("asked_$p", true)
+                    ed.apply()
+                    requestPermissions(missing.toTypedArray(), 102)
+                }
             }
         }
 
