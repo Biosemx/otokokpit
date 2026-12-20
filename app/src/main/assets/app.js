@@ -4,13 +4,17 @@ let curView = 'home';
 let curSetTab = 'menu';
 let editDash = false;
 let la = -1, ly = -1, lc = -1, lt = -1;
-let lastAiKey = '', aiShowUntil = 0, dismissedAiKey = '';
 let tvChannels = [], tvGroup = 'Tümü', tvQuery = '', tvHls = null, customM3u = [];
 let tvCurUrls = [], tvCurIdx = 0, tvCurName = '', tvTryDirect = false, tvPlayingUi = false, tvFull = false;
 let radioScreen = 'menu', radioListTitle = 'Türk radyoları', radioItems = [], radioFilter = '', radioListMode = 'grid';
 let radioCountries = [], radioTags = [];
 let mediaTypeTab = 'audio';
 let clearArm = false, clearTmr = null, greetedOnce = false;
+
+// Speedometer / Trip state
+let spMode = 0; // 0: Digital, 1: Analog
+let tripDist = 0.0, tripSec = 0, maxSpeedHit = 0, speedSum = 0, speedSamples = 0;
+let lastGpsLat = 0, lastGpsLon = 0, lastTripTime = Date.now();
 
 const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -76,6 +80,7 @@ function updateClock() {
   const d = new Date();
   const t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   document.getElementById('clockTxt').textContent = t;
+  document.getElementById('spClock').textContent = t;
   document.getElementById('fpClock').textContent = t;
   const h = d.getHours();
   document.getElementById('greetTxt').textContent = h >= 5 && h < 12 ? 'Günaydın' : h >= 12 && h < 18 ? 'İyi günler' : h >= 18 && h < 23 ? 'İyi akşamlar' : 'İyi geceler';
@@ -116,6 +121,7 @@ function toggleCurrentFav() {
 function getShortcuts() { return jParse(prefs.shortcuts, []); }
 
 window.kokpitBack = function () {
+  if (document.getElementById('speedoOverlay').classList.contains('show')) { closeSpeedo(); return true; }
   if (document.getElementById('modalBg').classList.contains('show')) { closeModal(); return true; }
   if (document.getElementById('fullPlayer').classList.contains('show')) { closeFullPlayer(); return true; }
   if (curView === 'tv' && tvFull) { toggleTvFull(); return true; }
@@ -156,11 +162,127 @@ function goView(v) {
 function openSettings(sec) {
   tvPlayingUi = false; tvFull = false; destroyTvHls();
   curView = 'settings';
-  curSetTab = sec || 'menu';
+  curSetTab = (!sec || sec === 'menu' || sec === 'ui') ? 'menu' : sec;
   document.getElementById('rail').classList.add('show');
   document.getElementById('poiBar').style.display = 'none';
   renderSettings(); syncDockUi();
 }
+function openSetSection(sec) { curSetTab = sec; renderSettings(); }
+
+/* ============ LIVE SPEEDOMETER COCKPIT (KADRAN) ============ */
+function openSpeedo() {
+  buildSpeedoSvg();
+  document.getElementById('speedoOverlay').classList.add('show');
+}
+function closeSpeedo() {
+  document.getElementById('speedoOverlay').classList.remove('show');
+}
+function setSpeedoMode(m) {
+  spMode = m;
+  document.getElementById('spModeDig').style.display = m === 0 ? 'flex' : 'none';
+  document.getElementById('spModeAna').style.display = m === 1 ? 'flex' : 'none';
+  document.getElementById('spDot0').className = 'sp-dot' + (m === 0 ? ' on' : '');
+  document.getElementById('spDot1').className = 'sp-dot' + (m === 1 ? ' on' : '');
+}
+function resetTripStats() {
+  tripDist = 0.0; tripSec = 0; maxSpeedHit = 0; speedSum = 0; speedSamples = 0;
+  lastTripTime = Date.now();
+  toast('Yol bilgisayarı sıfırlandı');
+}
+
+function buildSpeedoSvg() {
+  const wrap = document.getElementById('spAnalogWrap');
+  if (!wrap || wrap.innerHTML.trim()) return;
+  let svg = '<svg viewBox="0 0 300 300" width="100%" height="100%">' +
+    '<circle cx="150" cy="150" r="135" fill="#090D14" stroke="#1E293B" stroke-width="6"/>' +
+    '<circle cx="150" cy="150" r="118" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="20"/>';
+  for (let s = 0; s <= 260; s += 20) {
+    const ang = -225 + (s / 260) * 270;
+    const rad = ang * Math.PI / 180;
+    const x1 = 150 + 108 * Math.cos(rad), y1 = 150 + 108 * Math.sin(rad);
+    const x2 = 150 + 96 * Math.cos(rad), y2 = 150 + 96 * Math.sin(rad);
+    const col = s >= 200 ? '#EF4444' : (s >= 140 ? '#FACC15' : '#38BDF8');
+    svg += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + col + '" stroke-width="3" stroke-linecap="round"/>';
+    if (s % 40 === 0) {
+      const tx = 150 + 78 * Math.cos(rad), ty = 150 + 78 * Math.sin(rad) + 5;
+      svg += '<text x="' + tx + '" y="' + ty + '" fill="#94A3B8" font-size="12" font-weight="800" text-anchor="middle">' + s + '</text>';
+    }
+  }
+  svg += '<circle cx="150" cy="150" r="42" fill="#111827" stroke="#334155" stroke-width="3"/>' +
+    '<text x="150" y="143" fill="#D9B45B" font-size="13" font-weight="900" text-anchor="middle" letter-spacing="1">KRAL</text>' +
+    '<text x="150" y="162" fill="#94A3B8" font-size="10" font-weight="700" text-anchor="middle">VGT 1.5</text>' +
+    '<g id="spNeedle"><polygon points="150,46 145,150 155,150" fill="#EF4444"/><circle cx="150" cy="150" r="10" fill="#F8FAFC"/></g></svg>';
+  wrap.innerHTML = svg;
+}
+
+function updateSpeedoUi() {
+  const ov = document.getElementById('speedoOverlay');
+  if (!ov || !ov.classList.contains('show')) return;
+
+  const spd = st.speed || 0;
+  document.getElementById('spDigVal').textContent = spd;
+
+  // Analog needle rotation (-225 deg at 0km/h to +45 deg at 260km/h -> span 270 deg)
+  const ang = -225 + Math.min(260, spd) / 260 * 270;
+  const needle = document.getElementById('spNeedle');
+  if (needle) needle.setAttribute('transform', 'rotate(' + ang + ' 150 150)');
+
+  // Segment bar (36 segs)
+  const segWrap = document.getElementById('spBarSegs');
+  if (segWrap && !segWrap.children.length) {
+    let sHtml = '';
+    for (let i = 0; i < 36; i++) sHtml += '<div class="sp-seg" id="seg_' + i + '"></div>';
+    segWrap.innerHTML = sHtml;
+  }
+  const activeSegs = Math.round((Math.min(180, spd) / 180) * 36);
+  for (let i = 0; i < 36; i++) {
+    const el = document.getElementById('seg_' + i);
+    if (el) {
+      if (i < activeSegs) {
+        el.className = 'sp-seg ' + (i < 22 ? 'on-low' : (i < 30 ? 'on-mid' : 'on-hi'));
+      } else {
+        el.className = 'sp-seg';
+      }
+    }
+  }
+
+  // Trip Stats
+  const now = Date.now();
+  const dt = (now - lastTripTime) / 1000.0;
+  lastTripTime = now;
+  if (dt > 0 && dt < 10) {
+    tripDist += (spd / 3600.0) * (dt / 3600.0); // km
+    tripSec += dt;
+  }
+  if (spd > maxSpeedHit) maxSpeedHit = spd;
+  speedSum += spd; speedSamples++;
+  const avgSpd = speedSamples ? Math.round(speedSum / speedSamples) : 0;
+
+  document.getElementById('spDist').innerHTML = (tripDist >= 10 ? tripDist.toFixed(1) : tripDist.toFixed(2)) + ' <small>km</small>';
+  document.getElementById('spDur').innerHTML = Math.round(tripSec / 60) + ' <small>dk</small>';
+  document.getElementById('spAvg').innerHTML = avgSpd + ' <small>km/s</small>';
+  document.getElementById('spMax').innerHTML = maxSpeedHit + ' <small>km/s</small>';
+
+  const gpsEl = document.getElementById('spGps');
+  if (st.hasRealGps) { gpsEl.textContent = 'GPS BAĞLI • ' + st.city; gpsEl.className = 'sp-gps ok'; }
+  else { gpsEl.textContent = 'KONUM BEKLENİYOR'; gpsEl.className = 'sp-gps'; }
+
+  const motorPill = document.getElementById('spMotorPill');
+  if (st.obdStatus && st.obdStatus.includes('Bağlı')) {
+    motorPill.textContent = st.coolantTemp + '°C • ' + st.voltage + 'V';
+  } else if (st.demoMode) {
+    motorPill.textContent = 'Demo Modu';
+  } else {
+    motorPill.textContent = 'Motor Kapalı / OBD Yok';
+  }
+
+  const mediaPlaying = st.radioPlaying && st.activeRadioName && st.activeRadioName !== 'Seçilmedi';
+  document.getElementById('spPlayBtn').textContent = st.radioPlaying ? '⏸' : '▶';
+  document.getElementById('spMediaTitle').textContent = mediaPlaying ? st.activeRadioName : 'Medya seçilmedi';
+  document.getElementById('spMediaSub').textContent = mediaPlaying ? (st.activeMediaSub || 'Canlı akış') : 'Canlı yayın veya müzik';
+  document.getElementById('spWave').classList.toggle('on', !!st.radioPlaying);
+}
+setInterval(updateSpeedoUi, 500);
 
 /* ============ HOME GRID ============ */
 function getOrderedCards() {
@@ -298,7 +420,7 @@ async function mediaSkip(dir) {
   await fetch('/api/media/skip?dir=' + dir); poll();
 }
 
-/* ============ RADIO-BROWSER (5 KATEGORİ) ============ */
+/* ============ RADIO-BROWSER ============ */
 function renderRadioView() {
   if (radioScreen === 'menu') {
     document.getElementById('viewBox').innerHTML = `
@@ -625,106 +747,319 @@ async function playFavIdx(i) {
 }
 async function removeFavIdx(i) { const favs = getFavs(); favs.splice(i, 1); await savePrefs({ favorites: JSON.stringify(favs) }); renderFavorites(); }
 
-/* ============ MODALS ============ */
-function showModal(html) { document.getElementById('modalBox').innerHTML = html; document.getElementById('modalBg').classList.add('show'); }
-function closeModal() { document.getElementById('modalBg').classList.remove('show'); }
-function poiClick(w) { const v = w === 'home' ? prefs.navHome : prefs.navWork; if (v) navGo(w); else openAddrModal(w); }
-function openAddrModal(w) {
-  showModal(`<h3>${w === 'home' ? 'Ev adresini ayarla' : 'İş adresini ayarla'}</h3><input id="addrIn" class="inp" value="${esc(w === 'home' ? prefs.navHome : prefs.navWork)}" placeholder="Adres veya yer adı yazın"><button class="p-btn" onclick="saveAddr('${w}',document.getElementById('addrIn').value)">🔍 Adresi Kaydet</button><button class="m-opt" onclick="saveAddrCurrent('${w}')">🎯 Şu anki konumumu kullan ${st.hasRealGps ? '(' + esc(st.city) + ')' : '(GPS bekleniyor)'}</button><button class="s-btn" onclick="closeModal()">İptal</button>`);
+/* ============ DİKEY AYAR KARTLARI ============ */
+function renderSettings() {
+  const titles = { menu: 'Ayarlar', ui: 'Arayüz', ai: 'Ses ve asistan', eq: 'Ses ve ekolayzır', home_cfg: 'Ana ekran', drive: 'Sürüş ve navigasyon', sys: 'Bağlantı ve izin denetimi', backup: 'Yedekleme ve geri yükleme' };
+  document.getElementById('botTitle').textContent = titles[curSetTab] || 'Ayarlar';
+  if (curSetTab === 'menu') {
+    const cards = [
+      ['ui', '⚙️', 'Arayüz', 'Kokpit teması ve desen seçimi', 'rgba(59,130,246,0.16)', 'rgba(59,130,246,0.28)'],
+      ['ai', '🎤', 'Ses ve asistan', 'Sesli komutlar, yapay zeka asistanı, karşılama mesajı', 'rgba(217,119,6,0.18)', 'rgba(217,119,6,0.28)'],
+      ['eq', '🎛️', 'Oynatma ayarları', '10 bant ekolayzır, bass güçlendirme ve ses efekti', 'rgba(139,92,246,0.16)', 'rgba(139,92,246,0.28)'],
+      ['home_cfg', '🏠', 'Ana ekran', 'Kart sıralama, gizleme ve varsayılan düzene dön', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.26)'],
+      ['drive', '🚗', 'Sürüş ve navigasyon', 'Hız güvenliği, otomatik park ve harita tercihi', 'rgba(14,165,233,0.16)', 'rgba(14,165,233,0.26)'],
+      ['sys', '🔌', 'Bağlantı ve izin denetimi', 'Vgate cihazı, konum, mikrofon, pil ve sistem ayarları', 'rgba(16,185,129,0.18)', 'rgba(16,185,129,0.26)'],
+      ['backup', '💾', 'Yedekleme ve geri yükleme', 'Tüm ayar, favori ve adresleri dışa/içe aktar', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.24)']
+    ];
+    document.getElementById('viewBox').innerHTML = '<div class="set-menu-list">' + cards.map(([k, ic, t, s, ti, bd]) => '<button class="set-menu-card" style="--c-tint:' + ti + ';--c-badge:' + bd + '" onclick="openSetSection(\'' + k + '\')"><span class="smc-ico">' + ic + '</span><div class="smc-info"><div class="smc-ttl">' + t + '</div><div class="smc-sub">' + s + '</div></div><span class="smc-arr">›</span></button>').join('') + '</div>';
+    return;
+  }
+  document.getElementById('viewBox').innerHTML = '<div class="sub-hdr"><button class="back-btn" onclick="openSetSection(\'menu\')">←</button><div class="sub-ttl">' + (titles[curSetTab] || 'Ayarlar') + '</div></div><div id="setBody" class="set-body"></div>';
+  renderSetBody();
 }
-async function saveAddr(w, v) { if (!v || !v.trim()) return; await savePrefs(w === 'home' ? { navHome: v.trim() } : { navWork: v.trim() }); closeModal(); toast('Adres kaydedildi ✓'); }
-async function saveAddrCurrent(w) { if (!st.hasRealGps) { await fetch('/api/weather/refresh'); return toast('Gerçek konum henüz alınamadı, GPS açıkken 3 sn sonra tekrar deneyin'); } await saveAddr(w, st.lat + ',' + st.lon); }
-function openNavModal() { showModal(`<h3>🧭 Yol Tarifi</h3><button class="m-opt" onclick="closeModal();poiClick('home')">🏠 Ev ${prefs.navHome ? '• ' + esc(prefs.navHome.slice(0, 22)) : '(Ayarla)'}</button><button class="m-opt" onclick="closeModal();poiClick('work')">💼 İş ${prefs.navWork ? '• ' + esc(prefs.navWork.slice(0, 22)) : '(Ayarla)'}</button><button class="m-opt" onclick="openNearbyModal()">🎯 Yakınımda ›</button><button class="m-opt" onclick="openEditAddrList()">✏️ Ev / İş Düzenle ›</button><button class="s-btn" onclick="closeModal()">Kapat</button>`); }
-function openNearbyModal() { showModal(`<h3>🎯 Yakınımda</h3><button class="m-opt" onclick="closeModal();navGo('benzinlik')">⛽ Benzinlik</button><button class="m-opt" onclick="closeModal();navGo('otopark')">🅿️ Otopark</button><button class="m-opt" onclick="closeModal();navGo('dinlenme')">☕ Dinlenme tesisi</button><button class="m-opt" onclick="closeModal();navGo('sarj')">⚡ Şarj istasyonu</button><button class="s-btn" onclick="openNavModal()">← Geri</button>`); }
-function openEditAddrList() { showModal(`<h3>✏️ Yerleri Düzenle</h3><button class="m-opt" onclick="openAddrModal('home')">🏠 Ev adresini ayarla</button><button class="m-opt" onclick="openAddrModal('work')">💼 İş adresini ayarla</button><button class="s-btn" onclick="closeModal()">Kapat</button>`); }
-function openParkModal() {
-  if (st.parkSaved) {
-    const dist = st.parkDistM >= 0 ? ' • ±' + st.parkDistM + ' m' : '';
-    showModal(`<h3>🚗 Arabam nerede?</h3><button class="m-opt sel" onclick="closeModal();fetch('/api/park/open?mode=walk')">🚶 Arabaya yürü${dist}</button><button class="m-opt" onclick="closeModal();fetch('/api/park/open?mode=map')">📍 Haritada göster</button><button class="m-opt" onclick="saveParkNow()">🎯 Buraya park ettim</button><button class="m-opt" style="color:#FCA5A5" onclick="fetch('/api/park/forget').then(()=>{closeModal();toast('Park yeri silindi');poll()})">🗑️ Park yerini unut</button>`);
-  } else {
-    showModal(`<h3>🚗 Arabam nerede?</h3><p style="font-size:12px;color:var(--muted)">Konum yalnızca bu telefonda saklanır. ${st.hasRealGps ? 'Anlık: ' + esc(st.city) : 'GPS bekleniyor...'}</p><button class="m-opt sel" onclick="saveParkNow()">🎯 Buraya park ettim</button><button class="s-btn" onclick="closeModal()">Kapat</button>`);
+async function renderSetBody() {
+  const b = document.getElementById('setBody'); if (!b) return;
+  const curPat = eGet('pattern', prefs.pattern || 'gold');
+  const curPatLbl = (PATTERN_LIST.find(p => p[0] === curPat) || PATTERN_LIST[0])[1];
+  const curTheme = eGet('theme', prefs.theme || 'Kokpit');
+  const curNavPos = eGet('navPos', 'Solda');
+
+  if (curSetTab === 'ui') {
+    b.innerHTML =
+      setCardHtml('🚗', 'Android Auto', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('aa')") +
+      togHtml('Sol kısayol menüsünü göster', 'Eski kısayol düğmelerini yan tarafta göster', eGet('showLeftMenu', false), "eSet('showLeftMenu',!eGet('showLeftMenu',false)).then(renderSetBody)") +
+      selHtml('Uygulama teması', 'Mevcut tema: ' + curTheme, curTheme, "pickExt('Uygulama teması',THEME_LIST,'theme','Kokpit')") +
+      selHtml('Desen', 'Kokpit temasının rengi ve deseni: ' + curPatLbl, curPatLbl, "pickList('Desen',PATTERN_LIST,eGet('pattern','gold'),v=>eSet('pattern',v).then(()=>savePrefs({pattern:v}).then(renderSetBody)))") +
+      selHtml('Gezinme çubuğu konumu', 'Mevcut konum: ' + curNavPos, curNavPos, "pickExt('Gezinme çubuğu konumu',['Solda','Sağda'],'navPos','Solda')") +
+      sldHtml('Gezinme çubuğu boyutu', eGet('navSize', 1.0), 0.7, 1.8, 0.05, 'navSize') +
+      sldHtml('Araç çubuğu boyutu', eGet('toolSize', 1.0), 0.7, 1.8, 0.05, 'toolSize') +
+      sldHtml('Kontrol paneli boyutu', eGet('ctrlSize', 1.0), 0.7, 1.8, 0.05, 'ctrlSize') +
+      sldHtml('Metin ve simge boyutu', eGet('textScale', 1.0), 0.8, 1.35, 0.05, 'textScale') +
+      togHtml('Parça simgeleri göster', '', eGet('showTrackIcons', true), "eSet('showTrackIcons',!eGet('showTrackIcons',true)).then(renderSetBody)") +
+      selHtml('Diller', eGet('appLang', 'Türkçe'), eGet('appLang', 'Türkçe'), "pickExt('Uygulama dili',LANG_LIST,'appLang','Türkçe')") +
+      setCardHtml('👋', 'Sesli karşılama', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('greet')");
+  } else if (curSetTab === 'aa') {
+    b.innerHTML =
+      togHtml('Sürüş uyarısı', '20 km/s üzerinde kısa bir uyarı göster', prefs.drivingWarn !== false, "savePrefs({drivingWarn:" + (prefs.drivingWarn === false) + "}).then(renderSetBody)") +
+      togHtml('Hızda görüntüyü kapat', '20 km/s üzerinde TV yalnızca ses olarak çalar, YouTube kapanır.', !!prefs.hideVideoSpeed, "savePrefs({hideVideoSpeed:" + (!prefs.hideVideoSpeed) + "}).then(renderSetBody)") +
+      togHtml('Radar ve EDS Uyarıları', 'Sabit hız kamerası ve EDS noktalarında uyarı ver', eGet('radarAlert', true), "eSet('radarAlert',!eGet('radarAlert',true)).then(renderSetBody)") +
+      togHtml('Trafik ve Yol Çalışması Uyarıları', 'Yol çalışması ve sıkışıklıkta uyarı ver', eGet('trafficAlert', true), "eSet('trafficAlert',!eGet('trafficAlert',true)).then(renderSetBody)") +
+      togHtml('Arabam nerede? (park yerini kaydet)', 'Kapanınca arabanın yeri bu telefonda kaydedilir.', prefs.autoPark !== false, "savePrefs({autoPark:" + (prefs.autoPark === false) + "}).then(renderSetBody)") +
+      selHtml('Ekran düzeni', 'Araç ekranı: ' + eGet('aaLayout', 'Otomatik'), eGet('aaLayout', 'Otomatik'), "pickExt('Ekran düzeni',['Otomatik','Tam ekran','Bölünmüş'],'aaLayout','Otomatik')") +
+      selHtml('Uygulama teması', 'Mevcut tema: ' + curTheme, curTheme, "pickExt('Uygulama teması',THEME_LIST,'theme','Kokpit')") +
+      selHtml('Desen', 'Kokpit temasının rengi ve deseni: ' + curPatLbl, curPatLbl, "pickList('Desen',PATTERN_LIST,eGet('pattern','gold'),v=>eSet('pattern',v).then(()=>savePrefs({pattern:v}).then(renderSetBody)))") +
+      togHtml('D-pad navigasyonu için imleci kullanın', '', eGet('dpadCursor', true), "eSet('dpadCursor',!eGet('dpadCursor',true)).then(renderSetBody)") +
+      selHtml('Gezinme çubuğu konumu', 'Mevcut konum: ' + curNavPos, curNavPos, "pickExt('Gezinme çubuğu konumu',['Solda','Sağda'],'navPos','Solda')") +
+      sldHtml('Gezinme çubuğu boyutu', eGet('aaNavSize', 1.75), 0.7, 2.0, 0.05, 'aaNavSize') +
+      sldHtml('Araç çubuğu boyutu', eGet('aaToolSize', 1.0), 0.7, 1.8, 0.05, 'aaToolSize') +
+      sldHtml('Kontrol paneli boyutu', eGet('aaCtrlSize', 1.0), 0.7, 1.8, 0.05, 'aaCtrlSize') +
+      sldHtml('Metin ve simge boyutu', eGet('aaTextSize', 0.9), 0.7, 1.4, 0.05, 'aaTextSize');
+  } else if (curSetTab === 'ai_menu') {
+    b.innerHTML =
+      togHtml('"Hey Kral" deyince sesli komutu aç', 'KRAL açıkken mikrofon yalnızca "Kral" sözünü bekler.', !!st.autoListen, "fetch('/api/voice/auto?on=" + (st.autoListen ? 0 : 1) + "').then(poll).then(renderSetBody)") +
+      setCardHtml('🎙️', 'Sesli kontrol', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('voice_ctrl')") +
+      setCardHtml('🤖', 'Yapay zeka asistanı', 'Serbest konuşma seçtiğiniz yapay zekaya gider', 'rgba(217,119,6,0.16)', 'rgba(217,119,6,0.26)', "openSetSection('ai_cfg')") +
+      setCardHtml('👋', 'Sesli karşılama', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('greet')");
+  } else if (curSetTab === 'voice_ctrl') {
+    b.innerHTML =
+      togHtml('Etkinleştir', '', eGet('vcEnabled', true), "eSet('vcEnabled',!eGet('vcEnabled',true)).then(renderSetBody)") +
+      setCardHtml('🎛️', 'Araç ses düğmesini ata', 'Geçerli: ' + eGet('vcBtn', 'Atanmamış'), 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "eSet('vcBtn','Direksiyon Tuşu').then(()=>{toast('Atama kaydedildi');renderSetBody()})") +
+      setCardHtml('🗑️', 'Ses düğmesi atamasını temizle', '', 'rgba(148,163,184,0.12)', 'rgba(148,163,184,0.2)', "eSet('vcBtn','Atanmamış').then(()=>{toast('Temizlendi');renderSetBody()})") +
+      togHtml('Kayan düğme', 'Uzun dokununca ses kontrolünü etkinleştir', eGet('vcFloat', false), "eSet('vcFloat',!eGet('vcFloat',false)).then(renderSetBody)") +
+      '<div class="set-card"><h4>Kelime değiştirme</h4><textarea id="vcRepl" class="inp" rows="3">' + esc(eGet('vcReplace', 'açık: oynat\nkapalı: duraklat')) + '</textarea><button class="p-btn" onclick="eSet(\'vcReplace\',document.getElementById(\'vcRepl\').value).then(()=>toast(\'Kaydedildi\'))">✓ Kaydet</button></div>' +
+      togHtml('Ses dilini otomatik algıla', '', eGet('vcAutoLang', false), "eSet('vcAutoLang',!eGet('vcAutoLang',false)).then(renderSetBody)") +
+      selHtml('Diller', eGet('vcLang', 'Türkçe (Türkiye)'), eGet('vcLang', 'Türkçe (Türkiye)'), "pickExt('Sesli kontrol dili',['Türkçe (Türkiye)','English (US)','Deutsch'],'vcLang','Türkçe (Türkiye)')");
+  } else if (curSetTab === 'ai_cfg') {
+    const provs = [['gemini', 'Google Gemini (ücretsiz)'], ['groq', 'Groq (ücretsiz)'], ['openrouter', 'OpenRouter (ücretsiz modeller)'], ['openai', 'OpenAI (ücretli)'], ['custom', 'Özel adres (Ollama, LM Studio...)']];
+    const voices = [['Kore', 'Kore — kadın, net'], ['Aoede', 'Aoede — kadın, yumuşak'], ['Zephyr', 'Zephyr — kadın, enerjik'], ['Puck', 'Puck — erkek, neşeli'], ['Charon', 'Charon — erkek, sakin'], ['Fenrir', 'Fenrir — erkek, canlı']];
+    const pVal = prefs.aiProvider === 'auto' ? 'gemini' : (prefs.aiProvider || 'gemini');
+    const pLbl = (provs.find(x => x[0] === pVal) || provs[0])[1];
+    const vLbl = (voices.find(x => x[0] === (prefs.aiVoiceName || 'Kore')) || voices[0])[1];
+    b.innerHTML =
+      selHtml('Yapay zeka servisi', 'Kullanılan: ' + pLbl, pLbl, "pickList('Yapay zeka servisi'," + JSON.stringify(provs).replace(/"/g, '&quot;') + ",prefs.aiProvider||'gemini',v=>savePrefs({aiProvider:v}).then(renderSetBody))") +
+      '<div class="set-card"><h4>API anahtarı</h4><div style="display:flex;gap:8px"><input id="sKey" class="inp" value="' + esc(prefs.aiKey) + '" placeholder="Boşsa asistan kapalıdır (AQ. / AIza / gsk_...)"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
+      '<div class="set-card"><h4>Model</h4><p style="font-size:11px;color:var(--muted)">Boşsa önerilen model kullanılır</p><div style="display:flex;gap:8px"><input id="sMod" class="inp" value="' + esc(prefs.aiModel) + '" placeholder="Boş bırakın"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
+      '<div class="set-card"><h4>Özel adres</h4><div style="display:flex;gap:8px"><input id="sUrl" class="inp" value="' + esc(prefs.aiCustomUrl) + '" placeholder="Ör. http://192.168.1.5:11434"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
+      togHtml('Doğal ses (Gemini)', 'Cevaplar insan gibi bir sesle okunur', prefs.aiNaturalVoice !== false, "savePrefs({aiNaturalVoice:" + (prefs.aiNaturalVoice === false) + "}).then(renderSetBody)") +
+      selHtml('Ses', 'Kullanılan: ' + vLbl, vLbl, "pickList('Ses'," + JSON.stringify(voices).replace(/"/g, '&quot;') + ",prefs.aiVoiceName||'Kore',v=>savePrefs({aiVoiceName:v}).then(renderSetBody))") +
+      togHtml('Akıllı karşılama', 'Bağlanınca asistan sizi adınızla karşılar', prefs.greetSmartAi !== false, "savePrefs({greetSmartAi:" + (prefs.greetSmartAi === false) + "}).then(renderSetBody)") +
+      togHtml('Sorudan sonra dinlemeye devam et', '', prefs.aiFollowUp !== false, "savePrefs({aiFollowUp:" + (prefs.aiFollowUp === false) + "}).then(renderSetBody)") +
+      setCardHtml('🗑️', 'Asistanın hafızasını sil', 'Dinleme geçmişi ve öğrendikleri silinir', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.24)', "fetch('/api/ai/clear').then(()=>toast('Hafıza silindi'))") +
+      setCardHtml('▶', 'Şimdi dene', 'Asistan kendini tanıtır, olmazsa nedenini gösterir', 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.24)', "fetch('/api/ai/test').then(()=>toast('Asistan test ediliyor...'))");
+  } else if (curSetTab === 'greet') {
+    b.innerHTML =
+      '<div class="set-card"><h4>Adınız</h4><div style="display:flex;gap:8px"><input id="gName" class="inp" value="' + esc(prefs.greetName) + '" placeholder="İsteğe bağlı"><button class="p-btn" onclick="saveGreetSet()">✓</button></div></div>' +
+      '<div class="set-card"><h4>Özel karşılama metni</h4><p style="font-size:11px;color:var(--muted)">{selam} ve {isim} kullanılabilir</p><div style="display:flex;gap:8px"><input id="gCust" class="inp" value="' + esc(prefs.greetCustom) + '" placeholder="Örn: Hoş geldin kaptan!"><button class="p-btn" onclick="saveGreetSet()">✓</button></div></div>' +
+      '<div class="set-card"><h4>Doğum günü</h4><div style="display:flex;gap:8px"><input id="gBday" class="inp" value="' + esc(prefs.greetBday) + '" placeholder="GG.AA"><button class="p-btn" onclick="saveGreetSet()">✓</button></div></div>' +
+      togHtml('Günde yalnızca bir kez', '', !!prefs.greetOnce, "savePrefs({greetOnce:" + (!prefs.greetOnce) + "}).then(renderSetBody)") +
+      togHtml('Yolculuk sonu uğurlama', '', prefs.greetFarewell !== false, "savePrefs({greetFarewell:" + (prefs.greetFarewell === false) + "}).then(renderSetBody)") +
+      setCardHtml('▶', 'Şimdi dene', 'Karşılamayı hemen seslendirir', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "fetch('/api/greet/test').then(()=>toast('Karşılama okunuyor...'))");
+  } else if (curSetTab === 'playback') {
+    b.innerHTML =
+      setCardHtml('🎛️', 'Ses ve ekolayzır', '', 'rgba(139,92,246,0.16)', 'rgba(139,92,246,0.26)', "openSetSection('eq')") +
+      togHtml('Sonraki parçayı oynat', '', eGet('playNext', true), "eSet('playNext',!eGet('playNext',true)).then(renderSetBody)") +
+      setCardHtml('⏯️', 'Oynatma kontrolü', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('pb_ctrl')") +
+      setCardHtml('⚙️', 'Medya motoru', '', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.24)', "openSetSection('media_eng')") +
+      setCardHtml('🎬', 'Video ayarları', '', 'rgba(220,38,38,0.14)', 'rgba(220,38,38,0.24)', "openSetSection('vid_cfg')");
+  } else if (curSetTab === 'eq') {
+    const eq = await (await fetch('/api/eq/get')).json(); window._eq = eq;
+    const preList = ['Düz', 'Pop', 'Rock', 'Klasik', 'Dans', 'Özel'];
+    b.innerHTML =
+      '<div class="set-card"><div class="set-row"><div><h4>Ses efekti</h4></div><button class="tog' + (eq.enabled ? ' on' : '') + '" onclick="window._eq.enabled=!window._eq.enabled;this.classList.toggle(\'on\');pushEq()"></button></div>' +
+      '<div class="set-row"><span>Ön ayar adı</span><button class="s-btn" onclick="pickList(\'Ön ayar adı\',[\'Düz\',\'Pop\',\'Rock\',\'Klasik\',\'Dans\',\'Özel\'],window._eq.preset,v=>setEqPreset(v))">' + esc(eq.preset) + ' ⌄</button></div>' +
+      '<div class="chip-row">' + preList.map(p => '<button class="chip' + (eq.preset === p ? ' on' : '') + '" onclick="setEqPreset(\'' + p + '\')">' + p + '</button>').join('') + '</div>' +
+      '<div class="set-row"><b>EKOLAYZER • 10 BANT</b><button class="s-btn" onclick="setEqPreset(\'Düz\')">Sıfırla</button></div>' +
+      '<div class="eq-box">' + EQ_FREQ.map((f, i) => '<div class="eq-col"><span id="eqv_' + i + '">' + (eq.bands[i] || 0) + '</span><input type="range" min="-15" max="15" value="' + (eq.bands[i] || 0) + '" oninput="setEqBand(' + i + ',this.value)"><span>' + f + '</span></div>').join('') + '</div>' +
+      '<div class="set-row"><span>Ön yükseltici</span><b id="eqPreV">' + eq.preamp + ' dB</b></div><input type="range" style="width:100%;accent-color:var(--accent)" min="-10" max="15" value="' + eq.preamp + '" oninput="window._eq.preamp=+this.value;document.getElementById(\'eqPreV\').textContent=this.value+\' dB\'">' +
+      '<div class="set-row"><span>Bass güçlendirme: <b id="eqBasV">' + eq.bassPct + '%</b></span><button class="tog' + (eq.bassEnabled ? ' on' : '') + '" onclick="window._eq.bassEnabled=!window._eq.bassEnabled;this.classList.toggle(\'on\');pushEq()"></button></div><input type="range" style="width:100%;accent-color:var(--accent)" min="0" max="100" value="' + eq.bassPct + '" oninput="window._eq.bassPct=+this.value;document.getElementById(\'eqBasV\').textContent=this.value+\'%\'">' +
+      '<div class="set-row"><span>Ses artırma: <b id="eqBstV">' + eq.boostPct + '%</b></span><button class="tog' + (eq.boostEnabled ? ' on' : '') + '" onclick="window._eq.boostEnabled=!window._eq.boostEnabled;this.classList.toggle(\'on\');pushEq()"></button></div><input type="range" style="width:100%;accent-color:var(--accent)" min="0" max="100" value="' + eq.boostPct + '" oninput="window._eq.boostPct=+this.value;document.getElementById(\'eqBstV\').textContent=this.value+\'%\'">' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="s-btn" onclick="settingsBack()">İptal</button><button class="p-btn" onclick="pushEq(true)">Uygula</button></div></div>';
+  } else if (curSetTab === 'pb_ctrl') {
+    b.innerHTML =
+      setCardHtml('⏪', 'RW/FF - Tek dokunma', eGet('rwTap', 5) + ' ' + eGet('rwTapU', 'Saniye'), 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('rwff_tap')") +
+      setCardHtml('⏩', 'RW/FF - Uzun dokunma', eGet('rwHold', 20) + ' ' + eGet('rwHoldU', 'Saniye'), 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('rwff_hold')") +
+      setCardHtml('⏭️', 'Önceki/Sonraki - Uzun dokunma', eGet('pnHold', 5) + ' ' + eGet('pnHoldU', 'Yüzde'), 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('prevnext_hold')") +
+      togHtml('Oynat/Duraklat uzun dokunma durdur', '', eGet('longPauseStop', true), "eSet('longPauseStop',!eGet('longPauseStop',true)).then(renderSetBody)") +
+      setCardHtml('🎛️', 'Video kontrolü', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('vid_ctrl')");
+  } else if (curSetTab === 'rwff_tap' || curSetTab === 'rwff_hold' || curSetTab === 'prevnext_hold') {
+    const kS = curSetTab === 'rwff_tap' ? 'rwTap' : (curSetTab === 'rwff_hold' ? 'rwHold' : 'pnHold');
+    const kU = kS + 'U';
+    const dS = curSetTab === 'rwff_hold' ? 20 : 5;
+    const dU = curSetTab === 'prevnext_hold' ? 'Yüzde' : 'Saniye';
+    b.innerHTML =
+      sldHtml('Süre', eGet(kS, dS), 1, 60, 1, kS) +
+      selHtml('Zaman birimi', 'Mevcut: ' + eGet(kU, dU), eGet(kU, dU), "pickExt('Zaman birimi',['Saniye','Dakika','Yüzde'],'" + kU + "','" + dU + "')");
+  } else if (curSetTab === 'vid_ctrl') {
+    b.innerHTML =
+      sldHtml('Başlangıçta göster', eGet('vcShowStart', 0), 0, 15, 1, 'vcShowStart') +
+      sldHtml('Dokununca göster', eGet('vcShowTap', 8), 1, 20, 1, 'vcShowTap') +
+      sldHtml('Aramada göster', eGet('vcShowSeek', 3), 1, 15, 1, 'vcShowSeek') +
+      togHtml("Android Auto'da durum çubuğunu göster", '', eGet('vcStatusAa', false), "eSet('vcStatusAa',!eGet('vcStatusAa',false)).then(renderSetBody)");
+  } else if (curSetTab === 'media_eng') {
+    b.innerHTML =
+      togHtml('ExoPlayer etkinleştir', '', eGet('engExo', true), "eSet('engExo',!eGet('engExo',true)).then(renderSetBody)") +
+      togHtml('VLC etkinleştir', '', eGet('engVlc', true), "eSet('engVlc',!eGet('engVlc',true)).then(renderSetBody)") +
+      togHtml('Radyo ve TV hızlı açılsın', 'Canlı yayınlar ExoPlayer ve HlsProxy ile açılır', eGet('fastLive', true), "eSet('fastLive',!eGet('fastLive',true)).then(renderSetBody)") +
+      selHtml('Tercih edilen ses motoru', eGet('prefAudio', 'ExoPlayer'), eGet('prefAudio', 'ExoPlayer'), "pickExt('Tercih edilen ses motoru',['MediaPlayer','ExoPlayer','VLC'],'prefAudio','ExoPlayer')") +
+      selHtml('Tercih edilen video motoru', eGet('prefVideo', 'ExoPlayer'), eGet('prefVideo', 'ExoPlayer'), "pickExt('Tercih edilen video motoru',['MediaPlayer','ExoPlayer','VLC'],'prefVideo','ExoPlayer')") +
+      selHtml('Tercih edilen medya tarayıcı', eGet('prefBrowser', 'Varsayılan'), eGet('prefBrowser', 'Varsayılan'), "pickExt('Tercih edilen medya tarayıcı',['Varsayılan','Sistem','VLC'],'prefBrowser','Varsayılan')");
+  } else if (curSetTab === 'vid_cfg') {
+    b.innerHTML =
+      selHtml('Video ölçekleme', eGet('vidScale', 'En uygun'), eGet('vidScale', 'En uygun'), "pickExt('Video ölçekleme',['En uygun','Ekranı doldur','Orjinal boyut','4x3','16x9'],'vidScale','En uygun')") +
+      selHtml('Donanım ivmesi', eGet('hwAccel', 'Oto'), eGet('hwAccel', 'Oto'), "pickExt('Donanım ivmesi',['Oto','Tam dolu','Kod çözme','Engelli'],'hwAccel','Oto')") +
+      selHtml('Saat konumu', eGet('vidClock', 'Yok'), eGet('vidClock', 'Yok'), "pickExt('Saat konumu',['Yok','Sol','Sağ','Orta'],'vidClock','Yok')") +
+      togHtml('Video dokunuşunda sistem çubuklarını göster', '', eGet('vidSysBars', false), "eSet('vidSysBars',!eGet('vidSysBars',false)).then(renderSetBody)") +
+      togHtml('Videoyu yatay modda oynat', '', eGet('vidLand', false), "eSet('vidLand',!eGet('vidLand',false)).then(renderSetBody)") +
+      togHtml('Video oynatılırken parlaklığı değiştirin', '', eGet('vidBright', false), "eSet('vidBright',!eGet('vidBright',false)).then(renderSetBody)") +
+      setCardHtml('🔊', 'Ses', 'Ses gecikmesi ve tercih edilen diller', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('vid_audio')") +
+      sldHtml('İzlenme (izlendi olarak işaretleme %)', eGet('watchedPct', 95), 50, 100, 1, 'watchedPct');
+  } else if (curSetTab === 'vid_audio') {
+    b.innerHTML =
+      sldHtml('Ses gecikmesi (ms)', eGet('audDelay', 0), -500, 500, 10, 'audDelay') +
+      sldHtml('Ses gecikmesi - Android Auto (ms)', eGet('audDelayAa', 0), -500, 500, 10, 'audDelayAa') +
+      '<div class="set-card"><h4>Tercih edilen ses akışı dilleri</h4><div style="display:flex;gap:8px"><input id="audLangIn" class="inp" value="' + esc(eGet('audLangs', 'tr tur')) + '"><button class="p-btn" onclick="eSet(\'audLangs\',document.getElementById(\'audLangIn\').value).then(()=>toast(\'Kaydedildi\'))">✓</button></div></div>' +
+      '<div class="set-card"><h4>Anahtar kelimelerle ses akışını tercih edin</h4><div style="display:flex;gap:8px"><input id="audKwIn" class="inp" value="' + esc(eGet('audKw', 'studio1 studio2 default')) + '"><button class="p-btn" onclick="eSet(\'audKw\',document.getElementById(\'audKwIn\').value).then(()=>toast(\'Kaydedildi\'))">✓</button></div></div>';
+  } else if (curSetTab === 'home_cfg') {
+    b.innerHTML =
+      togHtml('Kaydırma sesi', 'Kartlar kaydırılırken hafif bir tık sesi çal', eGet('scrollSound', true), "eSet('scrollSound',!eGet('scrollSound',true)).then(renderSetBody)") +
+      togHtml('Kokpit ana ekran (telefon)', 'Telefonda da araçtaki Kokpit görünümü', eGet('phoneCockpit', true), "eSet('phoneCockpit',!eGet('phoneCockpit',true)).then(renderSetBody)") +
+      setCardHtml('✏️', 'Gösterge tablosunu düzenle', 'Kartları sırala veya gizli Netflix / Disney+ / Prime kartlarını aç', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.26)', "toggleEditDash()") +
+      setCardHtml('🔄', 'Ana ekran sırasını sıfırla', 'Varsayılan kart düzenine geri dön', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.24)', "savePrefs({dashOrder:'[]',dashHidden:JSON.stringify(['__init__',...DEFAULT_HIDDEN])}).then(()=>toast('Sıfırlandı'))");
+  } else if (curSetTab === 'car_apps') {
+    const hid = getHiddenIds();
+    const brands = BASE_CARDS.filter(c => c.brand);
+    b.innerHTML =
+      '<div class="set-card" style="border-color:rgba(16,185,129,0.45)"><p style="color:#6EE7B7;font-size:13px;font-weight:700">✓ KRAL Dahili Web & DRM Köprüsü Aktif</p><p style="font-size:11px;color:var(--muted)">Ana ekranda görünecek platformları kalp ikonuna basarak ekleyip çıkarabilirsiniz.</p></div>' +
+      brands.map(c => {
+        const on = !hid.includes(c.id);
+        return '<div class="set-card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:12px 14px"><div><h4 class="' + c.bCls + '" style="font-size:18px;letter-spacing:1px">' + esc(c.brand) + '</h4><p style="font-size:11px;color:var(--muted)">' + esc(c.sub) + '</p></div><button class="fav-ico' + (on ? ' on' : '') + '" onclick="toggleHideCard(\'' + c.id + '\');renderSetBody()">' + (on ? '♥' : '♡') + '</button></div>';
+      }).join('');
+  } else if (curSetTab === 'yt_cfg') {
+    b.innerHTML =
+      togHtml('KRAL oynatıcısı (reklamsız)', 'Videolar dahili oynatıcıda reklamsız oynar', eGet('ytNative', true), "eSet('ytNative',!eGet('ytNative',true)).then(renderSetBody)") +
+      selHtml('Video kalitesi', eGet('ytQual', 'Otomatik (önerilen, en hızlı)'), eGet('ytQual', 'Otomatik (önerilen, en hızlı)'), "pickExt('Video kalitesi',['Otomatik (önerilen, en hızlı)','360p','480p','720p','1080p','1440p (2K)','2160p (4K)'],'ytQual','Otomatik (önerilen, en hızlı)')") +
+      selHtml('Oynatma hızı', eGet('ytSpeed', '1x (normal)'), eGet('ytSpeed', '1x (normal)'), "pickExt('Oynatma hızı',['0,75x','1x (normal)','1,25x','1,5x','2x'],'ytSpeed','1x (normal)')") +
+      togHtml('Altyazı açık', 'Video başlayınca altyazıyı aç', eGet('ytSub', false), "eSet('ytSub',!eGet('ytSub',false)).then(renderSetBody)") +
+      togHtml('Reklam engelleyici', 'YouTube reklamlarını kaldır', eGet('ytAdBlock', true), "eSet('ytAdBlock',!eGet('ytAdBlock',true)).then(renderSetBody)") +
+      togHtml('Öneriler düğmesi', 'Tam ekran videonun üstünde göster', eGet('ytSugBtn', true), "eSet('ytSugBtn',!eGet('ytSugBtn',true)).then(renderSetBody)") +
+      togHtml('Bitince sonraki video', 'Video bitince sıradaki video kendiliğinden başlar', eGet('ytAutoNext', true), "eSet('ytAutoNext',!eGet('ytAutoNext',true)).then(renderSetBody)");
+  } else if (curSetTab === 'plugins') {
+    b.innerHTML =
+      setCardHtml('📺', 'TV', '', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('pl_tv')") +
+      setCardHtml('▶', 'Youtube', '', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('pl_yt')") +
+      setCardHtml('🌐', 'Web tarayıcı', '', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('pl_web')") +
+      setCardHtml('📻', 'Radyo', '', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('pl_rad')") +
+      setCardHtml('📡', 'Podcastlar', '', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('pl_pod')");
+  } else if (curSetTab === 'pl_tv' || curSetTab === 'pl_yt' || curSetTab === 'pl_rad' || curSetTab === 'pl_pod') {
+    const map = { pl_tv: 'plTv', pl_yt: 'plYt', pl_rad: 'plRad', pl_pod: 'plPod' };
+    const k = map[curSetTab];
+    const def = curSetTab !== 'pl_pod';
+    b.innerHTML = togHtml('Etkinleştir', '', eGet(k, def), "eSet('" + k + "',!eGet('" + k + "'," + def + ")).then(renderSetBody)");
+  } else if (curSetTab === 'pl_web') {
+    b.innerHTML =
+      togHtml('Etkinleştir', '', eGet('plWeb', true), "eSet('plWeb',!eGet('plWeb',true)).then(renderSetBody)") +
+      selHtml('Destekleniyorsa karanlık modu zorla', eGet('webDark', 'Otomatik'), eGet('webDark', 'Otomatik'), "pickExt('Destekleniyorsa karanlık modu zorla',['Engelli','Etkinleştirilmiş','Otomatik'],'webDark','Otomatik')") +
+      '<div class="set-card"><h4>Kullanıcı Aracısı</h4><textarea id="uaMob" class="inp" rows="3">' + esc(eGet('webUa', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36')) + '</textarea><button class="p-btn" onclick="eSet(\'webUa\',document.getElementById(\'uaMob\').value).then(()=>toast(\'Kaydedildi\'))">✓ Kaydet</button></div>' +
+      '<div class="set-card"><h4>Kullanıcı Aracısı - Masaüstü sürümü</h4><textarea id="uaDesk" class="inp" rows="3">' + esc(eGet('webUaDesk', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36')) + '</textarea><button class="p-btn" onclick="eSet(\'webUaDesk\',document.getElementById(\'uaDesk\').value).then(()=>toast(\'Kaydedildi\'))">✓ Kaydet</button></div>';
+  } else if (curSetTab === 'other') {
+    b.innerHTML =
+      setCardHtml('⌨️', 'Tuş atamaları', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('key_map')") +
+      setCardHtml('🚀', 'İlk kurulumu aç', 'Cihazı, uygulama dilini veya ses tercihlerini değiştirin.', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.22)', "openSetSection('first_run')") +
+      setCardHtml('🛡️', 'İzinler', 'Konum, bildirim, mikrofon, pil ve Telefonu Kullan durumu.', 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.22)', "openSetSection('perms')") +
+      setCardHtml('🔄', 'Uygulama güncellemeleri', 'Yeni sürümleri bildir', 'rgba(139,92,246,0.14)', 'rgba(139,92,246,0.22)', "openSetSection('updates')") +
+      setCardHtml('🩺', 'Tanılama', '48 saatlik olay günlüğü, tuş testi ve rapor dışa aktarma', 'rgba(245,158,11,0.14)', 'rgba(245,158,11,0.22)', "openSetSection('diag')") +
+      setCardHtml('💾', 'Yedekleme ve geri yükleme', 'Taşınabilir ayarları cihazlar arasında aktarın', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.22)', "openSetSection('backup')");
+  } else if (curSetTab === 'key_map') {
+    b.innerHTML = '<div class="set-menu-list">' +
+      KEY_DEFS.map((k, idx) => setCardHtml('🎛️', k[0], 'Tık: ' + eGet('km_' + k[0] + '_c', k[1]), 'rgba(217,180,91,0.1)', 'rgba(217,180,91,0.18)', "selKeyIdx=" + idx + ";openSetSection('key_detail')")).join('') +
+      '</div>';
+  } else if (curSetTab === 'key_detail') {
+    const kd = KEY_DEFS[selKeyIdx];
+    const kC = 'km_' + kd[0] + '_c', kL = 'km_' + kd[0] + '_l', kD = 'km_' + kd[0] + '_d';
+    b.innerHTML =
+      selHtml('Tıklamada', eGet(kC, kd[1]), eGet(kC, kd[1]), "pickExt('Tıklamada',KEY_ACTIONS,'" + kC + "','" + kd[1] + "')") +
+      selHtml('Uzun tıklamada', eGet(kL, kd[2]), eGet(kL, kd[2]), "pickExt('Uzun tıklamada',KEY_ACTIONS,'" + kL + "','" + kd[2] + "')") +
+      selHtml('Çift tıklamada', eGet(kD, kd[3]), eGet(kD, kd[3]), "pickExt('Çift tıklamada',KEY_ACTIONS,'" + kD + "','" + kd[3] + "')");
+  } else if (curSetTab === 'first_run') {
+    b.innerHTML =
+      '<div class="set-card"><h4>İlk kurulum</h4><p style="font-size:12px;color:var(--muted)">Bu cihazın kontrollerini ve dilini seçin.</p>' +
+      '<div style="display:flex;gap:10px"><button class="m-opt' + (curNavPos === 'Solda' ? ' sel' : '') + '" style="flex:1;justify-content:center" onclick="eSet(\'navPos\',\'Solda\').then(renderSetBody)">◯ Sol</button><button class="m-opt' + (curNavPos === 'Sağda' ? ' sel' : '') + '" style="flex:1;justify-content:center" onclick="eSet(\'navPos\',\'Sağda\').then(renderSetBody)">◯ Sağ</button></div>' +
+      selHtml('Uygulama dili', eGet('appLang', 'Türkçe'), eGet('appLang', 'Türkçe'), "pickExt('Uygulama dili',LANG_LIST,'appLang','Türkçe')") +
+      '<button class="p-btn" style="padding:13px" onclick="goView(\'home\')">KONTROL PANELİNE DEVAM ET</button></div>';
+  } else if (curSetTab === 'perms') {
+    const sys = await fetch('/api/sys/check').then(r => r.json());
+    b.innerHTML =
+      '<div class="set-card"><h4>Sürüş güvenliği için konum</h4><p style="font-size:12px;color:var(--muted)">Hızı ve gerçek hava/park konumunu almak için kullanılır. Durum: <b>' + (sys.location ? 'Açık ✓' : 'Kapalı') + '</b></p><button class="p-btn" onclick="reqHostPerm(\'location\')">Konuma izin ver</button></div>' +
+      '<div class="set-card"><h4>Bildirimler</h4><p style="font-size:12px;color:var(--muted)">Arka plan servisi ve uyarı bildirimleri. Durum: <b>' + (sys.notifications ? 'Açık ✓' : 'Kapalı') + '</b></p><button class="s-btn" onclick="reqHostPerm(\'notifications\')">İzin ver</button></div>' +
+      '<div class="set-card"><h4>Mikrofon</h4><p style="font-size:12px;color:var(--muted)">Sesli komutlar ve "Kral" çevrimdışı uyandırma için. Durum: <b>' + (sys.mic ? 'Açık ✓' : 'Kapalı') + '</b></p><button class="s-btn" onclick="reqHostPerm(\'mic\')">İzin ver</button></div>' +
+      '<div class="set-card"><h4>Pil kısıtlaması</h4><p style="font-size:12px;color:var(--muted)">Arka planda Vgate ve radyo kapanmasın diye "Kısıtlama yok" seçin. Durum: <b>' + (sys.batteryIgnored ? 'Kısıtlama yok ✓' : 'Kısıtlı') + '</b></p><button class="s-btn" onclick="hostCall(\'openBatterySettings\')">Pil ayarını aç</button></div>' +
+      '<div class="set-card"><h4>Bluetooth (Vgate)</h4><p style="font-size:12px;color:var(--muted)">Durum: <b>' + (sys.bluetooth ? 'Açık ✓' : 'Kapalı') + '</b></p><button class="s-btn" onclick="reqHostPerm(\'bluetooth\')">İzin ver</button></div>' +
+      '<div class="set-card"><h4>Telefonu Kullan / Yöntem</h4><p style="font-size:12px;color:var(--muted)">Seçili yöntem: ' + esc(eGet('mirrorMethod', 'Her zaman sor')) + '</p><div style="display:flex;gap:6px"><button class="chip' + (eGet('mirrorMethod', '') === 'Shizuku' ? ' on' : '') + '" onclick="eSet(\'mirrorMethod\',\'Shizuku\').then(renderSetBody)">Shizuku</button><button class="chip' + (eGet('mirrorMethod', '') === 'Erişilebilirlik' ? ' on' : '') + '" onclick="eSet(\'mirrorMethod\',\'Erişilebilirlik\').then(renderSetBody)">Erişilebilirlik</button><button class="chip' + (eGet('mirrorMethod', 'Her zaman sor') === 'Her zaman sor' ? ' on' : '') + '" onclick="eSet(\'mirrorMethod\',\'Her zaman sor\').then(renderSetBody)">Her zaman sor</button></div></div>' +
+      '<div class="set-card"><h4>Xiaomi, Redmi ve POCO için ek ayar</h4><p style="font-size:12px;color:var(--muted)">1. HyperOS sürümüne 7 kez dokunup Geliştirici Seçeneklerini açın.<br>2. "USB hata ayıklama (Güvenlik ayarları)" ve "USB üzerinden yükle" seçeneklerini açın.<br>3. Diğer izinlerden "Arka planda açılır pencereleri göster"i açın.</p><button class="s-btn" onclick="hostCall(\'openDevSettings\')">Geliştirici seçeneklerini aç</button></div>';
+  } else if (curSetTab === 'updates') {
+    b.innerHTML = '<div class="set-card"><h4>KRAL v6.3 (Kişisel Derleme)</h4><p style="font-size:12px;color:var(--muted)">Güncellemeler GitHub Actions deponuz üzerinden derlenerek yayınlanır.</p><button class="p-btn" onclick="toast(\'Sürümünüz güncel: KRAL v6.3\')">🔄 Güncellemeyi kontrol et</button></div>';
+  } else if (curSetTab === 'diag') {
+    const [sys, dg] = await Promise.all([fetch('/api/sys/check').then(r => r.json()), fetch('/api/diag/get').then(r => r.json())]);
+    const kb = ((dg.sizeBytes || 0) / 1024).toFixed(1);
+    b.innerHTML =
+      togHtml('Ayrıntılı tanılama', 'Ayrıntılı olayları 48 saate kadar kaydeder. İstediğiniz zaman kapatabilirsiniz.', !!dg.enabled, "fetch('/api/diag/toggle?on=" + (dg.enabled ? 0 : 1) + "').then(()=>{toast('" + (dg.enabled ? "Kayıt kapatıldı" : "48 saatlik kayıt açıldı") + "');renderSetBody()})") +
+      setCardHtml('⌨️', 'Araç kontrollerini test et', 'Direksiyon ve ana ünite tuşlarını 30 saniye boyunca yakala', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openKeyCaptureModal()") +
+      setCardHtml('📤', 'Tanılama raporunu dışa aktar', 'Kopyalamak veya paylaşmak için tam .txt raporu oluştur (' + (dg.count || 0) + ' kayıt • ' + kb + ' KB)', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openDiagExportModal()") +
+      setCardHtml('🗑️', 'Tanılama verilerini temizle', 'Yerel olarak saklanan günlükleri ve raporları sil', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.24)', "fetch('/api/diag/clear').then(()=>{toast('Tanılama verileri temizlendi ✓');renderSetBody()})") +
+      '<div class="set-card"><div class="set-row"><h4>Canlı Özet & Son Günlükler</h4><button class="s-btn" onclick="renderSetBody()">🔄 Yenile</button></div>' +
+      '<pre style="font-size:11px;color:#A7F3D0;background:#0B0D12;padding:10px;border-radius:10px;overflow-x:auto;max-height:200px">' +
+      esc('Servis: ' + (sys.serviceRunning ? 'AKTİF' : 'KAPALI') + ' | OBD2: ' + sys.obdStatus + '\nKonum: ' + st.city + ' (GPS: ' + st.hasRealGps + ')\nTTS: ' + (dg.ttsStatus || '-') + ' | AI Hata: ' + (dg.aiError || 'Yok') + '\nKayıt: ' + (dg.count || 0) + ' satır (' + kb + ' KB)\n' + (dg.log ? '\n' + dg.log : '')) +
+      '</pre></div>';
+  } else if (curSetTab === 'backup') {
+    b.innerHTML =
+      setCardHtml('📤', 'Tüm verileri yedekle', 'Yedek metni oluşturun', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('backup_pw')") +
+      '<div class="set-card"><h4>Yedeği geri yükle</h4><p style="font-size:12px;color:var(--muted)">Önceden aldığınız JSON yedek metnini aşağıya yapıştırın:</p><textarea id="bkTxt" class="inp" rows="5" placeholder="JSON yedek..."></textarea><button class="p-btn" onclick="importBackup()">📥 Geri Yükle</button></div>';
+  } else if (curSetTab === 'backup_pw') {
+    b.innerHTML = '<div class="set-card"><h4>Yedek parolası (isteğe bağlı)</h4><input id="bkPw1" type="password" class="inp" placeholder="Parola"><input id="bkPw2" type="password" class="inp" placeholder="Parolayı doğrula"><button class="p-btn" onclick="exportBackup()">📤 Yedek Oluştur</button><textarea id="bkTxt" class="inp" rows="6" placeholder="Oluşturulan yedek burada görünür..."></textarea></div>';
+  } else if (curSetTab === 'sys') {
+    const [bt, sys] = await Promise.all([fetch('/api/bt/paired').then(r => r.json()), fetch('/api/sys/check').then(r => r.json())]);
+    b.innerHTML =
+      setCardHtml('🔄', 'Yeniden denetle', 'Ayarları değiştirmeden durumu yenileyin.', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.24)', "renderSetBody();toast('Yenilendi')") +
+      setCardHtml('🚗', 'Android Auto bağlantısı', sys.serviceRunning ? 'KRAL arka plan servisi ve araç bağlantısı aktif.' : 'Servis beklemede.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openDevSettings')") +
+      setCardHtml('🔗', 'Kontrol oturumu', sys.serviceRunning ? 'Kontrol bağlantısı hazır (127.0.0.1:8765).' : 'Kapalı', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "copyUrl()") +
+      setCardHtml('🔔', 'Bildirimler', sys.notifications ? 'Bildirimler açık ✓' : 'Bildirimler kapalı. Buradan yönetebilirsiniz.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "reqHostPerm('notifications')") +
+      setCardHtml('🪟', 'Diğer uygulamaların üzerinde göster', 'Xiaomi izin ve pencere ayarlarını yönetin.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openAppSettings')") +
+      setCardHtml('📲', 'Ekran paylaşımı', 'Ekran paylaşımı başlarken Android onayınızı isteyecek. (Fermata Fork aşamasında aktif olur.)', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "toast('Ekran paylaşımı Fermata Fork / Mirror aşamasında açılır')") +
+      setCardHtml('🔋', 'Pil optimizasyonu', sys.batteryIgnored ? 'Kısıtlama yok ✓ (Arka planda kesintisiz çalışır)' : 'Android pil kullanımını yönetiyor; Kısıtlama yok önerilir.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openBatterySettings')") +
+      '<div class="set-card"><h4>Vgate iCar Pro 2S (Bluetooth)</h4><select id="btSel" class="inp">' + ((bt.devices || []).length ? bt.devices.map(d => '<option value="' + esc(d.mac) + '"' + (bt.selected === d.mac ? ' selected' : '') + '>' + esc(d.name) + ' (' + esc(d.mac) + ')</option>').join('') : '<option value="">Eşleşmiş cihaz yok</option>') + '</select><button class="p-btn" onclick="fetch(\'/api/bt/select?mac=\'+encodeURIComponent(document.getElementById(\'btSel\').value)).then(()=>toast(\'Vgate kaydedildi!\'))">✓ Cihazı Kaydet</button></div>' +
+      '<div class="set-card"><div class="set-row"><div><h4>Konum / GPS</h4><p>' + (sys.location ? 'Açık ✓ • ' + esc(st.city) : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'location\')">İzin Ver</button></div></div>' +
+      '<div class="set-card"><div class="set-row"><div><h4>Bildirimler</h4><p>' + (sys.notifications ? 'Açık ✓' : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'notifications\')">Aç</button></div></div>' +
+      '<div class="set-card"><div class="set-row"><div><h4>Mikrofon</h4><p>' + (sys.mic ? 'Açık ✓' : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'mic\')">İzin Ver</button></div></div>' +
+      '<div class="set-card"><div class="set-row"><div><h4>Bluetooth</h4><p>' + (sys.bluetooth ? 'Açık ✓' : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'bluetooth\')">İzin Ver</button></div></div>' +
+      '<div class="set-card"><div class="set-row"><div><h4>Pil optimizasyonu</h4><p>' + (sys.batteryIgnored ? 'Kısıtlama yok ✓' : 'Kısıtlı') + '</p></div><button class="s-btn" onclick="hostCall(\'openBatterySettings\')">Ayar</button></div></div>' +
+      '<div class="set-card"><div class="set-row"><div><h4>Uygulama Ayarları</h4><p>Tüm izinleri manuel yönet</p></div><button class="s-btn" onclick="hostCall(\'openAppSettings\')">Aç</button></div></div>';
   }
 }
-async function saveParkNow() { const res = await (await fetch('/api/park/save')).json(); if (!res.ok) return toast(res.error || 'Gerçek GPS henüz alınamadı'); closeModal(); toast('Park yeri kaydedildi ✓'); poll(); }
-function openShortcutModal() { const scs = getShortcuts(); showModal(`<h3>🌐 Web Kısayolları</h3><input id="scName" class="inp" placeholder="Kısayol adı"><input id="scUrl" class="inp" placeholder="https://..."><button class="p-btn" onclick="addNewShortcut()">＋ Ekle</button>${scs.map((s, i) => '<button class="m-opt" style="color:#FCA5A5" onclick="delShortcut(' + i + ')">🗑️ ' + esc(s.name || s.url) + '</button>').join('')}<button class="s-btn" onclick="closeModal()">Kapat</button>`); }
-async function addNewShortcut() { let u = document.getElementById('scUrl').value.trim(); const n = document.getElementById('scName').value.trim(); if (!u) return; if (!u.startsWith('http')) u = 'https://' + u; const scs = getShortcuts(); scs.push({ name: n || u.replace(/^https?:\/\//, '').split('/')[0], url: u }); await savePrefs({ shortcuts: JSON.stringify(scs) }); closeModal(); toast('Eklendi ✓'); if (curView === 'home') renderHome(); }
-async function delShortcut(i) { const scs = getShortcuts(); scs.splice(i, 1); await savePrefs({ shortcuts: JSON.stringify(scs) }); openShortcutModal(); if (curView === 'home') renderHome(); }
-function openM3uModal() { showModal(`<h3>📺 IPTV / M3U Ekle</h3><input id="m3uIn" class="inp" placeholder="https://.../liste.m3u"><button class="p-btn" onclick="addM3u()">＋ Ekle</button>${customM3u.map(u => '<button class="m-opt" style="color:#FCA5A5" onclick="delM3u(\'' + esc(u) + '\')">🗑️ ' + esc(u.slice(0, 32)) + '</button>').join('')}<button class="s-btn" onclick="closeModal()">Kapat</button>`); }
-async function addM3u() { const u = document.getElementById('m3uIn').value.trim(); if (!u) return; await fetch('/api/tv/m3u/add?url=' + encodeURIComponent(u)); closeModal(); await refreshTvList(); }
-async function delM3u(u) { await fetch('/api/tv/m3u/del?url=' + encodeURIComponent(u)); closeModal(); await refreshTvList(); }
 
-async function navGo(dest, q) { await fetch('/api/nav/go?dest=' + encodeURIComponent(dest) + '&q=' + encodeURIComponent(q || '')); toast('Navigasyon açılıyor...'); }
-async function refreshWeather() { await fetch('/api/weather/refresh'); toast('Konum ve hava durumu yenileniyor...'); poll(); }
-async function triggerVoice() { await fetch('/api/voice/start'); poll(); }
-function reqHostPerm(g) { if (window.AndroidHost) window.AndroidHost.requestPerms(g); else toast('Telefon uygulamasından izin verin'); }
-function hostCall(fn) { if (window.AndroidHost && window.AndroidHost[fn]) window.AndroidHost[fn](); else toast('Telefon uygulamasından açın'); }
-function copyUrl() { if (window.AndroidHost) window.AndroidHost.copyText('http://127.0.0.1:8765'); else if (navigator.clipboard) { navigator.clipboard.writeText('http://127.0.0.1:8765'); toast('Kopyalandı!'); } }
-
-async function poll() {
-  try {
-    st = await (await fetch('/api/state')).json();
-    updateClock();
-    document.getElementById('wIco').textContent = wmoEmoji(st.weatherCode);
-    document.getElementById('wTemp').textContent = (st.weatherTemp || '--') + '°';
-    document.getElementById('wCity').textContent = st.city || 'Konum...';
-    document.getElementById('wDesc').textContent = st.weatherDesc || '';
-
-    const al = document.getElementById('alertBar');
-    if (st.alerts && st.alerts.length) { al.style.display = 'block'; al.textContent = '⚠️ ' + st.alerts.join(' • '); } else al.style.display = 'none';
-
-    const ai = document.getElementById('aiBar');
-    const tr = (st.lastTranscript || '').trim();
-    const rp = (st.lastAiReply || '').trim();
-    const isIdleReady = !tr && (!rp || rp.toLowerCase() === 'kral dinleme hazır');
-    const isActiveVoice = st.voiceState === 'listening' || st.voiceState === 'processing';
-    const isImportant = /indiriliyor|kuruluyor|hata|izin|bulunamadı|veremedi|anahtar|aranıyor|inceliyor|test ediliyor|bağlantı|404|403|401/i.test(rp);
-    const curAiKey = tr + '|' + rp;
-
-    if (lastAiKey === '') {
-      lastAiKey = curAiKey;
-      if (isActiveVoice || isImportant) aiShowUntil = Date.now() + 6000;
-    } else if (curAiKey !== lastAiKey) {
-      lastAiKey = curAiKey;
-      if (!isIdleReady) aiShowUntil = Date.now() + 6000;
-    }
-
-    const shouldShowAi = curAiKey !== dismissedAiKey && (isActiveVoice || isImportant || (!isIdleReady && Date.now() < aiShowUntil));
-    if (shouldShowAi) {
-      ai.style.display = 'block';
-      ai.onclick = () => { dismissedAiKey = curAiKey; aiShowUntil = 0; ai.style.display = 'none'; };
-      const txt = (tr ? '🗣️ "' + tr + '" ' : '') + (rp && rp.toLowerCase() !== 'kral dinleme hazır' ? '→ 🤖 ' + rp : '');
-      ai.textContent = txt.trim() || (isActiveVoice ? '🔴 Sizi dinliyorum...' : '');
-    } else {
-      ai.style.display = 'none';
-    }
-
-    const ls = st.voiceState === 'listening';
-    document.getElementById('btnMic').classList.toggle('ls', ls);
-    document.getElementById('railMic').classList.toggle('ls', ls);
-
-    syncDockUi();
-    if (curView === 'getz') updateGetzLive();
-
-    if (la === -1) la = st.pendingActionId || 0;
-    else if (st.pendingActionId && st.pendingActionId !== la) {
-      la = st.pendingActionId;
-      const tMap = { 1: 'getz', 2: 'radio', 3: 'youtube', 4: 'getz', 5: 'tv', 6: 'ytmusic' };
-      if (tMap[st.pendingTab]) goView(tMap[st.pendingTab]);
-    }
-    if (ly === -1) ly = st.ytPlayActionId || 0;
-    else if (st.ytPlayActionId && st.ytPlayActionId !== ly) { ly = st.ytPlayActionId; goView('youtube'); setTimeout(() => openInTabVideo(st.ytPlayVideoId, st.ytPlayVideoUrl, st.ytPlayTitle), 200); }
-    if (lc === -1) lc = st.ytCloseActionId || 0;
-    else if (st.ytCloseActionId && st.ytCloseActionId !== lc) { lc = st.ytCloseActionId; ytClose(); closeTvVideo(); }
-    if (lt === -1) lt = st.tvPlayActionId || 0;
-    else if (st.tvPlayActionId && st.tvPlayActionId !== lt) { lt = st.tvPlayActionId; goView('tv'); setTimeout(() => playTvChannel(st.tvPlayId, { id: st.tvPlayId, name: st.tvPlayName, url: st.tvPlayUrl, logo: st.tvPlayLogo }), 300); }
-  } catch (e) {}
+async function saveAiSet() {
+  await savePrefs({
+    aiKey: (document.getElementById('sKey') || {}).value?.trim() ?? prefs.aiKey,
+    aiModel: (document.getElementById('sMod') || {}).value?.trim() ?? prefs.aiModel,
+    aiCustomUrl: (document.getElementById('sUrl') || {}).value?.trim() ?? prefs.aiCustomUrl
+  });
+  toast('Yapay zeka ayarları kaydedildi ✓');
 }
-
-(async function init() {
-  await loadPrefs();
-  goView('home');
-  await poll();
-  if (!greetedOnce) { greetedOnce = true; setTimeout(() => fetch('/api/greet/auto').catch(() => {}), 1500); }
-  setInterval(poll, 1000);
-  setInterval(updateClock, 5000);
-})();
+async function saveGreetSet() {
+  await savePrefs({
+    greetName: (document.getElementById('gName') || {}).value?.trim() ?? prefs.greetName,
+    greetCustom: (document.getElementById('gCust') || {}).value?.trim() ?? prefs.greetCustom,
+    greetBday: (document.getElementById('gBday') || {}).value?.trim() ?? prefs.greetBday
+  });
+  toast('Karşılama kaydedildi ✓');
+}
+function setEqBand(i, v) { window._eq.bands[i] = +v; window._eq.preset = 'Özel'; document.getElementById('eqv_' + i).textContent = v; }
+async function setEqPreset(p) { window._eq.preset = p; await pushEq(false); renderSetBody(); }
+async function pushEq(m) { window._eq = await (await fetch('/api/eq/set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(window._eq) })).json(); if (m) toast('Ekolayzır uygulandı ✓'); }
+async function exportBackup() {
+  const p1 = (document.getElementById('bkPw1') || {}).value || '';
+  const p2 = (document.getElementById('bkPw2') || {}).value || '';
+  if (p1 !== p2) return toast('Parolalar eşleşmiyor!');
+  const j = await (await fetch('/api/backup/export')).json();
+  j.extraCfg = localStorage.getItem('kral_ext_cfg') || '{}';
+  document.getElementById('bkTxt').value = JSON.stringify(j, null, 2);
+  toast('Yedek oluşturuldu ✓');
+}
+async function importBackup() {
+  const t = document.getElementById('bkTxt').value.trim(); if (!t) return;
+  try {
+    const j = JSON.parse(t);
+    if (j.extraCfg) localStorage.setItem('kral_ext_cfg', j.extraCfg);
+    await fetch('/api/backup/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: t });
+    await loadPrefs(); window._extCfg = null; applyRuntimeCfg(); toast('Yedek geri yüklendi ✓');
+  } catch (e) { toast('Geçersiz yedek metni'); }
+}
