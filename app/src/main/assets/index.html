@@ -10,13 +10,11 @@
 <body data-pattern="gold">
 
 <div id="shell">
-  <!-- Far-left Quick Rail (Landscape Subviews) -->
   <div id="rail">
     <button id="railMic" class="rail-btn gold" onclick="triggerVoice()">🎤</button>
     <button class="rail-btn" onclick="goView('home')">🏠</button>
   </div>
 
-  <!-- Left Fixed Media Card (Torima Landscape) -->
   <aside id="leftDock">
     <div>
       <div class="ld-top">
@@ -43,7 +41,6 @@
     </div>
   </aside>
 
-  <!-- Right Main Area -->
   <main id="rightPane">
     <header id="hdr">
       <div class="hdr-left">
@@ -51,7 +48,6 @@
         <div id="hdrSub" class="hdr-sub">Yükleniyor...</div>
       </div>
 
-      <!-- Red-Circled Live Weather Widget -->
       <div id="wWidget" onclick="refreshWeather()">
         <span id="wIco">⛅</span>
         <span id="wTemp">--°</span>
@@ -63,7 +59,7 @@
 
       <div class="hdr-right">
         <span id="clockTxt">--:--</span>
-        <button class="hdr-ico" onclick="openSettings('ui')">⚙️</button>
+        <button class="hdr-ico" onclick="openSettings('menu')">⚙️</button>
         <button id="btnMic" class="hdr-ico mic" onclick="triggerVoice()">🎤</button>
       </div>
     </header>
@@ -71,10 +67,8 @@
     <div id="alertBar"></div>
     <div id="aiBar"></div>
 
-    <!-- Dynamic View Container -->
     <section id="viewBox"></section>
 
-    <!-- Portrait Mini Player -->
     <div id="miniBar">
       <button id="mbPlay" class="mb-play" onclick="mediaToggle()">▶</button>
       <div class="mb-info" onclick="openFullPlayer()">
@@ -87,7 +81,6 @@
       </div>
     </div>
 
-    <!-- Quick Bottom POI Bar -->
     <div id="poiBar">
       <button class="poi-btn" onclick="poiClick('home')"><span class="poi-ico">🏠</span>Ev</button>
       <button class="poi-btn" onclick="poiClick('work')"><span class="poi-ico">💼</span>İş</button>
@@ -105,7 +98,6 @@
   </main>
 </div>
 
-<!-- Full-Screen Big Player (Oynatıcı Modu) -->
 <div id="fullPlayer">
   <div class="fp-top">
     <div style="display:flex;align-items:center;gap:12px">
@@ -137,12 +129,12 @@
   <div></div>
 </div>
 
-<!-- Reusable Modal -->
 <div id="modalBg" onclick="if(event.target.id==='modalBg')closeModal()">
   <div id="modalBox"></div>
 </div>
 
 <div id="toast"></div>
+<script src="/settings.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
