@@ -3,6 +3,8 @@ package com.otokokpit.bridge
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -32,6 +34,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
@@ -61,22 +64,19 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Ekranı uyanık tut, sistem çubuklarını koyu temayla uyumlu yap
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         try {
-            window.statusBarColor = Color.parseColor("#08090d")
-            window.navigationBarColor = Color.parseColor("#08090d")
+            window.statusBarColor = Color.parseColor("#0B0D12")
+            window.navigationBarColor = Color.parseColor("#0B0D12")
         } catch (_: Exception) {}
 
         buildUi()
         setupWebView()
 
-        // İzinleri kontrol et; eksik olanları sadece gerekliyse bir kez iste
-        val missing = getMissingPermissions()
+        val missing = getMissingPermissions("all")
         if (missing.isEmpty()) {
             startBridgeAndLoad()
         } else {
-            // Servis izin beklemeden de kokpit arayüzünü açmayı deneyebilir (çökme korumalı)
             tryStartBridgeService()
             waitForServerAndLoad()
             try {
@@ -89,7 +89,7 @@ class MainActivity : Activity() {
 
     private fun buildUi() {
         rootLayout = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#08090d"))
+            setBackgroundColor(Color.parseColor("#0B0D12"))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -97,18 +97,17 @@ class MainActivity : Activity() {
         }
 
         webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#08090d"))
+            setBackgroundColor(Color.parseColor("#0B0D12"))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
 
-        // Açılışta beyaz ekran / hata sayfası yerine şık koyu yükleme ekranı
         loadingOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#08090d"))
+            setBackgroundColor(Color.parseColor("#0B0D12"))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -118,7 +117,7 @@ class MainActivity : Activity() {
         val titleView = TextView(this).apply {
             text = "KRAL"
             textSize = 34f
-            setTextColor(Color.parseColor("#ffd700"))
+            setTextColor(Color.parseColor("#D9B45B"))
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 24)
         }
@@ -130,7 +129,7 @@ class MainActivity : Activity() {
         loadingText = TextView(this).apply {
             text = "Kokpit başlatılıyor..."
             textSize = 14f
-            setTextColor(Color.parseColor("#9aa0b8"))
+            setTextColor(Color.parseColor("#94A3B8"))
             gravity = Gravity.CENTER
             setPadding(32, 24, 32, 16)
         }
@@ -155,27 +154,53 @@ class MainActivity : Activity() {
         setContentView(rootLayout)
     }
 
-    private fun getMissingPermissions(): List<String> {
-        val permissions = mutableListOf(
-            Manifest.permission.RECORD_AUDIO,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            permissions.add(Manifest.permission.BLUETOOTH_CONNECT)
-            permissions.add(Manifest.permission.BLUETOOTH_SCAN)
+    private fun getMissingPermissions(group: String): List<String> {
+        val list = mutableListOf<String>()
+        when (group) {
+            "location" -> {
+                list.add(Manifest.permission.ACCESS_FINE_LOCATION)
+                list.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            "mic" -> {
+                list.add(Manifest.permission.RECORD_AUDIO)
+            }
+            "notifications" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    list.add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            "bluetooth" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    list.add(Manifest.permission.BLUETOOTH_CONNECT)
+                    list.add(Manifest.permission.BLUETOOTH_SCAN)
+                }
+            }
+            "media" -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    list.add(Manifest.permission.READ_MEDIA_AUDIO)
+                    list.add(Manifest.permission.READ_MEDIA_VIDEO)
+                } else {
+                    list.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                }
+            }
+            else -> {
+                list.add(Manifest.permission.RECORD_AUDIO)
+                list.add(Manifest.permission.ACCESS_FINE_LOCATION)
+                list.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    list.add(Manifest.permission.BLUETOOTH_CONNECT)
+                    list.add(Manifest.permission.BLUETOOTH_SCAN)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    list.add(Manifest.permission.POST_NOTIFICATIONS)
+                    list.add(Manifest.permission.READ_MEDIA_AUDIO)
+                    list.add(Manifest.permission.READ_MEDIA_VIDEO)
+                } else {
+                    list.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                }
+            }
         }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-            permissions.add(Manifest.permission.READ_MEDIA_AUDIO)
-            permissions.add(Manifest.permission.READ_MEDIA_VIDEO)
-        } else {
-            permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-
-        return permissions.filter {
+        return list.distinct().filter {
             checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
         }
     }
@@ -187,12 +212,11 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERM_REQ_CODE) {
-            // İzinlerin bazıları reddedilse bile uygulama kilitlenmez, stabil açılır
             startBridgeAndLoad()
             mainHandler.postDelayed({
                 if (!isDestroyedFlag && pageLoadedOnce) {
                     webView.evaluateJavascript(
-                        "if(window.onAndroidReady) window.onAndroidReady();",
+                        "if(window.refreshSettingsIfOpen) window.refreshSettingsIfOpen(); if(window.onAndroidReady) window.onAndroidReady();",
                         null
                     )
                 }
@@ -209,7 +233,6 @@ class MainActivity : Activity() {
                 startService(intent)
             }
         } catch (_: Throwable) {
-            // Android 14+ arka plan/izin kaynaklı anlık kısıtlama olursa çökmeden devam et
             try {
                 startService(Intent(this, BridgeService::class.java))
             } catch (_: Throwable) {}
@@ -331,7 +354,7 @@ class MainActivity : Activity() {
                 request: WebResourceRequest?
             ): Boolean {
                 val url = request?.url?.toString() ?: return false
-                // http/https sayfalarını (YT Müzik, Google girişi, TOD vb.) WebView içinde tut
+                // http/https sayfalarını (YT Müzik, Google girişi, TOD, Netflix vb.) içeride aç
                 if (url.startsWith("http://") || url.startsWith("https://")) {
                     return false
                 }
@@ -388,15 +411,25 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        val currentUrl = webView.url ?: ""
+        // YT Müzik, TOD, Netflix vb. tam sayfa sitedeyse kokpite temiz dön
+        if (currentUrl.isNotEmpty() && !currentUrl.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
+            if (webView.canGoBack()) webView.goBack()
+            else webView.loadUrl(HOME_URL)
+            return
+        }
+
+        // Kokpit içindeyse app.js kokpitBack() çağır (modal / kadran / düzenleme / ayarlar)
         webView.evaluateJavascript(
-            "(function(){ if(typeof handlePhysicalBack === 'function'){ var r = handlePhysicalBack(); return r === false ? 'exit' : 'handled'; } return 'fallback'; })()"
+            "(function(){ if(typeof window.kokpitBack === 'function'){ return window.kokpitBack() ? 'handled' : 'exit'; } return 'fallback'; })()"
         ) { result ->
             when (result) {
-                "\"fallback\"" -> {
+                "\"handled\"" -> { /* Web arayüzü geri işlemini yaptı */ }
+                "\"exit\"" -> moveTaskToBack(true)
+                else -> {
                     if (webView.canGoBack()) webView.goBack()
                     else moveTaskToBack(true)
                 }
-                "\"exit\"" -> moveTaskToBack(true)
             }
         }
     }
@@ -411,7 +444,205 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun showToast(msg: String) {
+        mainHandler.post {
+            try {
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun safeStart(intent: Intent, fallbackMsg: String? = null) {
+        mainHandler.post {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+            } catch (_: Exception) {
+                if (!fallbackMsg.isNullOrEmpty()) showToast(fallbackMsg)
+            }
+        }
+    }
+
     inner class AndroidBridge {
+        @JavascriptInterface
+        fun isPhoneApp(): Boolean = true
+
+        @JavascriptInterface
+        fun openExternalWeb(url: String) {
+            if (url.isBlank()) return
+            mainHandler.post {
+                try {
+                    val target = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
+                    webView.loadUrl(target)
+                } catch (_: Exception) {
+                    showToast("Sayfa açılamadı")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openUrlInBrowser(url: String) {
+            if (url.isBlank()) return
+            val target = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
+            safeStart(Intent(Intent.ACTION_VIEW, Uri.parse(target)), "Tarayıcı açılamadı")
+        }
+
+        @JavascriptInterface
+        fun requestPerms(group: String) {
+            mainHandler.post {
+                val missing = getMissingPermissions(group)
+                if (missing.isEmpty()) {
+                    showToast("İzin zaten verilmiş ✓")
+                } else {
+                    try {
+                        requestPermissions(missing.toTypedArray(), PERM_REQ_CODE)
+                    } catch (_: Exception) {
+                        showToast("İzin penceresi açılamadı")
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun copyText(txt: String) {
+            mainHandler.post {
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("KRAL", txt))
+                    Toast.makeText(this@MainActivity, "Kopyalandı ✓", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun shareText(txt: String) {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, txt)
+            }
+            safeStart(Intent.createChooser(send, "Raporu Paylaş"), "Paylaşım açılamadı")
+        }
+
+        @JavascriptInterface
+        fun openDevSettings() {
+            safeStart(
+                Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+                "Geliştirici seçenekleri açılamadı"
+            )
+        }
+
+        @JavascriptInterface
+        fun openWirelessDebuggingSettings() {
+            mainHandler.post {
+                try {
+                    startActivity(Intent("android.settings.WIRELESS_DEBUGGING_SETTINGS"))
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                    } catch (_: Exception) {
+                        showToast("Geliştirici seçeneklerini manuel açın")
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openBluetoothSettings() {
+            safeStart(Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "Bluetooth ayarları açılamadı")
+        }
+
+        @JavascriptInterface
+        fun openShizuku() {
+            mainHandler.post {
+                val i = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                if (i != null) {
+                    try { startActivity(i) } catch (_: Exception) { showToast("Shizuku açılamadı") }
+                } else {
+                    showToast("Shizuku yüklü değil")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openKingInstaller() {
+            mainHandler.post {
+                val pkgs = listOf("com.kinginstaller.app", "com.github.kinginstaller", "com.kinginstaller")
+                val found = pkgs.firstNotNullOfOrNull { packageManager.getLaunchIntentForPackage(it) }
+                if (found != null) {
+                    try { startActivity(found) } catch (_: Exception) { showToast("KingInstaller açılamadı") }
+                } else {
+                    showToast("KingInstaller yüklü değil")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun startSelfRepair() {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            safeStart(intent, "Uygulama ayarları açılamadı")
+        }
+
+        @JavascriptInterface
+        fun openAndroidAutoSettings() {
+            mainHandler.post {
+                val aa = packageManager.getLaunchIntentForPackage("com.google.android.projection.gearhead")
+                if (aa != null) {
+                    try { startActivity(aa) } catch (_: Exception) {}
+                } else {
+                    try {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openOverlaySettings() {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            safeStart(intent, "Üstte gösterme ayarı açılamadı")
+        }
+
+        // Otomatik açılmaz; sadece Ayarlar'daki butona basıldığında açılır
+        @SuppressLint("BatteryLife")
+        @JavascriptInterface
+        fun openBatterySettings() {
+            safeStart(
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                "Pil ayarları açılamadı"
+            )
+        }
+
+        @JavascriptInterface
+        fun openNotificationSettings() {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+            safeStart(intent, "Bildirim ayarları açılamadı")
+        }
+
+        @JavascriptInterface
+        fun launchAppPkg(pkg: String) {
+            mainHandler.post {
+                try {
+                    val i = packageManager.getLaunchIntentForPackage(pkg)
+                    if (i != null) startActivity(i)
+                    else showToast("Uygulama bulunamadı")
+                } catch (_: Exception) {
+                    showToast("Uygulama açılamadı")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openApp(packageName: String) {
+            launchAppPkg(packageName)
+        }
+
         @JavascriptInterface
         fun startVoice() {
             val intent = Intent(this@MainActivity, BridgeService::class.java).apply {
@@ -426,27 +657,6 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun openApp(packageName: String) {
-            try {
-                val intent = packageManager.getLaunchIntentForPackage(packageName)
-                if (intent != null) startActivity(intent)
-            } catch (_: Exception) {}
-        }
-
-        @JavascriptInterface
         fun isVoiceActive(): Boolean = false
-
-        @JavascriptInterface
-        fun isPhoneApp(): Boolean = true
-
-        // Otomatik açılmaz; sadece ayarlar içinden kullanıcı bilerek basarsa açılır
-        @SuppressLint("BatteryLife")
-        @JavascriptInterface
-        fun openBatterySettings() {
-            try {
-                val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                startActivity(intent)
-            } catch (_: Exception) {}
-        }
     }
 }
