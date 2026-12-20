@@ -233,7 +233,7 @@ function initViewSwipeNav() {
   vb.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
   vb.addEventListener('touchend', e => {
     if (!cfgGet('swipeNav', true)) return;
-    if (e.target.closest('.tab-strip')) return; // Sekme kaydırmayla çakışmasın
+    if (e.target.closest('.tab-strip')) return;
     const dx = e.changedTouches[0].clientX - sx;
     const dy = e.changedTouches[0].clientY - sy;
     if (dx > 95 && Math.abs(dy) < 55 && curView !== 'home') window.kokpitBack();
@@ -806,7 +806,7 @@ function buildTvTabs() {
     activeTvGroup = groups[0]?.name || 'TÜMÜ';
   }
 
-  const tabsHtml = [
+  tabsEl.innerHTML = [
     ...groups.map((g, i) => `
       <button class="tab-pill${activeTvGroup === g.name ? ' on' : ''}" onclick="selectTvTabIdx(${i},this)">
         <span class="tp-ico">${tvGroupIcon(g.name)}</span>
@@ -819,7 +819,6 @@ function buildTvTabs() {
       <span class="tp-cnt">${tvChannelsCache.length}</span>
     </button>`
   ].join('');
-  tabsEl.innerHTML = tabsHtml;
 }
 
 function selectTvTabIdx(i, el) {
