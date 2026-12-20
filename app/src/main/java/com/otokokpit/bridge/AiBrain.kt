@@ -19,7 +19,8 @@ class AiBrain(private val prefs: SharedPreferences) {
         val action: String,
         val target: String,
         val reply: String,
-        val expectReply: Boolean = false
+        val expectReply: Boolean = false,
+        val actions: List<Pair<String, String>> = emptyList()
     )
 
     private val history = CopyOnWriteArrayList<Pair<String, String>>()
@@ -53,36 +54,40 @@ class AiBrain(private val prefs: SharedPreferences) {
 
         val memBlock = if (history.isEmpty()) "Yok" else history.takeLast(6).joinToString("\n") { "${it.first}: ${it.second}" }
         val systemPrompt = """
-Sen KRAL araç içi Türkçe sesli asistanı ve 2006 Hyundai Getz 1.5 CRDi VGT (D4FA dizel) uzmanısın.
+Sen KRAL araç içi Türkçe sesli asistanı, tam yetkili kokpit kumandası ve 2006 Hyundai Getz 1.5 CRDi VGT (D4FA dizel) motor uzmanısın.
 ${if (userName.isNotEmpty()) "Sürücünün adı: $userName." else ""}
-Sürücü mecazlı, argo, duygusal veya dolaylı konuşabilir. Her zaman asıl niyeti çöz. Cevapların kısa, doğal, sıcak ve günlük konuşma Türkçesiyle sesli okunmaya uygun olsun (en fazla 3 kısa cümle, markdown kullanma).
+Sürücü günlük dille, kısa veya çok adımlı konuşabilir ("TRT 1'i aç tam ekran yap", "arıza testi yap ve yorumla", "BMW kadranına geç" vb.). Her zaman asıl niyeti çöz ve gereken TÜM aksiyonları sırayla "actions" dizisinde döndür.
+Sesli okunacak "reply" yanıtın doğal, net ve kısa Türkçe olsun (arıza yorumlarken en fazla 3-4 net cümle; normal komutlarda 1 kısa cümle, markdown kullanma).
 
 Önceki kısa sohbet hafızası:
 $memBlock
 
-Anlık araç, ayarlar, arıza kodları ve hava verileri:
+Anlık araç, sensör, medya, kanal ve ayar durumu:
 $liveContext
 
-Radyo ID ve Tarzları:
-powerturk (Türkçe pop), powerfm (yabancı pop), superfm (Türkçe pop), joyturk (sakin slow), metrofm (yabancı hit), slowturk (duygusal slow), trtfm (karışık nostalji), kafaradyo (sohbet/alternatif), bestfm (popüler/sohbet), alemfm (eğlenceli pop), kralpop (Türkçe pop), fenomen (club/enerjik), voyage (kafa dinlemelik/ambient), radyo2000 (arabesk/damar), istanbulfm (Türkçe karışık).
+Radyo ID'leri:
+powerturk, powerfm, superfm, joyturk, metrofm, slowturk, trtfm, kafaradyo, bestfm, alemfm, kralpop, fenomen, voyage, radyo2000, istanbulfm.
 
-Aksiyonlar:
-- Radyo aç -> play_radio (target=radyo_id) | Radyo kapat -> stop_radio
-- TV aç -> play_tv (target=kanal adı, örn "TRT 1", "Star TV", "NTV")
-- Şarkı/müzik çal ("pop müzik aç", "Tarkan çal", "90lar çal", "YT Music ...") -> play_yt_music (target=şarkı/sanatçı/tür)
-- Video/belgesel/film izle ("belgesel aç", "komik video aç", "maç özeti aç", "YouTube'da ... izle") -> play_yt_video (target=aranacak konu)
-- Sadece YouTube veya YouTube Music ekranını aç -> open_youtube veya open_yt_music
-- Medya kontrol -> media_pause, media_play, media_next, media_prev, close_video
-- Navigasyon -> nav_go (target="home"|"work"|"benzinlik"|"otopark"|"dinlenme"|"sarj"|adres)
-- Park yeri -> park_save ("buraya park ettim")
-- Sekme/Kart aç -> tab_obd (Getz), tab_radio, open_youtube, open_yt_music, tab_tv, tab_diag
-- Ayarlar -> set_max_speed, set_max_temp, set_alerts ("1"/"0"), set_demo ("1"/"0"), set_volume ("up"|"down"|"mute"|"0-100"), refresh_radios, refresh_weather, stop_auto_listen
-- Getz OBD2 -> scan_dtc, explain_dtc, health_test, clear_dtc
-- Sohbet / anlık bilgi -> none
+Kullanılabilir Aksiyonlar (actions dizisi içinde bir veya birden fazla kullanabilirsin):
+- Radyo aç: play_radio (target=radyo_id) | Radyo/medya durdur: stop_radio
+- TV aç: play_tv (target=kanal adı, örn "TRT 1", "Star TV", "NTV", "Habertürk")
+- Video Tam Ekran / Çıkış / Sadece Ses: video_fullscreen, video_exit_fullscreen, tv_audio_only, close_video
+- Şarkı/müzik çal (YT Music üzerinden ses): play_yt_music (target=şarkı/sanatçı/tür)
+- Video/belgesel/film izle (YouTube): play_yt_video (target=aranacak konu)
+- Sadece ekran aç: tab_home, tab_obd (Getz), tab_tv, tab_radio, tab_media, open_youtube, open_yt_music, tab_web, tab_nav, tab_park, tab_settings, tab_eq
+- Platform aç: open_platform (target="netflix"|"prime"|"disney"|"tod"|"spotify"|"tabii"|"exxen"|"gain")
+- Telefondan uygulama aç: launch_app (target=uygulama adı, örn "WhatsApp", "Waze")
+- Medya kontrol: media_pause, media_play, media_next, media_prev, fav_add_current
+- Kadranlar: open_speedo, close_speedo, speedo_next, speedo_prev, speedo_demo, speedo_mode (target="0" Hyundai Cyan | "1" Kırmızı Halo | "2" BMW Amber | "3" BMW Magenta | "4" Supercar Karbon | "5" Hyundai N)
+- Ekolayzır: eq_preset (target="Düz"|"Pop"|"Rock"|"Klasik"|"Dans"), eq_bass (target="1"|"0")
+- Navigasyon & Park: nav_go (target="home"|"work"|"benzinlik"|"otopark"|"dinlenme"|"sarj"|adres), park_save
+- Ayarlar: set_max_speed, set_max_temp, set_alerts ("1"/"0"), set_demo ("1"/"0"), set_volume ("up"|"down"|"mute"|"0-100"), refresh_radios, refresh_weather, stop_auto_listen
+- Getz OBD2 Arıza/Test: scan_dtc (arıza tara; sesli tarama bitince otomatik yapay zeka yorumlar), health_test (VGT sensör testi + yorum), explain_dtc (mevcut arızayı yorumla), clear_dtc (arıza sil)
+- Sadece sohbet / bilgi verme: none
 
-Eğer sürücüye bir soru sorup cevap bekliyorsan "expectReply":true yap, aksi halde false yap.
+Eğer sürücüye soru sorup cevap bekliyorsan "expectReply":true yap, aksi halde false yap.
 SADECE şu JSON formatında yanıt ver:
-{"action":"...","target":"...","reply":"Türkçe sesli yanıt","expectReply":false}
+{"actions":[{"action":"...","target":"..."}],"reply":"Türkçe sesli yanıt","expectReply":false}
         """.trimIndent()
 
         val rawText = try {
@@ -164,7 +169,7 @@ SADECE şu JSON formatında yanıt ver:
                         put("parts", JSONArray().put(JSONObject().put("text", "$systemPrompt\n\nSürücü: $userText")))
                     }))
                     put("generationConfig", JSONObject().apply {
-                        put("temperature", 0.35)
+                        put("temperature", 0.3)
                         put("responseMimeType", "application/json")
                     })
                 }
@@ -261,7 +266,6 @@ SADECE şu JSON formatında yanıt ver:
             ((b[off + 2].toInt() and 0xFF) shl 16) or
             ((b[off + 3].toInt() and 0xFF) shl 24)
 
-    // Gemini 3.8 TTS WAV (RIFF) veya ham L16 PCM verisini parazitsiz ayristirir
     private fun extractPcm(bytes: ByteArray, mime: String): Pair<ByteArray, Int> {
         var sampleRate = Regex("rate=(\\d+)").find(mime)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24000
         if (bytes.size >= 44 &&
@@ -327,7 +331,7 @@ SADECE şu JSON formatında yanıt ver:
 
     private fun callOpenAiStyle(endpoint: String, key: String, model: String, systemPrompt: String, userText: String): String? {
         val body = JSONObject().apply {
-            put("model", model); put("temperature", 0.35)
+            put("model", model); put("temperature", 0.3)
             put("messages", JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", systemPrompt))
                 put(JSONObject().put("role", "user").put("content", userText))
@@ -359,14 +363,30 @@ SADECE şu JSON formatında yanıt ver:
             val s = raw.indexOf('{'); val e = raw.lastIndexOf('}')
             val clean = if (s >= 0 && e > s) raw.substring(s, e + 1) else raw
             val j = JSONObject(clean)
+            val acts = ArrayList<Pair<String, String>>()
+            val arr = j.optJSONArray("actions")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val a = obj.optString("action", "none").trim()
+                    val t = obj.optString("target", "").trim()
+                    if (a.isNotEmpty() && a != "none") acts.add(a to t)
+                }
+            }
+            val singleAction = j.optString("action", acts.firstOrNull()?.first ?: "none").trim()
+            val singleTarget = j.optString("target", acts.firstOrNull()?.second ?: "").trim()
+            if (acts.isEmpty() && singleAction.isNotEmpty() && singleAction != "none") {
+                acts.add(singleAction to singleTarget)
+            }
             AiResult(
-                action = j.optString("action", "none"),
-                target = j.optString("target", ""),
+                action = singleAction,
+                target = singleTarget,
                 reply = j.optString("reply", "Tamamdır."),
-                expectReply = j.optBoolean("expectReply", false)
+                expectReply = j.optBoolean("expectReply", false),
+                actions = acts
             )
         } catch (_: Exception) {
-            AiResult("none", "", raw.replace("{", "").replace("}", "").take(180), false)
+            AiResult("none", "", raw.replace("{", "").replace("}", "").take(180), false, emptyList())
         }
     }
 }
