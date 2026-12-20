@@ -403,6 +403,7 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 .m-opt.sel { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 #toast { display: none; position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 120; background: #1E293B; border: 1px solid var(--accent); color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 13px; font-weight: 700; }
 
+/* ============ DİKEY TELEFON ============ */
 @media (max-width: 820px) {
   #leftDock.show { display: none !important; }
   #rail.show { display: none !important; }
@@ -439,7 +440,92 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
   .sp-media-left { min-width: 0; max-width: none; flex: 1; }
   .sp-media-prog { flex: 1 0 100%; order: 3; }
 
-  /* Telefonda özelleştirme paneli alttan açılsın */
   #spCustomDrawer { align-items: flex-end; justify-content: center; }
   .sp-cd-panel { width: 100%; max-height: 68vh; border-left: none; border-top: 2px solid var(--nfs-accent); border-radius: 22px 22px 0 0; }
+}
+
+/* ============ ANDROID AUTO COOLWALK SOL KART (YATAY YARIM EKRAN) ============ */
+@media (orientation: landscape) and (max-width: 960px) {
+  #leftDock.show { display: none !important; }
+  #rail.show { display: none !important; }
+  #rightPane { padding: 6px 10px; gap: 6px; }
+
+  /* Üst bar tek satırda kompakt kalsın, yüksekliği yemesin */
+  #hdr { flex-wrap: nowrap; gap: 6px; }
+  .hdr-left { min-width: 0; }
+  #greetTxt { font-size: 16px; white-space: nowrap; }
+  .hdr-sub { display: none; }
+  #wWidget { order: 0; flex: 1; min-width: 0; max-width: 240px; width: auto; padding: 5px 10px; gap: 6px; justify-content: center; }
+  #wIco { font-size: 20px; }
+  #wTemp { font-size: 17px; }
+  #wDesc { display: none; }
+  #clockTxt { font-size: 16px; }
+  .hdr-ico { width: 34px; height: 34px; font-size: 15px; }
+  .hdr-ico.sp-ico, .hdr-ico.mic { width: 38px; height: 38px; }
+
+  /* Ana ekran 3 sütunlu kompakt kartlar, tüm butonlara rahat erişim */
+  .card-grid { grid-template-columns: repeat(3, 1fr); grid-auto-rows: 88px; gap: 7px; }
+  .k-card { padding: 9px 10px; border-radius: 14px; }
+  .kc-ico { width: 30px; height: 30px; font-size: 15px; border-radius: 9px; }
+  .kc-ttl { font-size: 13px; }
+  .kc-sub { font-size: 10px; }
+  .ch-grid { grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .tv-channels-grid { grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .obd-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .obd-card { padding: 8px 9px; }
+  .obd-val { font-size: 19px; }
+
+  /* Alt çubuklar tek ince satır */
+  #poiBar { gap: 5px; }
+  .poi-btn { flex-direction: row; padding: 6px 4px; font-size: 11px; gap: 4px; border-radius: 11px; }
+  .poi-ico { width: 20px; height: 20px; font-size: 11px; }
+  #botBar { gap: 6px; }
+  .bot-pill { padding: 6px 12px; font-size: 12px; }
+  .bot-cir { width: 34px; height: 34px; font-size: 14px; }
+  #miniBar.show { padding: 6px 10px; }
+  .mb-play { width: 32px; height: 32px; font-size: 14px; }
+
+  /* TV yarım ekranda yan yana */
+  .tv-split.playing { flex-direction: row; }
+  .tv-split.playing .tv-vid-col { flex: 1.35; }
+  .tv-split.playing .tv-vid-col .vid-box { height: auto; flex: 1; min-height: 150px; }
+  .tv-split.playing .tv-ch-col { flex: 0.95; border-left: 1px solid var(--border); padding-left: 8px; }
+
+  /* Kadran sol kartta 3 sütunlu (fotoğraftaki gibi yan yana!) */
+  #speedoOverlay { padding: 8px 12px; gap: 5px; }
+  .sp-top { flex-wrap: nowrap; gap: 6px; }
+  .sp-clock { font-size: 17px; }
+  .sp-gps { font-size: 10px; max-width: 140px; }
+  .sp-center-title { order: 0; width: auto; font-size: 13px; letter-spacing: 1.8px; }
+  .sp-reset { padding: 4px 8px; font-size: 10px; }
+  .sp-pill { padding: 4px 8px; font-size: 10px; }
+  .sp-bar-wrap { gap: 2px; }
+  .sp-segs { height: 7px; gap: 2px; }
+  .sp-scale { font-size: 9px; }
+
+  .sp-drive-layout { grid-template-columns: 1fr 0.15fr 1fr; grid-template-rows: 1fr; gap: 10px; }
+  .sp-drive-center { display: block; }
+  .sp-arc-meter { width: min(175px, 46vh); }
+  .sp-trip-card { padding: 10px 12px; gap: 7px; }
+
+  .sp-nfs-layout, .sp-analog-layout { grid-template-columns: 0.85fr 1.6fr 0.85fr; grid-template-rows: 1fr; gap: 8px; }
+  .sp-stage { grid-column: auto; order: 0; }
+  .sp-side { flex-direction: column; height: 100%; gap: 6px; }
+  .sp-stat { flex: 0 0 auto; padding: 8px 10px; border-radius: 12px; }
+  .sp-sl { font-size: 9px; }
+  .sp-sv { font-size: 18px; }
+  .sp-nfs-wrap { width: min(230px, 56vh); }
+  .sp-ana-wrap { width: min(215px, 54vh); }
+
+  .sp-mode-hint { font-size: 9px; }
+  .sp-media { flex-wrap: nowrap; padding: 5px 10px; gap: 8px; }
+  .sp-media-left { min-width: 90px; max-width: 170px; flex: 0 1 auto; }
+  .sp-media-prog { flex: 1; order: 0; }
+  .sp-mbtn { width: 28px; height: 28px; font-size: 12px; }
+  .sp-mbtn.big { width: 32px; height: 32px; font-size: 14px; }
+
+  /* Özelleştirme paneli sağdan açılsın, soldaki kadran canlı izlensin */
+  #spCustomDrawer { align-items: stretch; justify-content: flex-end; }
+  .sp-cd-panel { width: min(300px, 52vw); max-height: 100%; border-left: 1.5px solid var(--nfs-accent); border-top: none; border-radius: 0; padding: 10px 12px; gap: 8px; }
+  #modalBox { max-height: 92vh; padding: 14px; gap: 8px; }
 }
