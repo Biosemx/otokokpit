@@ -398,6 +398,7 @@ class BridgeService : Service() {
                 when (path) {
                     "/", "/index.html" -> writeResponse(out, "200 OK", "text/html; charset=utf-8", assets.open("index.html").readBytes())
                     "/style.css" -> writeResponse(out, "200 OK", "text/css; charset=utf-8", assets.open("style.css").readBytes())
+                    "/settings.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("settings.js").readBytes())
                     "/app.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("app.js").readBytes())
                     "/api/state" -> { syncStats(); writeJson(out, buildStateJson()) }
                     "/api/prefs/get" -> writeJson(out, buildPrefsJson())
@@ -592,6 +593,7 @@ class BridgeService : Service() {
         put("shortcuts", prefs.getString("shortcuts_json", "[]"))
         put("dashOrder", prefs.getString("dash_order_json", "[]"))
         put("dashHidden", prefs.getString("dash_hidden_json", "[]"))
+        put("extraCfg", prefs.getString("extra_cfg", "{}"))
         put("obdMac", prefs.getString("obd_mac", ""))
         put("eq", eqManager.toJson())
     }
@@ -611,7 +613,8 @@ class BridgeService : Service() {
             bool("aiNaturalVoice", "ai_natural_voice"); str("aiVoiceName", "ai_voice_name"); bool("aiFollowUp", "ai_followup")
             str("navHome", "nav_home"); str("navWork", "nav_work"); str("navApp", "nav_app"); str("navPlaces", "nav_places")
             str("favorites", "favorites_json"); str("shortcuts", "shortcuts_json")
-            str("dashOrder", "dash_order_json"); str("dashHidden", "dash_hidden_json"); str("obdMac", "obd_mac")
+            str("dashOrder", "dash_order_json"); str("dashHidden", "dash_hidden_json")
+            str("extraCfg", "extra_cfg"); str("obdMac", "obd_mac")
             ed.apply()
             if (j.has("eq")) applyEqJson(j.getJSONObject("eq").toString())
         } catch (_: Exception) {}
