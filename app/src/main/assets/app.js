@@ -45,27 +45,23 @@ var pollTimer = null;
 var aiDismissedKey = '';
 var lastAiKey = '';
 
-var lastPendingActionId = 0, lastYtActionId = 0, lastYtCloseId = 0, lastTvActionId = 0;
+// Sayfa yenilense bile (örn. YT Müzik'ten geri tuşuyla dönünce) eski sesli aksiyonları tekrar tetikleme!
+var lastPendingActionId = Number(localStorage.getItem('kral_ack_pending') || '0');
+var lastYtActionId = Number(localStorage.getItem('kral_ack_yt') || '0');
+var lastYtCloseId = Number(localStorage.getItem('kral_ack_yt_close') || '0');
+var lastTvActionId = Number(localStorage.getItem('kral_ack_tv') || '0');
+
 var tvChannelsCache = [], tvCustomM3uCache = [], tvGroupsCache = [], activeTvGroup = null;
 var radioItemsCache = [], activeRadioCat = 'tr';
 var ytItemsCache = [], localMediaCache = [], favItemsCache = [], phoneAppsCache = [];
 var activeVideoSource = null;
 
-/* 6 Modlu Getz Dijital Kadran Durumu */
-var spMode = 0;
-var spOpen = false;
-var spDemoRunning = false;
-var spDemoTimer = null;
-var spDemoTick = 0;
+var spMode = 0, spOpen = false, spDemoRunning = false, spDemoTimer = null, spDemoTick = 0;
 var tripStats = { distKm: 0, sec: 0, maxSpd: 0, fuelL: 0, lastMs: Date.now() };
 
 const MODE_NAMES = [
-  'Hyundai Dijital Cyan',
-  'Klasik Kırmızı Halo',
-  'BMW Live Cockpit Amber',
-  'BMW Live Cockpit Magenta',
-  'Supercar Karbon VGT',
-  'Hyundai N-Performance'
+  'Hyundai Dijital Cyan', 'Klasik Kırmızı Halo', 'BMW Live Cockpit Amber',
+  'BMW Live Cockpit Magenta', 'Supercar Karbon VGT', 'Hyundai N-Performance'
 ];
 const GAUGE_DEFAULTS = {
   0: { accent: '#22D3EE', needle: '#E0F2FE', face: 'glass', maxSpd: 240, font: 'clean', showGear: true, showShift: true, showBars: true },
@@ -180,9 +176,12 @@ async function initApp() {
   if (typeof applyRuntimeCfg === 'function') applyRuntimeCfg();
   applyExtraUiToggles();
 
+  const sessDone = sessionStorage.getItem('kral_sess_started') === '1';
+  sessionStorage.setItem('kral_sess_started', '1');
+
   const intro = document.getElementById('introAnim');
   if (intro) {
-    if (!cfgGet('introAnim', true)) intro.classList.add('hide');
+    if (sessDone || !cfgGet('introAnim', true)) intro.classList.add('hide');
     else setTimeout(() => intro.classList.add('hide'), 1050);
   }
 
@@ -194,7 +193,7 @@ async function initApp() {
   goView('home');
   await pollState();
   pollTimer = setInterval(pollState, 750);
-  fetch('/api/greet/auto').catch(() => {});
+  if (!sessDone) fetch('/api/greet/auto').catch(() => {});
 }
 
 window.onAndroidReady = function () { pollState(); };
@@ -235,7 +234,7 @@ function updateClockAndGreet() {
 }
 
 async function pollState() {
-  try { const s = await (await fetch('/api/state')).json(); st = s; applyLiveState(s); } catch (e) {}
+  try { const s = await (await fetch('/api/state')).json(); st = s; await applyLiveState(s); } catch (e) {}
 }
 
 function calcInstantConsumption(s) {
@@ -258,7 +257,11 @@ function dismissAiBar() {
   document.getElementById('aiBar')?.classList.remove('show');
 }
 
-function applyLiveState(s) {
+async function ackServerAction() {
+  try { await fetch('/api/action/ack'); } catch (e) {}
+}
+
+async function applyLiveState(s) {
   applyExtraUiToggles();
   updateClockAndGreet();
 
@@ -367,21 +370,37 @@ function applyLiveState(s) {
     }
   }
 
+  // Sesli Komut Aksiyonları (Tek seferlik + ACK)
   if (s.pendingActionId && s.pendingActionId !== lastPendingActionId) {
     lastPendingActionId = s.pendingActionId;
-    if (s.pendingUrl) openExternalSite(s.pendingUrl);
-    else if (s.pendingTab !== undefined && s.pendingTab !== null) {
+    localStorage.setItem('kral_ack_pending', String(s.pendingActionId));
+    await ackServerAction();
+    if (s.pendingUrl) {
+      openExternalSite(s.pendingUrl);
+    } else if (s.pendingTab !== undefined && s.pendingTab !== null) {
       const map = { 0: 'home', 1: 'getz', 2: 'tv', 3: 'yt', 4: 'radio', 5: 'media', 6: 'ytm', 7: 'web', 8: 'nav', 9: 'park', 10: 'settings' };
-      if (map[s.pendingTab] && !(s.pendingTab === 0 && curView === 'home')) goView(map[s.pendingTab]);
+      const target = map[s.pendingTab];
+      if (target && !(s.pendingTab === 0 && curView === 'home')) openDashItem(target);
     }
   }
   if (s.ytPlayActionId && s.ytPlayActionId !== lastYtActionId) {
-    lastYtActionId = s.ytPlayActionId; goView('yt');
+    lastYtActionId = s.ytPlayActionId;
+    localStorage.setItem('kral_ack_yt', String(s.ytPlayActionId));
+    ackServerAction();
+    goView('yt');
     setTimeout(() => playVideoInView('yt', s.ytPlayVideoId, s.ytPlayTitle, s.ytPlayVideoUrl, ''), 120);
   }
-  if (s.ytCloseActionId && s.ytCloseActionId !== lastYtCloseId) { lastYtCloseId = s.ytCloseActionId; closeActiveVideo(); }
+  if (s.ytCloseActionId && s.ytCloseActionId !== lastYtCloseId) {
+    lastYtCloseId = s.ytCloseActionId;
+    localStorage.setItem('kral_ack_yt_close', String(s.ytCloseActionId));
+    ackServerAction();
+    closeActiveVideo();
+  }
   if (s.tvPlayActionId && s.tvPlayActionId !== lastTvActionId) {
-    lastTvActionId = s.tvPlayActionId; goView('tv');
+    lastTvActionId = s.tvPlayActionId;
+    localStorage.setItem('kral_ack_tv', String(s.tvPlayActionId));
+    ackServerAction();
+    goView('tv');
     setTimeout(() => playVideoInView('tv', s.tvPlayId, s.tvPlayName, s.tvPlayUrl, s.tvPlayLogo), 120);
   }
 
