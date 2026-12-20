@@ -42,13 +42,19 @@ class WakeWordEngine(
     private var worker: Thread? = null
     private var lastTriggerMs = 0L
 
-    private val kralRegex = Regex("\\b(kral|kıral|kralım)\\b")
+    private val fastGrammar = "[" +
+        "\"hey kral\", \"kral\", \"kralım\", " +
+        "\"radyo aç\", \"radyoyu aç\", \"radyo kapat\", \"müzik aç\", \"müziği aç\", \"durdur\", \"devam et\", " +
+        "\"sesi aç\", \"sesi kıs\", \"sonraki\", \"önceki\", \"hava durumu\", \"motor sıcaklığı\", \"arıza tara\", " +
+        "\"[unk]\"" +
+        "]"
+
+    private val kralRegex = Regex("\\b(kral|kıral|kralım|hey kral)\\b")
 
     private fun hasModelFiles(): Boolean =
         File(modelDir, "final.mdl").exists() || File(modelDir, "am/final.mdl").exists()
 
     fun isModelReady(): Boolean = doneMarker.exists() && hasModelFiles()
-
     fun isRunning(): Boolean = shouldRun.get() && (worker?.isAlive == true)
 
     fun start() {
@@ -59,7 +65,8 @@ class WakeWordEngine(
         shouldRun.set(true)
         paused.set(false)
         worker = Thread { runLoop() }.apply {
-            name = "KralWakeWord"
+            name = "KralFastWake"
+            priority = Thread.MAX_PRIORITY
             start()
         }
     }
@@ -67,9 +74,9 @@ class WakeWordEngine(
     fun pauseAndWait() {
         paused.set(true)
         try { activeRecorder?.stop() } catch (_: Exception) {}
-        val deadline = System.currentTimeMillis() + 350L
+        val deadline = System.currentTimeMillis() + 150L
         while (recorderActive.get() && System.currentTimeMillis() < deadline) {
-            try { Thread.sleep(15) } catch (_: Exception) {}
+            try { Thread.sleep(10) } catch (_: Exception) {}
         }
     }
 
@@ -81,7 +88,7 @@ class WakeWordEngine(
         shouldRun.set(false)
         paused.set(false)
         try { activeRecorder?.stop() } catch (_: Exception) {}
-        try { worker?.join(1000) } catch (_: Exception) {}
+        try { worker?.join(600) } catch (_: Exception) {}
         worker = null
     }
 
@@ -95,11 +102,10 @@ class WakeWordEngine(
         return sqrt(sum / len)
     }
 
-    private fun extractCommandAfterKral(text: String): Pair<Boolean, String> {
+    private fun extractCommand(text: String): Pair<Boolean, String> {
         val low = text.lowercase(Locale("tr", "TR")).trim()
         val m = kralRegex.find(low) ?: return Pair(false, "")
         val after = low.substring(m.range.last + 1).trim()
-        // Radyo yayininda gecen "kral fm" / "kral pop" kelimeleri komut olmadan tetiklemesin
         if ((after == "fm" || after == "pop") && !low.contains("aç") && !low.contains("çal")) {
             return Pair(false, "")
         }
@@ -107,7 +113,7 @@ class WakeWordEngine(
     }
 
     @SuppressLint("MissingPermission")
-    private fun createBestRecorder(bufBytes: Int): AudioRecord? {
+    private fun createAudioRecord(bufBytes: Int): AudioRecord? {
         val sources = listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
         for (src in sources) {
             try {
@@ -122,7 +128,7 @@ class WakeWordEngine(
     @SuppressLint("MissingPermission")
     private fun runLoop() {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            onStatus("Mikrofon izni yok")
+            onStatus("Mikrofon izni bekleniyor...")
             shouldRun.set(false)
             return
         }
@@ -143,25 +149,21 @@ class WakeWordEngine(
             try { aec?.release() } catch (_: Exception) {}
             try { recorder?.stop() } catch (_: Exception) {}
             try { recorder?.release() } catch (_: Exception) {}
-            aec = null
-            recorder = null
-            activeRecorder = null
+            aec = null; recorder = null; activeRecorder = null
             recorderActive.set(false)
         }
 
         try {
-            onStatus("Kral dinleme hazır")
+            onStatus("KRAL dinlemede")
             model = Model(modelDir.absolutePath)
-            // Tam Turkce sozluk: "Kral radyoyu ac" tek nefeste komple algilanir!
-            recognizer = Recognizer(model, 16000.0f)
+            recognizer = Recognizer(model, 16000.0f, fastGrammar)
 
             val minBuf = AudioRecord.getMinBufferSize(
                 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(3200)
 
-            val shortBuf = ShortArray(1024)
+            val shortBuf = ShortArray(512)
             var peakRms = 0.0
-            var partialKralSinceMs = 0L
 
             while (shouldRun.get()) {
                 if (paused.get() || isMuted()) {
@@ -169,98 +171,63 @@ class WakeWordEngine(
                         releaseRecorder()
                         recognizer.reset()
                         peakRms = 0.0
-                        partialKralSinceMs = 0L
                     }
-                    Thread.sleep(100)
+                    Thread.sleep(40)
                     continue
                 }
 
                 if (recorder == null) {
-                    val rec = createBestRecorder(minBuf * 2)
-                    if (rec == null) {
-                        Thread.sleep(800)
-                        continue
-                    }
+                    val rec = createAudioRecord(minBuf * 2) ?: run { Thread.sleep(300); continue }
                     if (AcousticEchoCanceler.isAvailable()) {
-                        try {
-                            aec = AcousticEchoCanceler.create(rec.audioSessionId)
-                            aec?.enabled = true
-                        } catch (_: Exception) {}
+                        try { aec = AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) {}
                     }
                     recorder = rec
                     activeRecorder = rec
                     recognizer.reset()
                     peakRms = 0.0
-                    partialKralSinceMs = 0L
                     rec.startRecording()
                     recorderActive.set(true)
                 }
 
                 val read = try { recorder?.read(shortBuf, 0, shortBuf.size) ?: -1 } catch (_: Exception) { -1 }
-                if (paused.get() || isMuted()) {
-                    releaseRecorder()
-                    continue
-                }
+                if (paused.get() || isMuted()) { releaseRecorder(); continue }
 
                 if (read > 0) {
                     val rms = calcRms(shortBuf, read)
                     if (rms > peakRms) peakRms = rms
 
                     val isFinal = recognizer.acceptWaveForm(shortBuf, read)
-                    if (isFinal) {
-                        val txt = try { JSONObject(recognizer.result).optString("text", "") } catch (_: Exception) { "" }
-                        val (hasKral, afterCmd) = extractCommandAfterKral(txt)
-                        val pRms = peakRms
-                        peakRms = 0.0
-                        partialKralSinceMs = 0L
+                    val jsonStr = if (isFinal) recognizer.result else recognizer.partialResult
+                    val field = if (isFinal) "text" else "partial"
+                    val heard = try { JSONObject(jsonStr).optString(field, "") } catch (_: Exception) { "" }
 
-                        if (hasKral && pRms >= 55.0) {
-                            val now = System.currentTimeMillis()
-                            if (now - lastTriggerMs > 2200L) {
-                                lastTriggerMs = now
-                                paused.set(true)
-                                releaseRecorder()
-                                recognizer.reset()
-                                if (afterCmd.length >= 2) {
-                                    // Tek nefeste "Kral radyoyu ac" -> beklemeden direkt uygula!
-                                    DiagLogger.log("KRAL_TEK", "Komut: $afterCmd (rms=${pRms.toInt()})")
-                                    onFullCommand(afterCmd)
-                                } else {
-                                    // Sadece "Kral" denildi -> Google dinleyiciyi ac
-                                    DiagLogger.log("KRAL", "Uyandırma algılandı (rms=${pRms.toInt()})")
-                                    onWakeDetected()
-                                }
+                    val (hasKral, afterCmd) = extractCommand(heard)
+                    // RMS barajı 8.0'a çekilerek araç içi fısıltı ve normal konuşma algılaması açıldı
+                    if (hasKral && peakRms >= 8.0) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTriggerMs > 1500L) {
+                            lastTriggerMs = now
+                            paused.set(true)
+                            releaseRecorder()
+                            recognizer.reset()
+                            
+                            // Donanımın Google ses motoruna tamamen devredilmesi için mikrofonun kapanmasını bekle
+                            Thread.sleep(50)
+
+                            if (afterCmd.length >= 2) {
+                                onFullCommand(afterCmd)
+                            } else {
+                                onWakeDetected()
                             }
-                        }
-                    } else {
-                        // Kullanici yalnizca "Kral" deyip uzun sure konusmaya devam etmezse beklemeden ac
-                        val part = try { JSONObject(recognizer.partialResult).optString("partial", "") } catch (_: Exception) { "" }
-                        val (hasKral, afterCmd) = extractCommandAfterKral(part)
-                        if (hasKral && afterCmd.isEmpty() && peakRms >= 60.0) {
-                            if (partialKralSinceMs == 0L) partialKralSinceMs = System.currentTimeMillis()
-                            else if (System.currentTimeMillis() - partialKralSinceMs > 850L) {
-                                val now = System.currentTimeMillis()
-                                if (now - lastTriggerMs > 2200L) {
-                                    lastTriggerMs = now
-                                    paused.set(true)
-                                    peakRms = 0.0
-                                    partialKralSinceMs = 0L
-                                    releaseRecorder()
-                                    recognizer.reset()
-                                    DiagLogger.log("KRAL", "Kısa uyandırma algılandı")
-                                    onWakeDetected()
-                                }
-                            }
-                        } else {
-                            partialKralSinceMs = 0L
                         }
                     }
+                    if (isFinal) peakRms = 0.0
                 } else {
-                    Thread.sleep(15)
+                    Thread.sleep(10)
                 }
             }
-        } catch (e: Exception) {
-            onStatus("Kral dinleme hatası: ${e.message ?: "bilinmiyor"}")
+        } catch (_: Exception) {
+            onStatus("Dinleme servisi yeniden başlatılıyor...")
         } finally {
             releaseRecorder()
             try { recognizer?.close() } catch (_: Exception) {}
@@ -272,31 +239,27 @@ class WakeWordEngine(
         var current = startUrl
         for (i in 0 until 6) {
             val conn = (URL(current).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000; readTimeout = 30000; instanceFollowRedirects = false
+                connectTimeout = 12000; readTimeout = 25000; instanceFollowRedirects = false
                 setRequestProperty("User-Agent", "Mozilla/5.0")
             }
             val code = conn.responseCode
             if (code in 301..308) {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
-                if (loc.isNullOrEmpty()) throw RuntimeException("Redirect boş ($code)")
+                if (loc.isNullOrEmpty()) throw RuntimeException("Redirect boş")
                 current = URL(URL(current), loc).toString()
                 continue
             }
-            if (code !in 200..299) {
-                conn.disconnect()
-                throw RuntimeException("HTTP $code")
-            }
+            if (code !in 200..299) { conn.disconnect(); throw RuntimeException("HTTP $code") }
             return conn
         }
         throw RuntimeException("Çok fazla yönlendirme")
     }
 
     private fun downloadAndUnzipModel(): Boolean {
-        var lastErr = "Bilinmeyen hata"
         for (url in modelUrls) {
             try {
-                onStatus("Kral Türkçe ses modeli indiriliyor (%0)...")
+                onStatus("KRAL ses paketi indiriliyor (%0)...")
                 modelDir.deleteRecursively()
                 val conn = openWithRedirects(url)
                 val total = conn.contentLengthLong.coerceAtLeast(35_000_000L)
@@ -315,14 +278,14 @@ class WakeWordEngine(
                             val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 99)
                             if (pct >= lastPct + 10) {
                                 lastPct = pct
-                                onStatus("Kral Türkçe ses modeli indiriliyor (%$pct)...")
+                                onStatus("KRAL ses paketi indiriliyor (%$pct)...")
                             }
                         }
                     }
                 }
                 conn.disconnect()
 
-                onStatus("Kral ses modeli kuruluyor...")
+                onStatus("KRAL ses paketi kuruluyor...")
                 val baseCanonical = context.filesDir.canonicalPath
                 ZipInputStream(BufferedInputStream(tmpZip.inputStream())).use { zis ->
                     val buf = ByteArray(16384)
@@ -349,12 +312,9 @@ class WakeWordEngine(
                     doneMarker.createNewFile()
                     return true
                 }
-                lastErr = "Model dosyaları eksik"
-            } catch (e: Exception) {
-                lastErr = e.message ?: e.javaClass.simpleName
-            }
+            } catch (_: Exception) {}
         }
-        onStatus("Kral ses modeli indirilemedi ($lastErr)")
+        onStatus("KRAL ses paketi indirilemedi")
         return false
     }
 }
