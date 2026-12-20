@@ -177,6 +177,14 @@ class BridgeService : Service() {
         pool.execute { tvDir.loadChannels(false) }
     }
 
+    fun reconnectObd() {
+        diagLogger.write("OBD", "Vgate bağlantısı elle yeniden başlatılıyor...")
+        obd.stop()
+        obd.statusText = "Vgate'e yeniden bağlanılıyor..."
+        syncStats()
+        notifyCarUiChanged()
+    }
+
     fun sendMediaKey(keyCode: Int) {
         diagLogger.write("TUŞ", "Medya tuşu: $keyCode")
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -433,15 +441,16 @@ class BridgeService : Service() {
         val sys = buildSystemCheckJson()
         val rep = repairHelper.getRepairStatusJson()
         val logs = diagLogger.readRecent(300)
+        val selectedMac = prefs.getString("obd_mac", "").ifEmpty { "Seçilmedi" }
         return "=== KRAL TANILAMA RAPORU ===\n" +
             "Cihaz: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}) | Sürüm: ${rep.optString("versionName")}\n" +
             "Kurulum: Installed by=${rep.optString("installedBy")} | Requested by=${rep.optString("requestedBy")}\n" +
+            "Vgate Bluetooth MAC: $selectedMac | Durum: ${obd.statusText}\n" +
             "Geliştirici=${rep.optBoolean("devEnabled")} | KablosuzADB=${rep.optBoolean("adbWifi")} | Wi-Fi=${rep.optBoolean("wifiOn")} | Port5555=${rep.optBoolean("port5555")} | Shizuku=${rep.optBoolean("shizukuInstalled")}\n" +
-            "Servis: ${sys.optBoolean("serviceRunning")} | OBD2: ${obd.statusText}\n" +
-            "Hız/Su/Volt/RPM: ${obd.speed} km/s | ${obd.coolantTemp} °C | ${"%.1f".format(Locale.US, obd.voltage)} V | ${obd.rpm}\n" +
+            "Servis: ${sys.optBoolean("serviceRunning")} | Hız: ${obd.speed} km/s | Su: ${obd.coolantTemp} °C | Volt: ${"%.1f".format(Locale.US, obd.voltage)} V | Devir: ${obd.rpm} RPM\n" +
             "Konum: ${mwv.cityName} (GPS: ${mwv.hasRealGps})\n" +
             "İzinler: Konum=${sys.optBoolean("location")} Mik=${sys.optBoolean("mic")} BT=${sys.optBoolean("bluetooth")} Medya=${sys.optBoolean("media")} Bildirim=${sys.optBoolean("notifications")} PilKısıtsız=${sys.optBoolean("batteryIgnored")}\n" +
-            "TTS Durumu: ${aiBrain.lastTtsStatus.ifBlank { "-" }} | AI Hata: ${aiBrain.lastError.ifBlank { "Yok" }}\n\n" +
+            "TTS: ${aiBrain.lastTtsStatus.ifBlank { "-" }} | AI Son Hata: ${aiBrain.lastError.ifBlank { "Yok" }}\n\n" +
             "=== SON 48 SAAT GÜNLÜKLER ===\n" +
             (if (logs.isBlank()) "(Kayıtlı günlük yok)" else logs)
     }
@@ -477,12 +486,17 @@ class BridgeService : Service() {
                     "/api/ai/onboard" -> writeJson(out, JSONObject().put("ok", true).put("msg", mwv.runOnboardingIntro()))
                     "/api/diag/get" -> {
                         val (cnt, sz) = diagLogger.stats()
+                        val selectedMac = prefs.getString("obd_mac", "").ifEmpty { "Seçilmedi" }
                         writeJson(out, JSONObject().apply {
                             put("enabled", diagLogger.isEnabled())
                             put("count", cnt); put("sizeBytes", sz)
                             put("log", diagLogger.readRecent(120))
                             put("ttsStatus", aiBrain.lastTtsStatus)
                             put("aiError", aiBrain.lastError)
+                            put("obdStatus", obd.statusText)
+                            put("obdMac", selectedMac)
+                            put("coolantTemp", obd.coolantTemp)
+                            put("voltage", "%.1f".format(Locale.US, obd.voltage))
                         })
                     }
                     "/api/diag/toggle" -> { val on = query["on"] == "1"; diagLogger.setEnabled(on); writeJson(out, JSONObject().put("ok", true).put("enabled", on)) }
@@ -505,6 +519,7 @@ class BridgeService : Service() {
                     "/api/obd/clear" -> { diagLogger.write("OBD", "Arıza sil"); obd.requestDiag("CLEAR", false); writeJsonOk(out) }
                     "/api/obd/health" -> { diagLogger.write("OBD", "VGT sağlık testi"); obd.requestDiag("HEALTH", false); writeJsonOk(out) }
                     "/api/obd/explain" -> { diagLogger.write("AI", "OBD açıklama: ${query["mode"]}"); mwv.explainWithAi(query["mode"] ?: "dtc"); writeJsonOk(out) }
+                    "/api/obd/reconnect" -> { reconnectObd(); writeJsonOk(out) }
                     "/api/tv/proxy" -> HlsProxy.stream(out, query["u"] ?: "")
                     "/api/tv/list" -> {
                         val list = tvDir.loadChannels(false)
