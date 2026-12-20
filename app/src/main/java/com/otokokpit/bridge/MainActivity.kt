@@ -18,6 +18,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
@@ -63,12 +64,14 @@ class MainActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        try { requestWindowFeature(Window.FEATURE_NO_TITLE) } catch (_: Exception) {}
         super.onCreate(savedInstanceState)
+        try { actionBar?.hide() } catch (_: Exception) {}
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         try {
-            window.statusBarColor = Color.parseColor("#0B0D12")
-            window.navigationBarColor = Color.parseColor("#0B0D12")
+            window.statusBarColor = Color.parseColor("#07090E")
+            window.navigationBarColor = Color.parseColor("#07090E")
         } catch (_: Exception) {}
 
         buildUi()
@@ -90,7 +93,7 @@ class MainActivity : Activity() {
 
     private fun buildUi() {
         rootLayout = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0B0D12"))
+            setBackgroundColor(Color.parseColor("#07090E"))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -98,7 +101,7 @@ class MainActivity : Activity() {
         }
 
         webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#0B0D12"))
+            setBackgroundColor(Color.parseColor("#07090E"))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -108,7 +111,7 @@ class MainActivity : Activity() {
         loadingOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#0B0D12"))
+            setBackgroundColor(Color.parseColor("#07090E"))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -316,7 +319,6 @@ class MainActivity : Activity() {
             loadWithOverviewMode = true
             cacheMode = WebSettings.LOAD_DEFAULT
             setSupportMultipleWindows(false)
-            // Google Sign-In (YT / YT Müzik) 403 disallowed_useragent engelini aşmak için wv temizliği
             userAgentString = userAgentString
                 .replace("; wv)", ")")
                 .replace("Version/4.0 ", "")
@@ -365,7 +367,6 @@ class MainActivity : Activity() {
                 request: WebResourceRequest?
             ): Boolean {
                 val url = request?.url?.toString() ?: return false
-                // http/https sayfalarını (YT Müzik, YouTube, Google girişi, Netflix, Prime, TOD vb.) içeride aç
                 if (url.startsWith("http://") || url.startsWith("https://")) {
                     return false
                 }
@@ -429,19 +430,17 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         val currentUrl = webView.url ?: ""
-        // YT Müzik, YouTube, TOD, Netflix, Prime Video vb. tam sayfa sitedeyse geri veya kokpite dön
         if (currentUrl.isNotEmpty() && !currentUrl.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
             if (webView.canGoBack()) webView.goBack()
             else webView.loadUrl(HOME_URL)
             return
         }
 
-        // Kokpit içindeyse app.js kokpitBack() çağır
         webView.evaluateJavascript(
             "(function(){ if(typeof window.kokpitBack === 'function'){ return window.kokpitBack() ? 'handled' : 'exit'; } return 'fallback'; })()"
         ) { result ->
             when (result) {
-                "\"handled\"" -> { /* Web arayüzü geri işlemini yaptı */ }
+                "\"handled\"" -> { }
                 "\"exit\"" -> moveTaskToBack(true)
                 else -> {
                     if (webView.canGoBack()) webView.goBack()
