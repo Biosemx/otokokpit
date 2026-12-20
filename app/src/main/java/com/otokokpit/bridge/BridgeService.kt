@@ -100,6 +100,8 @@ class BridgeService : Service() {
 
     private var serverSocket: ServerSocket? = null
     private lateinit var diagLogger: DiagLogger
+    private lateinit var repairHelper: SystemRepairHelper
+    private lateinit var drivingCoach: DrivingCoach
     private lateinit var obd: ObdEngine
     private lateinit var aiBrain: AiBrain
     private lateinit var radioDir: RadioDirectory
@@ -113,12 +115,15 @@ class BridgeService : Service() {
     @Volatile private var maxTemp = 102
     @Volatile private var maxSpeed = 120
     @Volatile private var lastAlertSpeechMs = 0L
+    private var serviceStartedMs = 0L
 
     override fun onCreate() {
         super.onCreate()
         activeInstance = this
+        serviceStartedMs = System.currentTimeMillis()
         prefs = getSharedPreferences("otokokpit", MODE_PRIVATE)
         diagLogger = DiagLogger(this, prefs)
+        repairHelper = SystemRepairHelper(this)
         maxTemp = prefs.getInt("max_temp", 102)
         maxSpeed = prefs.getInt("max_speed", 120)
         voiceAlertsEnabled = prefs.getBoolean("voice_alerts", true)
@@ -135,9 +140,15 @@ class BridgeService : Service() {
         localMedia = LocalMediaProvider(this)
         ytEngine = YouTubeEngine()
 
+        drivingCoach = DrivingCoach(this, prefs, { obd.speed }) { msg -> mwv.speak(msg) }
+
         obd = ObdEngine(
             context = this, prefs = prefs,
-            onAlertCheck = { syncStats(); checkAndSpeakAlerts() },
+            onAlertCheck = {
+                syncStats()
+                checkAndSpeakAlerts()
+                drivingCoach.onSpeedTick(obd.speed)
+            },
             onDiagComplete = { type, summary ->
                 diagLogger.write("OBD_SONUÇ", "$type: $summary")
                 syncStats(); mwv.onObdDiagComplete(type, summary); notifyCarUiChanged()
@@ -161,12 +172,13 @@ class BridgeService : Service() {
         alive.set(true); isRunning = true
         startHttpServer()
         obd.start(pool, alive)
+        drivingCoach.start()
         mwv.startLocationUpdates()
         pool.execute { tvDir.loadChannels(false) }
     }
 
     fun sendMediaKey(keyCode: Int) {
-        diagLogger.write("TUŞ", "Medya tuşu gönderildi: $keyCode")
+        diagLogger.write("TUŞ", "Medya tuşu: $keyCode")
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val now = SystemClock.uptimeMillis()
         am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
@@ -253,6 +265,24 @@ class BridgeService : Service() {
         } catch (_: Exception) {}
     }
 
+    private fun sendFarewellNotification() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33 && !hasPerm(Manifest.permission.POST_NOTIFICATIONS)) return
+            val mins = ((System.currentTimeMillis() - serviceStartedMs) / 60_000L).coerceAtLeast(1L)
+            val parkTxt = if (mwv.hasRealGps) "Park yeri (${mwv.cityName}) kaydedildi." else "İyi günler dileriz."
+            val openIntent = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            val nm = getSystemService(NotificationManager::class.java)
+            val n = Notification.Builder(this, channelId)
+                .setContentTitle("KRAL • Yolculuk Özeti ($mins dk)")
+                .setContentText(parkTxt)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentIntent(openIntent)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(1002, n)
+        } catch (_: Exception) {}
+    }
+
     private fun handleAppControl(cmd: String, value: String) {
         diagLogger.write("KONTROL", "$cmd=$value")
         when (cmd) {
@@ -290,9 +320,10 @@ class BridgeService : Service() {
     override fun onDestroy() {
         diagLogger.write("SERVİS", "KRAL servisi durduruldu")
         if (prefs.getBoolean("auto_park", true) && mwv.hasRealGps) saveParkingLocation()
+        if (prefs.getBoolean("farewell_notif", true)) sendFarewellNotification()
         activeInstance = null; alive.set(false); isRunning = false
         try { serverSocket?.close() } catch (_: Exception) {}
-        eqManager.release(); obd.stop(); mwv.destroy(); pool.shutdownNow()
+        drivingCoach.stop(); eqManager.release(); obd.stop(); mwv.destroy(); pool.shutdownNow()
         super.onDestroy()
     }
 
@@ -338,11 +369,11 @@ class BridgeService : Service() {
         if (now - lastAlertSpeechMs < 15000) return
         if (obd.coolantTemp >= maxTemp && obd.coolantTemp > 0) {
             lastAlertSpeechMs = now
-            diagLogger.write("UYARI", "Hararet uyarısı: ${obd.coolantTemp} °C")
+            diagLogger.write("UYARI", "Hararet: ${obd.coolantTemp} °C")
             mwv.speak("Dikkat! Motor suyu sıcaklığı ${obd.coolantTemp} derece!")
         } else if (obd.speed >= maxSpeed && obd.speed > 0) {
             lastAlertSpeechMs = now
-            diagLogger.write("UYARI", "Hız limiti uyarısı: ${obd.speed} km/s")
+            diagLogger.write("UYARI", "Hız: ${obd.speed} km/s")
             mwv.speak("Dikkat! Hız sınırı aşıldı, ${obd.speed} kilometre.")
         }
     }
@@ -400,16 +431,17 @@ class BridgeService : Service() {
 
     private fun buildFullDiagReport(): String {
         val sys = buildSystemCheckJson()
+        val rep = repairHelper.getRepairStatusJson()
         val logs = diagLogger.readRecent(300)
         return "=== KRAL TANILAMA RAPORU ===\n" +
-            "Cihaz: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})\n" +
+            "Cihaz: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}) | Sürüm: ${rep.optString("versionName")}\n" +
+            "Kurulum: Installed by=${rep.optString("installedBy")} | Requested by=${rep.optString("requestedBy")}\n" +
+            "Geliştirici=${rep.optBoolean("devEnabled")} | KablosuzADB=${rep.optBoolean("adbWifi")} | Wi-Fi=${rep.optBoolean("wifiOn")} | Port5555=${rep.optBoolean("port5555")} | Shizuku=${rep.optBoolean("shizukuInstalled")}\n" +
             "Servis: ${sys.optBoolean("serviceRunning")} | OBD2: ${obd.statusText}\n" +
             "Hız/Su/Volt/RPM: ${obd.speed} km/s | ${obd.coolantTemp} °C | ${"%.1f".format(Locale.US, obd.voltage)} V | ${obd.rpm}\n" +
             "Konum: ${mwv.cityName} (GPS: ${mwv.hasRealGps})\n" +
             "İzinler: Konum=${sys.optBoolean("location")} Mik=${sys.optBoolean("mic")} BT=${sys.optBoolean("bluetooth")} Medya=${sys.optBoolean("media")} Bildirim=${sys.optBoolean("notifications")} PilKısıtsız=${sys.optBoolean("batteryIgnored")}\n" +
-            "TTS Durumu: ${aiBrain.lastTtsStatus.ifBlank { "Henüz test edilmedi" }}\n" +
-            "AI Son Hata: ${aiBrain.lastError.ifBlank { "Yok" }}\n" +
-            "Kral Oto Dinle: ${mwv.autoListen}\n\n" +
+            "TTS Durumu: ${aiBrain.lastTtsStatus.ifBlank { "-" }} | AI Hata: ${aiBrain.lastError.ifBlank { "Yok" }}\n\n" +
             "=== SON 48 SAAT GÜNLÜKLER ===\n" +
             (if (logs.isBlank()) "(Kayıtlı günlük yok)" else logs)
     }
@@ -438,6 +470,11 @@ class BridgeService : Service() {
                     "/api/prefs/set" -> { applyPrefsJson(bodyStr); writeJsonOk(out) }
                     "/api/backup/export" -> writeJson(out, buildPrefsJson())
                     "/api/backup/import" -> { applyPrefsJson(bodyStr); writeJsonOk(out) }
+                    "/api/apps/list" -> writeJson(out, JSONObject().put("ok", true).put("items", repairHelper.getInstalledAppsJson()))
+                    "/api/repair/status" -> writeJson(out, repairHelper.getRepairStatusJson())
+                    "/api/voice/model/download" -> { mwv.downloadVoskModelManual(); writeJsonOk(out) }
+                    "/api/voice/model/delete" -> { mwv.deleteVoskModel(repairHelper); writeJsonOk(out) }
+                    "/api/ai/onboard" -> writeJson(out, JSONObject().put("ok", true).put("msg", mwv.runOnboardingIntro()))
                     "/api/diag/get" -> {
                         val (cnt, sz) = diagLogger.stats()
                         writeJson(out, JSONObject().apply {
@@ -448,11 +485,7 @@ class BridgeService : Service() {
                             put("aiError", aiBrain.lastError)
                         })
                     }
-                    "/api/diag/toggle" -> {
-                        val on = query["on"] == "1"
-                        diagLogger.setEnabled(on)
-                        writeJson(out, JSONObject().put("ok", true).put("enabled", on))
-                    }
+                    "/api/diag/toggle" -> { val on = query["on"] == "1"; diagLogger.setEnabled(on); writeJson(out, JSONObject().put("ok", true).put("enabled", on)) }
                     "/api/diag/clear" -> { diagLogger.clear(); writeJsonOk(out) }
                     "/api/diag/export" -> {
                         val reportBytes = buildFullDiagReport().toByteArray(Charsets.UTF_8)
@@ -478,12 +511,12 @@ class BridgeService : Service() {
                         val m3uArr = JSONArray(); tvDir.getCustomM3uUrls().forEach { m3uArr.put(it) }
                         writeJson(out, JSONObject().put("ok", true).put("count", list.size).put("channels", tvDir.toJsonArray()).put("customM3u", m3uArr))
                     }
-                    "/api/tv/refresh" -> { tvDir.loadChannels(true); diagLogger.write("TV", "Liste yenilendi (${tvDir.channels.size})"); writeJson(out, JSONObject().put("ok", true).put("channels", tvDir.toJsonArray())) }
+                    "/api/tv/refresh" -> { tvDir.loadChannels(true); diagLogger.write("TV", "Liste yenilendi"); writeJson(out, JSONObject().put("ok", true).put("channels", tvDir.toJsonArray())) }
                     "/api/tv/m3u/add" -> { tvDir.addCustomM3u(query["url"] ?: ""); tvDir.loadChannels(true); writeJsonOk(out) }
                     "/api/tv/m3u/del" -> { tvDir.removeCustomM3u(query["url"] ?: ""); tvDir.loadChannels(true); writeJsonOk(out) }
                     "/api/tv/play" -> {
                         val nm = query["name"] ?: "TV"
-                        diagLogger.write("TV", "Kanal açıldı: $nm (ses=${query["audioOnly"]})")
+                        diagLogger.write("TV", "Kanal: $nm")
                         mwv.markTvPlaying(query["id"] ?: "", nm, query["url"] ?: "", query["logo"] ?: "", query["audioOnly"] == "1")
                         writeJsonOk(out)
                     }
@@ -627,6 +660,8 @@ class BridgeService : Service() {
         put("radarAlert", prefs.getBoolean("drv_radar", true))
         put("trafficAlert", prefs.getBoolean("drv_traffic", true))
         put("autoPark", prefs.getBoolean("auto_park", true))
+        put("farewellNotif", prefs.getBoolean("farewell_notif", true))
+        put("longDriveWarn", prefs.getBoolean("long_drive_warn", false))
         put("greetName", prefs.getString("greet_name", ""))
         put("greetCustom", prefs.getString("greet_custom", ""))
         put("greetBday", prefs.getString("greet_birthday", ""))
@@ -662,6 +697,7 @@ class BridgeService : Service() {
             str("theme", "ui_theme"); str("pattern", "ui_pattern"); str("scale", "ui_scale")
             bool("drivingWarn", "drv_warn"); bool("hideVideoSpeed", "drv_hide_vid")
             bool("radarAlert", "drv_radar"); bool("trafficAlert", "drv_traffic"); bool("autoPark", "auto_park")
+            bool("farewellNotif", "farewell_notif"); bool("longDriveWarn", "long_drive_warn")
             str("greetName", "greet_name"); str("greetCustom", "greet_custom"); str("greetBday", "greet_birthday")
             bool("greetOnce", "greet_once_day"); bool("greetSmartAi", "greet_smart_ai"); bool("greetFarewell", "greet_farewell")
             str("aiProvider", "ai_provider"); str("aiKey", "ai_key"); str("aiModel", "ai_model"); str("aiCustomUrl", "ai_custom_url")
