@@ -1,682 +1,396 @@
-package com.otokokpit.bridge
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>KRAL</title>
+<link rel="stylesheet" href="/style.css">
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
+</head>
+<body data-pattern="gold">
 
-import android.Manifest
-import android.annotation.SuppressLint
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.Build
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.roundToInt
+<!-- Giriş Animasyonu -->
+<div id="introAnim">
+  <div class="ia-crest">
+    <div class="ia-ring"></div>
+    <div class="ia-core">KRAL</div>
+  </div>
+  <div class="ia-sub">GETZ 1.5 VGT • KOKPİT</div>
+</div>
 
-class MediaWeatherVoice(
-    private val context: Context,
-    private val mainHandler: Handler,
-    private val pool: ExecutorService,
-    private val aiBrain: AiBrain,
-    private val radioDir: RadioDirectory,
-    private val tvDir: TvDirectory,
-    private val eqManager: AudioEqManager,
-    private val obd: ObdEngine,
-    private val ytEngine: YouTubeEngine,
-    private val getObdStats: () -> Triple<Int, Int, String>,
-    private val onAppControl: (cmd: String, value: String) -> Unit
-) : TextToSpeech.OnInitListener {
+<div id="shell">
+  <div id="rail">
+    <button id="railMic" class="rail-btn gold" onclick="triggerVoice()" title="Konuş">🎤</button>
+    <button class="rail-btn" onclick="goView('home')" title="Ana Ekran">🏠</button>
+  </div>
 
-    private val prefs = context.getSharedPreferences("otokokpit", Context.MODE_PRIVATE)
+  <aside id="leftDock">
+    <div>
+      <div class="ld-top">
+        <span class="live-pill"><span class="live-dot"></span>CANLI</span>
+        <span id="ldCat" class="ld-cat">Radyo</span>
+        <button id="ldFav" class="fav-ico" onclick="toggleCurrentFav()">♡</button>
+      </div>
+      <div id="ldArt" class="ld-art" style="margin-top:10px">📻</div>
+      <div id="ldTitle" class="ld-title" style="margin-top:10px">Seçilmedi</div>
+      <div id="ldSub" class="ld-sub">Bir kanal veya şarkı seçin</div>
+    </div>
+    <div>
+      <div class="ld-ctrl" style="gap:11px">
+        <button class="c-btn" onclick="mediaSkip(-1)">⏮</button>
+        <button id="ldPlay" class="c-btn big" onclick="mediaToggle()">▶</button>
+        <button class="c-btn" onclick="mediaSkip(1)">⏭</button>
+        <button class="c-btn" style="background:rgba(220,38,38,0.28);border:1px solid #EF4444;color:#FCA5A5" onclick="stopMedia()" title="Durdur">⏹</button>
+      </div>
+      <div class="ld-acts" style="margin-top:10px">
+        <button class="ld-pill" onclick="openSettings('eq')">🎛 Ses</button>
+        <button class="ld-pill" onclick="openChannelsFromDock()">☰ Kanallar</button>
+        <button id="ldOpenBtn" class="ld-pill hi" onclick="dockOpenClick()">⛶ Aç</button>
+      </div>
+    </div>
+  </aside>
 
-    @Volatile var activeMediaType = "none"
-    @Volatile var activeRadioId = ""
-    @Volatile var activeRadioName = "Seçilmedi"
-    @Volatile var activeMediaSub = ""
-    @Volatile var activeMediaLogo = ""
-    @Volatile var activeMediaUrl = ""
-    @Volatile var radioPlaying = false
+  <main id="rightPane">
+    <header id="hdr">
+      <div id="hdrGreetBox" class="hdr-left">
+        <div id="greetTxt">İyi günler</div>
+        <div id="hdrSub" class="hdr-sub">Yükleniyor...</div>
+      </div>
 
-    @Volatile var lat = 0.0
-    @Volatile var lon = 0.0
-    @Volatile var hasRealGps = false
-    @Volatile var cityName = "Konum alınıyor..."
-    @Volatile var weatherTemp = "--"
-    @Volatile var weatherFeels = "--"
-    @Volatile var weatherHumidity = "--"
-    @Volatile var weatherWind = "--"
-    @Volatile var weatherCode = 0
-    @Volatile var weatherDesc = "Bekleniyor..."
+      <!-- Üst Sağ Şık Medya Barı (Önceki / Duraklat / Sonraki / Durdur) -->
+      <div id="hdrMediaBar" class="hdr-media-bar">
+        <div id="hdrAudioWave" class="hdr-wave" onclick="openFullPlayer()">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <span id="hdrMediaTitle" class="hm-name" onclick="openFullPlayer()">Medya</span>
+        <button class="hm-btn" onclick="mediaSkip(-1)" title="Önceki Kanal">⏮</button>
+        <button id="hdrPlayBtn" class="hm-btn play" onclick="mediaToggle()" title="Oynat / Duraklat">⏸</button>
+        <button class="hm-btn" onclick="mediaSkip(1)" title="Sonraki Kanal">⏭</button>
+        <button class="hm-btn stop" onclick="stopMedia()" title="Tamamen Durdur">⏹</button>
+      </div>
 
-    @Volatile var voiceState = "idle"
-    @Volatile var autoListen = prefs.getBoolean("kral_auto", true)
-    @Volatile var lastTranscript = ""
-    @Volatile var lastAiReply = ""
-    @Volatile var pendingTab = 0
-    @Volatile var pendingUrl = ""
-    @Volatile var pendingActionId = 0L
+      <div id="wWidget" onclick="refreshWeather()">
+        <span id="wIco">⛅</span>
+        <span id="wTemp">--°</span>
+        <div class="w-meta">
+          <span id="wCity">Konum alınıyor...</span>
+          <span id="wDesc">Güncelleniyor</span>
+        </div>
+      </div>
 
-    @Volatile var ytPlayVideoId = ""
-    @Volatile var ytPlayVideoUrl = ""
-    @Volatile var ytPlayTitle = ""
-    @Volatile var ytPlayActionId = 0L
-    @Volatile var ytCloseActionId = 0L
-    @Volatile var tvPlayId = ""
-    @Volatile var tvPlayName = ""
-    @Volatile var tvPlayUrl = ""
-    @Volatile var tvPlayLogo = ""
-    @Volatile var tvPlayActionId = 0L
+      <div class="hdr-right">
+        <span id="clockTxt">--:--</span>
+        <!-- Üst köşe mini Spor Kadran: Android Auto'da görünür, telefonda gizlenir -->
+        <button id="btnSpeedoHdr" class="hdr-ico sp-ico" onclick="openSpeedo()" title="NFS Spor Kadran">
+          <svg viewBox="0 0 44 44" width="38" height="38" aria-hidden="true">
+            <defs>
+              <radialGradient id="miniDialBg" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#1E293B"/>
+                <stop offset="75%" stop-color="#0A0E17"/>
+                <stop offset="100%" stop-color="#020408"/>
+              </radialGradient>
+            </defs>
+            <circle cx="22" cy="22" r="20" fill="url(#miniDialBg)" stroke="#334155" stroke-width="1.5"/>
+            <path d="M 9.3 33.4 A 16.5 16.5 0 1 1 34.7 33.4" fill="none" stroke="rgba(148,163,184,0.28)" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M 28.5 7 A 16.5 16.5 0 0 1 34.7 33.4" fill="none" stroke="#EF4444" stroke-width="2.8" stroke-linecap="round"/>
+            <path d="M 9.3 33.4 A 16.5 16.5 0 0 1 11 11" fill="none" stroke="#00E5FF" stroke-width="2.2" stroke-linecap="round"/>
+            <line x1="22" y1="22" x2="31" y2="12.5" stroke="#FF2A2A" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="22" cy="22" r="3" fill="#0F172A" stroke="#EF4444" stroke-width="1.2"/>
+            <text x="22" y="34" fill="#F8FAFC" font-size="5.5" font-weight="900" text-anchor="middle" letter-spacing="0.5">NFS</text>
+          </svg>
+        </button>
+        <button class="hdr-ico" onclick="openSettings('menu')" title="Ayarlar">⚙️</button>
+        <button id="btnMic" class="hdr-ico mic" onclick="triggerVoice()" title="Konuş">🎤</button>
+      </div>
+    </header>
 
-    private var tts: TextToSpeech? = TextToSpeech(context, this)
-    private var ttsReady = false
-    private var exoPlayer: ExoPlayer? = null
-    private var currentStation: RadioDirectory.RadioStation? = null
-    private var candidateUrls: List<String> = emptyList()
-    private var currentUrlIdx = 0
-    private var triedLiveLookup = false
-    private var wakeEngine: WakeWordEngine? = null
-    private var locationRegistered = false
-    private val captureBusy = AtomicBoolean(false)
-    @Volatile private var lastWeatherFetch = 0L
-    private val locationListener = LocationListener { loc -> updateLocation(loc) }
+    <div id="alertBar"></div>
+    <div id="aiBar"></div>
 
-    private var speechRecognizer: SpeechRecognizer? = null
+    <section id="viewBox"></section>
 
-    private val resumeRunnable = Runnable {
-        if (isAnySpeaking() || captureBusy.get() || voiceState == "listening" || voiceState == "processing") {
-            scheduleWakeResume(600L)
-        } else {
-            exoPlayer?.volume = 1.0f
-            if (autoListen) {
-                wakeEngine?.resume()
-                if (wakeEngine?.isRunning() != true) setAutoListenMode(true)
-            }
-        }
-    }
+    <div id="miniBar">
+      <button id="mbPlay" class="mb-play" onclick="mediaToggle()">▶</button>
+      <div class="mb-info" onclick="openFullPlayer()">
+        <div id="mbTitle" style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Radyo</div>
+        <div id="mbSub" style="font-size:11px;color:var(--muted)">Duraklatıldı</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-shrink:0">
+        <button class="c-btn" onclick="mediaSkip(-1)">⏮</button>
+        <button class="c-btn" onclick="mediaSkip(1)">⏭</button>
+        <button class="c-btn" style="background:rgba(220,38,38,0.28);border:1px solid #EF4444;color:#FCA5A5" onclick="stopMedia()" title="Durdur">⏹</button>
+      </div>
+    </div>
 
-    private val diagHelper = DiagVoiceHelper(
-        pool = pool, aiBrain = aiBrain, obd = obd,
-        getStats = getObdStats,
-        getWeather = { Triple(cityName, weatherDesc, weatherTemp) },
-        onUiAction = { tab, url -> pendingTab = tab; pendingUrl = url; pendingActionId = System.currentTimeMillis() },
-        onPlayRadio = { playRadio(it) },
-        onStopRadio = { stopRadio() },
-        onPlayTvByName = { playTvByVoiceName(it) },
-        onYtVoice = { q, audioOnly -> ytVoiceSearchAndPlay(q, audioOnly) },
-        onCloseVideo = { ytCloseActionId = System.currentTimeMillis() },
-        onRefreshRadios = { refreshAllRadios(false) },
-        onRefreshWeather = { refreshLocationNow { _, _ -> pool.execute { fetchWeatherAndCity(true) } } },
-        onStopAutoListen = { setAutoListenMode(false) },
-        onAppControl = onAppControl,
-        onSpeak = { speak(it) },
-        onReplyText = { lastAiReply = it },
-        onResumeWake = { scheduleWakeResume(it) },
-        onFollowUpListen = { triggerFollowUpCapture() }
-    )
+    <div id="poiBar">
+      <button class="poi-btn" onclick="poiClick('home')"><span class="poi-ico">🏠</span>Ev</button>
+      <button class="poi-btn" onclick="poiClick('work')"><span class="poi-ico">💼</span>İş</button>
+      <button class="poi-btn" onclick="navGo('benzinlik')"><span class="poi-ico">⛽</span>Benzinlik</button>
+      <button class="poi-btn" onclick="navGo('otopark')"><span class="poi-ico">🅿️</span>Otopark</button>
+      <button class="poi-btn" onclick="navGo('sarj')"><span class="poi-ico">⚡</span>Şarj/Mola</button>
+    </div>
 
-    private fun hasPerm(p: String) = context.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+    <div id="botBar">
+      <div class="bot-pill">
+        <span id="botTitle">Ana ekran</span>
+      </div>
+      <button id="btnEditDash" class="bot-cir" onclick="toggleEditDash()">✏️</button>
+      <button class="bot-cir" onclick="goView('home')">🏠</button>
+    </div>
+  </main>
+</div>
 
-    override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) { tts?.language = Locale("tr", "TR"); ttsReady = true }
-    }
+<!-- Canlı Kadran Kokpiti (5 Mod: MolaDrive + 3 NFS Underground + Analog VGT) -->
+<div id="speedoOverlay">
+  <div id="spMapBg" class="sp-map-bg"></div>
 
-    private fun createRecognizer(): SpeechRecognizer? {
-        if (!hasPerm(Manifest.permission.RECORD_AUDIO) || !SpeechRecognizer.isRecognitionAvailable(context)) return null
-        return try {
-            SpeechRecognizer.createSpeechRecognizer(context).apply {
-                setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { voiceState = "listening" }
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { voiceState = "processing" }
-                    override fun onError(error: Int) {
-                        captureBusy.set(false)
-                        exoPlayer?.volume = 1.0f
-                        voiceState = "idle"
-                        scheduleWakeResume(800L)
-                    }
-                    override fun onResults(results: Bundle?) {
-                        captureBusy.set(false)
-                        voiceState = "idle"
-                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-                        lastTranscript = spoken
-                        if (spoken.isBlank()) {
-                            exoPlayer?.volume = 1.0f
-                            scheduleWakeResume(800L)
-                        } else {
-                            diagHelper.handleSpoken(spoken, prefs.getBoolean("ai_followup", false))
-                        }
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-            }
-        } catch (_: Exception) { null }
-    }
+  <div class="sp-top">
+    <div class="sp-top-left">
+      <button class="back-btn" onclick="closeSpeedo()">←</button>
+      <span id="spClock" class="sp-clock">--:--</span>
+      <span id="spGps" class="sp-gps">KONUM BEKLENİYOR</span>
+    </div>
+    <div id="spTopCenterTitle" class="sp-center-title">UNDERGROUND</div>
+    <div class="sp-top-right">
+      <button id="spTestGasBtn" class="sp-reset sp-test-btn" onclick="toggleGaugeDemo()">▶ Test</button>
+      <button class="sp-reset sp-cust-btn" onclick="openGaugeCustom()">🎨 Özelleştir</button>
+      <button class="sp-reset" onclick="resetTripStats()">🔄</button>
+      <span id="spMotorPill" class="sp-pill">Motor Kapalı</span>
+    </div>
+  </div>
 
-    fun speak(text: String) {
-        if (text.isBlank()) return
-        pool.execute {
-            wakeEngine?.pauseAndWait()
-            val wasPlaying = radioPlaying
-            if (wasPlaying) mainHandler.post { exoPlayer?.volume = 0.2f }
-            val usedNatural = aiBrain.speakWithGeminiNatural(text)
-            if (!usedNatural && ttsReady) {
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "oto_${System.currentTimeMillis()}")
-            }
-            scheduleWakeResume(if (usedNatural) 800L else 2000L)
-        }
-    }
+  <div id="spSegmentWrap" class="sp-bar-wrap" style="z-index:2">
+    <div id="spBarSegs" class="sp-segs"></div>
+    <div class="sp-scale" id="spBarScale"><span>0</span><span>60</span><span>120</span><span>180</span></div>
+  </div>
 
-    private fun isAnySpeaking(): Boolean = aiBrain.isNaturalSpeaking || (tts?.isSpeaking == true)
+  <div class="sp-body" id="spSwipeZone" style="z-index:2">
+    <!-- Mod 0: MolaDrive Düzeni -->
+    <div id="spDriveLayout" class="sp-drive-layout" style="display:none">
+      <div class="sp-drive-left">
+        <div class="sp-arc-meter">
+          <svg viewBox="0 0 160 160">
+            <circle cx="80" cy="80" r="66" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="8" stroke-dasharray="290" stroke-dashoffset="60" stroke-linecap="round"/>
+            <circle id="spArcProgress" cx="80" cy="80" r="66" fill="none" stroke="#38BDF8" stroke-width="8" stroke-dasharray="290" stroke-dashoffset="290" stroke-linecap="round"/>
+          </svg>
+          <div class="sp-arc-center">
+            <span id="spDriveNum" class="sp-arc-val">0</span>
+            <small>km/s</small>
+          </div>
+        </div>
+      </div>
+      <div class="sp-drive-center"></div>
+      <div class="sp-drive-right">
+        <div class="sp-trip-card">
+          <div class="sp-tc-header">Yolculuk</div>
+          <div class="sp-tc-row">
+            <span class="sp-tc-ico">⏱</span>
+            <div class="sp-tc-txt"><small>Süre</small><b id="spDriveDur">0 dk</b></div>
+          </div>
+          <div class="sp-tc-row">
+            <span class="sp-tc-ico">📍</span>
+            <div class="sp-tc-txt"><small>Mesafe</small><b id="spDriveDist">0.00 km</b></div>
+          </div>
+          <div class="sp-tc-row">
+            <span class="sp-tc-ico">🏎️</span>
+            <div class="sp-tc-txt"><small>Ortalama hız</small><b id="spDriveAvg">0 km/s</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
 
-    fun speakGreeting(forceTest: Boolean): String {
-        val ext = prefs.getString("extra_cfg", "{}") ?: "{}"
-        if (!forceTest && ext.contains("\"greetEnabled\":false")) return "Karşılama kapalı"
-        val oncePerDay = prefs.getBoolean("greet_once_day", false)
-        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        if (!forceTest && oncePerDay && prefs.getString("greet_last_date", "") == todayKey) return "Bugün zaten karşılama yapıldı"
+    <!-- Mod 1-3: NFS Underground / Pro Street / JDM Drift Dinamik SVG Kadranlar -->
+    <div id="spNfsLayout" class="sp-nfs-layout" style="display:none">
+      <div class="sp-side">
+        <div class="sp-stat sp-nfs-stat">
+          <span class="sp-sl">MESAFE</span>
+          <b id="spNfsDist" class="sp-sv">0,00 <small>km</small></b>
+        </div>
+        <div class="sp-stat sp-nfs-stat">
+          <span class="sp-sl">SÜRE</span>
+          <b id="spNfsDur" class="sp-sv">0 <small>dk</small></b>
+        </div>
+      </div>
 
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val selam = when (hour) {
-            in 5..11 -> "Günaydın"; in 12..17 -> "İyi günler"; in 18..22 -> "İyi akşamlar"; else -> "İyi geceler"
-        }
-        val name = (prefs.getString("greet_name", "") ?: "").trim()
-        val customTpl = (prefs.getString("greet_custom", "") ?: "").trim()
-        val bday = (prefs.getString("greet_birthday", "") ?: "").trim()
-        val isBday = bday.isNotEmpty() && bday == SimpleDateFormat("dd.MM", Locale.US).format(Date())
+      <div class="sp-stage">
+        <div id="spNfsWrap" class="sp-nfs-wrap"></div>
+      </div>
 
-        var msg = if (customTpl.isNotEmpty()) {
-            customTpl.replace("{selam}", selam, true).replace("{isim}", name, true).replace("  ", " ").trim()
-        } else {
-            val namePart = if (name.isNotEmpty()) " $name" else ""
-            "$selam$namePart, KRAL hazır."
-        }
-        if (isBday) msg += " Doğum günün kutlu olsun!"
+      <div class="sp-side">
+        <div class="sp-stat sp-nfs-stat">
+          <span class="sp-sl">ORTALAMA</span>
+          <b id="spNfsAvg" class="sp-sv">0 <small>km/s</small></b>
+        </div>
+        <div class="sp-stat sp-nfs-stat">
+          <span class="sp-sl">EN YÜKSEK</span>
+          <b id="spNfsMax" class="sp-sv">0 <small>km/s</small></b>
+        </div>
+      </div>
+    </div>
 
-        val greetWeather = !ext.contains("\"greetWeather\":false")
-        if (greetWeather && hasRealGps && weatherTemp != "--") {
-            msg += " $cityName $weatherTemp derece, $weatherDesc."
-            if (weatherCode >= 51) msg += " Yollar kaygan olabilir, dikkatli sürün."
-        }
+    <!-- Mod 4: Klasik Analog Spor Kadran -->
+    <div id="spAnalogLayout" class="sp-analog-layout" style="display:none">
+      <div class="sp-side">
+        <div class="sp-stat">
+          <span class="sp-sl">MESAFE</span>
+          <b id="spDist" class="sp-sv">0,0 <small>km</small></b>
+        </div>
+        <div class="sp-stat">
+          <span class="sp-sl">SÜRE</span>
+          <b id="spDur" class="sp-sv">0 <small>dk</small></b>
+        </div>
+      </div>
 
-        if (prefs.getBoolean("greet_smart_ai", true) && aiBrain.hasKey()) {
-            pool.execute {
-                val aiRes = aiBrain.ask("Sürücüyü tek kısa cümleyle samimi karşıla. Bilgi: $msg", getObdStats().third)
-                val finalMsg = aiRes?.reply?.ifBlank { msg } ?: msg
-                prefs.edit().putString("greet_last_date", todayKey).apply()
-                lastAiReply = finalMsg; speak(finalMsg)
-            }
-            return "Akıllı karşılama başlatıldı"
-        } else {
-            prefs.edit().putString("greet_last_date", todayKey).apply()
-            lastAiReply = msg; speak(msg); return msg
-        }
-    }
+      <div class="sp-stage">
+        <div id="spAnalogWrap" class="sp-ana-wrap"></div>
+      </div>
 
-    fun runOnboardingIntro(): String {
-        val msg = "Merhaba kaptan! Ben KRAL sesli asistanın. Size nasıl hitap etmemi istersiniz ve sürüşte hangi tonda konuşayım?"
-        lastAiReply = msg
-        speak(msg)
-        return msg
-    }
+      <div class="sp-side">
+        <div class="sp-stat">
+          <span class="sp-sl">ORTALAMA</span>
+          <b id="spAvg" class="sp-sv">0 <small>km/s</small></b>
+        </div>
+        <div class="sp-stat">
+          <span class="sp-sl">EN YÜKSEK</span>
+          <b id="spMax" class="sp-sv">0 <small>km/s</small></b>
+        </div>
+      </div>
+    </div>
+  </div>
 
-    fun testAiAssistant(): String {
-        if (!aiBrain.hasKey()) return "API anahtarı girilmemiş."
-        pool.execute {
-            lastAiReply = "Asistan test ediliyor..."
-            val res = aiBrain.ask("Kendini tek cümleyle tanıt ve her şeyin hazır olduğunu söyle.", getObdStats().third)
-            if (res != null) { lastAiReply = res.reply; speak(res.reply) }
-            else lastAiReply = "Bağlantı hatası: ${aiBrain.lastError.ifEmpty { "Anahtarı veya interneti kontrol edin." }}"
-        }
-        return "Asistan test ediliyor..."
-    }
+  <!-- 5 Kadran Geçiş Çubuğu -->
+  <div class="sp-dots-wrap" style="z-index:2">
+    <div class="sp-dots-row">
+      <button class="sp-nav-arr" onclick="stepSpeedoMode(-1)" title="Önceki Kadran">‹</button>
+      <span id="spDot0" class="sp-dot" onclick="setSpeedoMode(0)"></span>
+      <span id="spDot1" class="sp-dot on" onclick="setSpeedoMode(1)"></span>
+      <span id="spDot2" class="sp-dot" onclick="setSpeedoMode(2)"></span>
+      <span id="spDot3" class="sp-dot" onclick="setSpeedoMode(3)"></span>
+      <span id="spDot4" class="sp-dot" onclick="setSpeedoMode(4)"></span>
+      <button class="sp-nav-arr" onclick="stepSpeedoMode(1)" title="Sonraki Kadran">›</button>
+    </div>
+    <div id="spModeHint" class="sp-mode-hint">2 / 5 • NFS Underground</div>
+  </div>
 
-    fun downloadVoskModelManual() { setAutoListenMode(true) }
+  <div class="sp-media" style="z-index:2">
+    <div class="sp-media-left" onclick="closeSpeedo();openChannelsFromDock()">
+      <span class="sp-med-live">●</span>
+      <div class="sp-minfo">
+        <b id="spMediaTitle">Medya seçilmedi</b>
+        <small id="spMediaSub">Canlı yayın veya müzik</small>
+      </div>
+    </div>
+    <div class="sp-media-ctrls">
+      <button class="sp-mbtn" onclick="mediaSkip(-1)">⏮</button>
+      <button id="spPlayBtn" class="sp-mbtn big" onclick="mediaToggle()">▶</button>
+      <button class="sp-mbtn" onclick="mediaSkip(1)">⏭</button>
+    </div>
+    <div class="sp-media-prog">
+      <div class="sp-prog-bg"><div id="spProgBar" class="sp-prog-fill"></div></div>
+    </div>
+  </div>
 
-    fun deleteVoskModel(repairHelper: SystemRepairHelper) {
-        setAutoListenMode(false)
-        wakeEngine = null
-        repairHelper.deleteVoskModel()
-        lastAiReply = "Yerel ses paketi silindi."
-    }
+  <!-- Kadran Özelleştirme Çekmecesi -->
+  <div id="spCustomDrawer" onclick="if(event.target.id==='spCustomDrawer')closeGaugeCustom()">
+    <div class="sp-cd-panel">
+      <div class="sp-cd-hdr">
+        <div>
+          <div class="sp-cd-title">🎨 Kadranı Özelleştir</div>
+          <div id="spCdSub" class="sp-cd-sub">NFS Underground</div>
+        </div>
+        <button class="back-btn" onclick="closeGaugeCustom()">✕</button>
+      </div>
 
-    fun onObdDiagComplete(type: String, summary: String) = diagHelper.onObdDiagComplete(type, summary)
-    fun explainWithAi(mode: String) = diagHelper.explainWithAi(mode)
+      <div class="sp-cd-body">
+        <div class="gc-group">
+          <div class="gc-lbl">Neon / Tema Rengi</div>
+          <div id="gcAccentRow" class="gc-swatches"></div>
+        </div>
 
-    @OptIn(UnstableApi::class)
-    private fun ensurePlayer(): ExoPlayer {
-        exoPlayer?.let { return it }
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
-            .setConnectTimeoutMs(8000).setReadTimeoutMs(12000).setAllowCrossProtocolRedirects(true)
-        val audioAttrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-        val player = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(httpFactory))
-            .setAudioAttributes(audioAttrs, true).setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build()
-        eqManager.attachToSession(player.audioSessionId)
-        player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY && player.playWhenReady) {
-                    eqManager.attachToSession(player.audioSessionId)
-                    val st = currentStation; val okUrl = candidateUrls.getOrNull(currentUrlIdx)
-                    if (st != null && okUrl != null) {
-                        activeRadioName = st.name; radioPlaying = true
-                        pool.execute { radioDir.saveWorkingUrl(st.id, okUrl) }
-                    } else if (currentStation == null) {
-                        radioPlaying = true
-                    }
-                    BridgeService.notifyCarUiChanged()
-                }
-            }
-            override fun onPlayerError(error: PlaybackException) {
-                val st = currentStation
-                if (st == null) { activeRadioName = "Yayın açılamadı"; radioPlaying = false; BridgeService.notifyCarUiChanged(); return }
-                if (currentUrlIdx + 1 < candidateUrls.size) {
-                    currentUrlIdx++; activeRadioName = "${st.name} (Alternatif ${currentUrlIdx + 1}...)"; startCurrentUrl()
-                } else if (!triedLiveLookup) {
-                    triedLiveLookup = true; activeRadioName = "${st.name} (Canlı adres aranıyor...)"
-                    pool.execute {
-                        val live = radioDir.fetchLiveUrlsFromApi(st).map { radioDir.resolvePlsOrM3u(it) }.filter { it !in candidateUrls }
-                        mainHandler.post {
-                            if (currentStation?.id == st.id && live.isNotEmpty()) { candidateUrls = live; currentUrlIdx = 0; startCurrentUrl() }
-                            else if (currentStation?.id == st.id) { activeRadioName = "${st.name} (Bağlanamadı)"; radioPlaying = false; BridgeService.notifyCarUiChanged() }
-                        }
-                    }
-                } else { activeRadioName = "${st.name} (Bağlanamadı)"; radioPlaying = false; BridgeService.notifyCarUiChanged() }
-            }
-        })
-        exoPlayer = player
-        return player
-    }
+        <div class="gc-group">
+          <div class="gc-lbl">İbre Rengi</div>
+          <div id="gcNeedleRow" class="gc-swatches"></div>
+        </div>
 
-    fun playRadio(id: String) {
-        val st = radioDir.stations.firstOrNull { it.id == id } ?: radioDir.stations.first()
-        currentStation = st; activeMediaType = "radio"; activeRadioId = st.id
-        activeRadioName = "${st.name} (Bağlanıyor...)"; activeMediaSub = "Türk radyoları"
-        activeMediaLogo = ""; radioPlaying = true; triedLiveLookup = false
-        BridgeService.notifyCarUiChanged()
-        pool.execute {
-            val resolved = radioDir.getUrlsFor(st).map { radioDir.resolvePlsOrM3u(it) }.distinct()
-            mainHandler.post {
-                if (currentStation?.id != st.id) return@post
-                candidateUrls = resolved; currentUrlIdx = 0; startCurrentUrl()
-            }
-        }
-    }
+        <div class="gc-group">
+          <div class="gc-lbl">Kadran Yüzeyi</div>
+          <div id="gcFaceRow" class="gc-chips"></div>
+        </div>
 
-    fun playRadioUrl(id: String, name: String, url: String, logo: String, sub: String = "İnternet Radyosu") {
-        if (url.isBlank()) return
-        pool.execute {
-            val finalUrl = radioDir.resolvePlsOrM3u(url)
-            mainHandler.post {
-                currentStation = null; activeMediaType = "radio"; activeRadioId = id
-                activeRadioName = name; activeMediaSub = sub; activeMediaLogo = logo
-                activeMediaUrl = finalUrl; radioPlaying = true
-                try {
-                    val player = ensurePlayer()
-                    player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(finalUrl)); player.prepare(); player.playWhenReady = true
-                } catch (_: Exception) { activeRadioName = "$name (Açılamadı)"; radioPlaying = false }
-                BridgeService.notifyCarUiChanged()
-            }
-        }
-    }
+        <div class="gc-group">
+          <div class="gc-lbl">Maksimum Hız Skalası</div>
+          <div id="gcMaxRow" class="gc-chips"></div>
+        </div>
 
-    fun markTvPlaying(id: String, name: String, url: String, logo: String, audioOnly: Boolean = false) {
-        if (audioOnly) { playRadioUrl(id, name, url, logo, "Canlı TV (Ses)"); activeMediaType = "tv"; return }
-        mainHandler.post {
-            currentStation = null
-            try { exoPlayer?.stop(); exoPlayer?.clearMediaItems() } catch (_: Exception) {}
-            activeMediaType = "tv"; activeRadioId = id; activeRadioName = name
-            activeMediaSub = "Canlı TV"; activeMediaLogo = logo; activeMediaUrl = url; radioPlaying = true
-            BridgeService.notifyCarUiChanged()
-        }
-    }
+        <div class="gc-group">
+          <div class="gc-lbl">Rakam Stili</div>
+          <div id="gcFontRow" class="gc-chips"></div>
+        </div>
 
-    private fun playTvByVoiceName(query: String) {
-        pool.execute {
-            val list = tvDir.loadChannels(false)
-            val low = query.lowercase(Locale("tr", "TR"))
-            val match = list.firstOrNull { low.contains(it.name.lowercase(Locale("tr", "TR"))) || it.name.lowercase(Locale("tr", "TR")).contains(low) }
-                ?: list.firstOrNull()
-            if (match != null) {
-                tvPlayId = match.id; tvPlayName = match.name; tvPlayUrl = match.url; tvPlayLogo = match.logo
-                tvPlayActionId = System.currentTimeMillis()
-                markTvPlaying(match.id, match.name, match.url, match.logo, false)
-            }
-        }
-    }
+        <div class="gc-group">
+          <div class="gc-tog-row">
+            <span>Vites Göstergesi (N / 1-5)</span>
+            <button id="gcTogGear" class="tog on" onclick="toggleGaugeOpt('showGear')"></button>
+          </div>
+          <div class="gc-tog-row">
+            <span>Shift Light (Vites Işığı)</span>
+            <button id="gcTogShift" class="tog on" onclick="toggleGaugeOpt('showShift')"></button>
+          </div>
+          <div class="gc-tog-row">
+            <span>Yan Barlar (TURBO / SU)</span>
+            <button id="gcTogBars" class="tog on" onclick="toggleGaugeOpt('showBars')"></button>
+          </div>
+        </div>
+      </div>
 
-    fun playDirectAudio(title: String, audioUrl: String, logo: String = "", sub: String = "YouTube Music") {
-        if (audioUrl.isBlank()) return
-        mainHandler.post {
-            currentStation = null; activeMediaType = "yt"; activeRadioId = "yt"
-            activeRadioName = title; activeMediaSub = sub; activeMediaLogo = logo; activeMediaUrl = audioUrl; radioPlaying = true
-            try {
-                val player = ensurePlayer()
-                player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(audioUrl)); player.prepare(); player.playWhenReady = true
-            } catch (_: Exception) { activeRadioName = "Ses açılamadı"; radioPlaying = false }
-            BridgeService.notifyCarUiChanged()
-        }
-    }
+      <div class="sp-cd-foot">
+        <button class="s-btn" onclick="saveGaugeAsDefault()">⭐ Varsayılan</button>
+        <button class="s-btn" onclick="resetCurrentGaugeCfg()">↺ Sıfırla</button>
+        <button class="p-btn" onclick="closeGaugeCustom()">✓ Bitti</button>
+      </div>
+    </div>
+  </div>
+</div>
 
-    fun playLocalMedia(uriStr: String, title: String) {
-        mainHandler.post {
-            currentStation = null; activeMediaType = "local"; activeRadioId = "local"
-            activeRadioName = title; activeMediaSub = "Telefon Medyası"; activeMediaLogo = ""; activeMediaUrl = uriStr; radioPlaying = true
-            try {
-                val player = ensurePlayer()
-                player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(uriStr)); player.prepare(); player.playWhenReady = true
-            } catch (_: Exception) { activeRadioName = "Dosya açılamadı"; radioPlaying = false }
-            BridgeService.notifyCarUiChanged()
-        }
-    }
+<!-- Tam Ekran Oynatıcı -->
+<div id="fullPlayer">
+  <div class="fp-top">
+    <div style="display:flex;align-items:center;gap:12px">
+      <button class="back-btn" onclick="closeFullPlayer()">⌄</button>
+      <span id="fpStatus" style="font-size:13px;font-weight:700;color:var(--muted)">CANLI</span>
+    </div>
+    <span id="fpClock" style="font-size:20px;font-weight:700">--:--</span>
+  </div>
+  <div class="fp-mid">
+    <div id="fpArt" class="fp-art">📻</div>
+    <div class="fp-info">
+      <div id="fpTitle" style="font-size:30px;font-weight:900">Kanal</div>
+      <div id="fpSub" style="font-size:15px;color:var(--muted)">Türk radyoları</div>
+      <div class="ld-ctrl" style="justify-content:flex-start">
+        <button class="c-btn" onclick="mediaSkip(-1)">⏮</button>
+        <button id="fpPlay" class="c-btn big" onclick="mediaToggle()">▶</button>
+        <button class="c-btn" onclick="mediaSkip(1)">⏭</button>
+      </div>
+      <div class="fp-pills">
+        <button id="fpFav" class="s-btn" onclick="toggleCurrentFav()">♡ Favorilere ekle</button>
+        <button class="s-btn" onclick="closeFullPlayer();openSettings('eq')">🎛 Ses</button>
+        <button class="s-btn" onclick="mediaSeek(-10)">⏪ -10s</button>
+        <button class="s-btn" onclick="mediaSeek(10)">⏩ +10s</button>
+        <button class="s-btn" onclick="closeFullPlayer();openChannelsFromDock()">☰ Kaynağa git</button>
+        <button class="s-btn red" onclick="stopMedia()">⏹ Durdur</button>
+      </div>
+    </div>
+  </div>
+  <div></div>
+</div>
 
-    fun seekBySeconds(deltaSec: Int) {
-        mainHandler.post {
-            try { exoPlayer?.let { p -> p.seekTo((p.currentPosition + deltaSec * 1000L).coerceAtLeast(0L)) } } catch (_: Exception) {}
-        }
-    }
+<div id="modalBg" onclick="if(event.target.id==='modalBg')closeModal()">
+  <div id="modalBox"></div>
+</div>
 
-    fun togglePlayPause() {
-        mainHandler.post {
-            val p = exoPlayer
-            if (p != null && p.mediaItemCount > 0) {
-                if (p.isPlaying) { p.pause(); radioPlaying = false } else { p.play(); radioPlaying = true }
-                BridgeService.notifyCarUiChanged()
-            } else if (activeRadioId.isNotEmpty() && activeMediaType == "radio" && activeMediaUrl.isNotEmpty()) {
-                playRadioUrl(activeRadioId, activeRadioName, activeMediaUrl, activeMediaLogo, activeMediaSub)
-            } else playRadio("powerturk")
-        }
-    }
+<div id="toast"></div>
 
-    fun skipRadio(delta: Int) {
-        val list = radioDir.stations
-        if (list.isEmpty()) return
-        val idx = list.indexOfFirst { it.id == activeRadioId }.let { if (it < 0) 0 else it }
-        playRadio(list[(idx + delta + list.size) % list.size].id)
-    }
-
-    private fun ytVoiceSearchAndPlay(query: String, audioOnly: Boolean) {
-        pendingTab = if (audioOnly) 6 else 3
-        pendingUrl = ""
-        pendingActionId = System.currentTimeMillis()
-        lastAiReply = "'$query' aranıyor..."
-        pool.execute {
-            try {
-                val first = ytEngine.search(query).firstOrNull()
-                if (first == null) { lastAiReply = "Sonuç bulunamadı."; speak("Sonuç bulunamadı."); return@execute }
-                val stream = ytEngine.extractStream(first.url)
-                if (audioOnly || stream.videoUrl.isEmpty()) {
-                    playDirectAudio(stream.title, stream.audioUrl, first.thumb, "YouTube Music")
-                    lastAiReply = "🎵 Çalınıyor: ${stream.title}"; speak("${stream.title} çalınıyor")
-                } else {
-                    stopRadio(); ytPlayVideoId = stream.id; ytPlayVideoUrl = stream.videoUrl
-                    ytPlayTitle = stream.title; ytPlayActionId = System.currentTimeMillis()
-                    lastAiReply = "🎬 Açılıyor: ${stream.title}"; speak("${stream.title} açılıyor")
-                }
-            } catch (_: Exception) { lastAiReply = "YouTube yüklenemedi."; speak("YouTube yüklenemedi.") }
-            BridgeService.notifyCarUiChanged()
-        }
-    }
-
-    private fun startCurrentUrl() {
-        val st = currentStation ?: return
-        val url = candidateUrls.getOrNull(currentUrlIdx) ?: return
-        try {
-            val player = ensurePlayer()
-            player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(url)); player.prepare(); player.playWhenReady = true
-            activeMediaUrl = url
-        } catch (_: Exception) { activeRadioName = "${st.name} (Açılamadı)"; radioPlaying = false; BridgeService.notifyCarUiChanged() }
-    }
-
-    fun stopRadio() {
-        mainHandler.post {
-            currentStation = null
-            try { exoPlayer?.stop(); exoPlayer?.clearMediaItems() } catch (_: Exception) {}
-            radioPlaying = false; activeMediaSub = "Durduruldu"
-            BridgeService.notifyCarUiChanged()
-        }
-    }
-
-    fun refreshAllRadios(speakResult: Boolean = true) {
-        if (!radioPlaying) activeRadioName = "Canlı linkler taranıyor..."
-        pool.execute {
-            val count = radioDir.refreshAll()
-            if (!radioPlaying) activeRadioName = "$count kanal güncellendi ✓"
-            if (speakResult) speak("$count radyo kanalı güncellendi")
-            BridgeService.notifyCarUiChanged()
-        }
-    }
-
-    fun startLocationUpdates() {
-        if (autoListen) setAutoListenMode(true)
-        refreshLocationNow(null)
-    }
-
-    @SuppressLint("MissingPermission")
-    fun refreshLocationNow(onFix: ((Double, Double) -> Unit)? = null) {
-        if (autoListen && hasPerm(Manifest.permission.RECORD_AUDIO) && wakeEngine?.isRunning() != true) {
-            setAutoListenMode(true)
-        }
-        mainHandler.post {
-            val fine = hasPerm(Manifest.permission.ACCESS_FINE_LOCATION)
-            val coarse = hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)
-            if (!fine && !coarse) { cityName = "Konum İzni Gerekli"; weatherDesc = "Ayarlardan izin verin"; return@post }
-            try {
-                val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-                val providers = ArrayList<String>()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lm.allProviders.contains(LocationManager.FUSED_PROVIDER)) providers.add(LocationManager.FUSED_PROVIDER)
-                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) providers.add(LocationManager.GPS_PROVIDER)
-                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) providers.add(LocationManager.NETWORK_PROVIDER)
-
-                var bestLast: Location? = null
-                for (p in providers) {
-                    val loc = try { lm.getLastKnownLocation(p) } catch (_: Exception) { null }
-                    if (loc != null && (bestLast == null || loc.time > bestLast.time)) bestLast = loc
-                }
-                if (bestLast != null) {
-                    updateLocation(bestLast)
-                    if (onFix != null && System.currentTimeMillis() - bestLast.time < 90_000L) onFix(bestLast.latitude, bestLast.longitude)
-                } else cityName = "GPS / Konum aranıyor..."
-
-                if (!locationRegistered) {
-                    for (p in providers) {
-                        try { lm.requestLocationUpdates(p, 15000L, 25f, locationListener, Looper.getMainLooper()); locationRegistered = true }
-                        catch (_: Exception) {}
-                    }
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && providers.isNotEmpty()) {
-                    try {
-                        lm.getCurrentLocation(providers.first(), null, context.mainExecutor) { fresh ->
-                            if (fresh != null) { updateLocation(fresh); onFix?.invoke(fresh.latitude, fresh.longitude) }
-                        }
-                    } catch (_: Exception) {}
-                }
-            } catch (_: Exception) {}
-        }
-    }
-
-    private fun updateLocation(loc: Location) {
-        val movedFar = !hasRealGps || (Math.abs(lat - loc.latitude) > 0.005 || Math.abs(lon - loc.longitude) > 0.005)
-        lat = loc.latitude; lon = loc.longitude; hasRealGps = true
-        if (movedFar || System.currentTimeMillis() - lastWeatherFetch > 120000L) pool.execute { fetchWeatherAndCity(movedFar) }
-    }
-
-    fun fetchWeatherAndCity(force: Boolean) {
-        if (!hasRealGps) return
-        if (!force && System.currentTimeMillis() - lastWeatherFetch < 60000L) return
-        lastWeatherFetch = System.currentTimeMillis()
-        try {
-            val wUrl = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=auto"
-            val cur = JSONObject(httpGet(wUrl)).getJSONObject("current")
-            weatherTemp = cur.getDouble("temperature_2m").roundToInt().toString()
-            weatherFeels = cur.getDouble("apparent_temperature").roundToInt().toString()
-            weatherHumidity = cur.getInt("relative_humidity_2m").toString()
-            weatherWind = cur.getDouble("wind_speed_10m").roundToInt().toString()
-            weatherCode = cur.getInt("weather_code"); weatherDesc = decodeWmoTr(weatherCode)
-        } catch (_: Exception) {}
-        try {
-            val gUrl = "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=$lat&longitude=$lon&localityLanguage=tr"
-            val gJson = JSONObject(httpGet(gUrl))
-            val loc = gJson.optString("locality", "")
-            val city = gJson.optString("city", "").ifEmpty { gJson.optString("principalSubdivision", "") }
-            val parts = ArrayList<String>()
-            if (loc.isNotEmpty()) parts.add(loc)
-            if (city.isNotEmpty() && city != loc) parts.add(city)
-            if (parts.isNotEmpty()) cityName = parts.joinToString(", ")
-        } catch (_: Exception) {}
-        BridgeService.notifyCarUiChanged()
-    }
-
-    private fun httpGet(urlStr: String): String {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply { connectTimeout = 6000; readTimeout = 6000 }
-        return conn.inputStream.bufferedReader().use { it.readText() }
-    }
-
-    private fun decodeWmoTr(code: Int): String = when (code) {
-        0 -> "Açık / Güneşli"; 1, 2 -> "Az Bulutlu"; 3 -> "Çok Bulutlu"; 45, 48 -> "Sisli"
-        51, 53, 55 -> "Çiseleyen Yağmur"; 61, 63, 65 -> "Yağmurlu"; 71, 73, 75 -> "Kar Yağışlı"
-        80, 81, 82 -> "Sağanak Yağışlı"; 95, 96, 99 -> "Fırtınalı"; else -> "Parçalı Bulutlu"
-    }
-
-    fun setAutoListenMode(enabled: Boolean) {
-        autoListen = enabled
-        prefs.edit().putBoolean("kral_auto", enabled).apply()
-        mainHandler.removeCallbacks(resumeRunnable)
-        if (enabled) {
-            if (wakeEngine == null) {
-                wakeEngine = WakeWordEngine(
-                    context = context,
-                    isMuted = { isAnySpeaking() || captureBusy.get() || voiceState == "listening" || voiceState == "processing" },
-                    onStatus = { lastAiReply = it },
-                    onWakeDetected = { mainHandler.post { onKralWakeDetected() } },
-                    onFullCommand = { cmd -> mainHandler.post { onKralFullCommand(cmd) } }
-                )
-            }
-            wakeEngine?.start()
-        } else {
-            wakeEngine?.stop()
-            mainHandler.post {
-                captureBusy.set(false)
-                try { speechRecognizer?.cancel() } catch (_: Exception) {}
-                exoPlayer?.volume = 1.0f
-                voiceState = "idle"
-            }
-        }
-    }
-
-    private fun onKralFullCommand(cmd: String) {
-        mainHandler.removeCallbacks(resumeRunnable)
-        lastTranscript = "Kral $cmd"
-        lastAiReply = "İşleniyor..."
-        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45).startTone(ToneGenerator.TONE_PROP_ACK, 40) } catch (_: Exception) {}
-        diagHelper.handleSpoken(cmd, prefs.getBoolean("ai_followup", false))
-    }
-
-    private fun onKralWakeDetected() {
-        if (!captureBusy.compareAndSet(false, true)) return
-        mainHandler.removeCallbacks(resumeRunnable)
-        if (radioPlaying) exoPlayer?.volume = 0.08f
-        lastTranscript = "KRAL dinliyor..."
-        lastAiReply = "Sizi dinliyorum..."
-        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55).startTone(ToneGenerator.TONE_PROP_BEEP, 50) } catch (_: Exception) {}
-        mainHandler.postDelayed({ startActiveListeningImmediate() }, 80L)
-    }
-
-    fun startVoiceRecognition(fromAuto: Boolean = false) {
-        if (!captureBusy.compareAndSet(false, true)) {
-            mainHandler.post {
-                try { speechRecognizer?.cancel() } catch (_: Exception) {}
-                captureBusy.set(false)
-                voiceState = "idle"
-                exoPlayer?.volume = 1.0f
-                scheduleWakeResume(400L)
-            }
-            return
-        }
-        mainHandler.removeCallbacks(resumeRunnable)
-        pool.execute {
-            wakeEngine?.pauseAndWait()
-            mainHandler.post {
-                if (radioPlaying) exoPlayer?.volume = 0.08f
-                startActiveListeningImmediate()
-            }
-        }
-    }
-
-    private fun triggerFollowUpCapture() {
-        mainHandler.postDelayed({
-            if (isAnySpeaking()) triggerFollowUpCapture() else startVoiceRecognition(false)
-        }, 500L)
-    }
-
-    private fun startActiveListeningImmediate() {
-        if (!hasPerm(Manifest.permission.RECORD_AUDIO)) {
-            captureBusy.set(false); voiceState = "error"
-            lastTranscript = "Mikrofon izni yok"; scheduleWakeResume(1000L); return
-        }
-        try {
-            try { speechRecognizer?.destroy() } catch (_: Exception) {}
-            speechRecognizer = createRecognizer()
-
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
-            }
-            voiceState = "listening"
-            speechRecognizer?.startListening(intent)
-        } catch (_: Exception) {
-            captureBusy.set(false)
-            exoPlayer?.volume = 1.0f
-            voiceState = "idle"
-            scheduleWakeResume(800L)
-        }
-    }
-
-    private fun scheduleWakeResume(ms: Long) {
-        mainHandler.removeCallbacks(resumeRunnable)
-        mainHandler.postDelayed(resumeRunnable, ms)
-    }
-
-    fun destroy() {
-        autoListen = false
-        mainHandler.removeCallbacks(resumeRunnable)
-        wakeEngine?.stop()
-        try { exoPlayer?.release() } catch (_: Exception) {}
-        exoPlayer = null
-        try { (context.getSystemService(Context.LOCATION_SERVICE) as LocationManager).removeUpdates(locationListener) } catch (_: Exception) {}
-        try { speechRecognizer?.destroy() } catch (_: Exception) {}
-        speechRecognizer = null
-        try { tts?.shutdown() } catch (_: Exception) {}
-    }
-}
+<script src="/settings.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
