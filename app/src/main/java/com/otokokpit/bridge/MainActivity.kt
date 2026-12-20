@@ -175,7 +175,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        webView.loadUrl("http://127.0.0.1:8765")
+        // Telefonda açıldığını belirten parametreyle başlatılır
+        webView.loadUrl("http://127.0.0.1:8765?client=phone")
     }
 
     private fun hideSystemUI() {
