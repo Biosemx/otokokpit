@@ -73,7 +73,7 @@
       <div class="hdr-right">
         <span id="clockTxt">--:--</span>
         <!-- Üst köşe mini Spor Kadran: Android Auto'da görünür, telefonda gizlenir -->
-        <button id="btnSpeedoHdr" class="hdr-ico sp-ico" onclick="openSpeedo(1)" title="Spor Kadran">
+        <button id="btnSpeedoHdr" class="hdr-ico sp-ico" onclick="openSpeedo()" title="NFS Spor Kadran">
           <svg viewBox="0 0 44 44" width="38" height="38" aria-hidden="true">
             <defs>
               <radialGradient id="miniDialBg" cx="50%" cy="50%" r="50%">
@@ -85,10 +85,10 @@
             <circle cx="22" cy="22" r="20" fill="url(#miniDialBg)" stroke="#334155" stroke-width="1.5"/>
             <path d="M 9.3 33.4 A 16.5 16.5 0 1 1 34.7 33.4" fill="none" stroke="rgba(148,163,184,0.28)" stroke-width="2.6" stroke-linecap="round"/>
             <path d="M 28.5 7 A 16.5 16.5 0 0 1 34.7 33.4" fill="none" stroke="#EF4444" stroke-width="2.8" stroke-linecap="round"/>
-            <path d="M 9.3 33.4 A 16.5 16.5 0 0 1 11 11" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M 9.3 33.4 A 16.5 16.5 0 0 1 11 11" fill="none" stroke="#00E5FF" stroke-width="2.2" stroke-linecap="round"/>
             <line x1="22" y1="22" x2="31" y2="12.5" stroke="#FF2A2A" stroke-width="2.2" stroke-linecap="round"/>
             <circle cx="22" cy="22" r="3" fill="#0F172A" stroke="#EF4444" stroke-width="1.2"/>
-            <text x="22" y="34" fill="#F8FAFC" font-size="5.5" font-weight="900" text-anchor="middle" letter-spacing="0.5">SPORT</text>
+            <text x="22" y="34" fill="#F8FAFC" font-size="5.5" font-weight="900" text-anchor="middle" letter-spacing="0.5">NFS</text>
           </svg>
         </button>
         <button class="hdr-ico" onclick="openSettings('menu')" title="Ayarlar">⚙️</button>
@@ -131,7 +131,7 @@
   </main>
 </div>
 
-<!-- Canlı Kadran Kokpiti (MolaDrive & Spor Analog — Sola/Sağa Swipe) -->
+<!-- Canlı Kadran Kokpiti (5 Mod: MolaDrive + 3 NFS Underground + Analog VGT) -->
 <div id="speedoOverlay">
   <div id="spMapBg" class="sp-map-bg"></div>
 
@@ -141,16 +141,18 @@
       <span id="spClock" class="sp-clock">--:--</span>
       <span id="spGps" class="sp-gps">KONUM BEKLENİYOR</span>
     </div>
-    <div id="spTopCenterTitle" class="sp-center-title" style="display:none">KRALDrive</div>
+    <div id="spTopCenterTitle" class="sp-center-title">UNDERGROUND</div>
     <div class="sp-top-right">
-      <button class="sp-reset" onclick="resetTripStats()">🔄 Sıfırla</button>
+      <button id="spTestGasBtn" class="sp-reset sp-test-btn" onclick="toggleGaugeDemo()">▶ Test</button>
+      <button class="sp-reset sp-cust-btn" onclick="openGaugeCustom()">🎨 Özelleştir</button>
+      <button class="sp-reset" onclick="resetTripStats()">🔄</button>
       <span id="spMotorPill" class="sp-pill">Motor Kapalı</span>
     </div>
   </div>
 
   <div id="spSegmentWrap" class="sp-bar-wrap" style="z-index:2">
     <div id="spBarSegs" class="sp-segs"></div>
-    <div class="sp-scale"><span>0</span><span>60</span><span>120</span><span>180</span></div>
+    <div class="sp-scale" id="spBarScale"><span>0</span><span>60</span><span>120</span><span>180</span></div>
   </div>
 
   <div class="sp-body" id="spSwipeZone" style="z-index:2">
@@ -188,8 +190,37 @@
       </div>
     </div>
 
-    <!-- Mod 1: Analog Spor Kadran -->
-    <div id="spAnalogLayout" class="sp-analog-layout">
+    <!-- Mod 1-3: NFS Underground / Pro Street / JDM Drift Dinamik SVG Kadranlar -->
+    <div id="spNfsLayout" class="sp-nfs-layout" style="display:none">
+      <div class="sp-side">
+        <div class="sp-stat sp-nfs-stat">
+          <span class="sp-sl">MESAFE</span>
+          <b id="spNfsDist" class="sp-sv">0,00 <small>km</small></b>
+        </div>
+        <div class="sp-stat sp-nfs-stat">
+          <span class="sp-sl">SÜRE</span>
+          <b id="spNfsDur" class="sp-sv">0 <small>dk</small></b>
+        </div>
+      </div>
+
+      <div class="sp-stage">
+        <div id="spNfsWrap" class="sp-nfs-wrap"></div>
+      </div>
+
+      <div class="sp-side">
+        <div class="sp-stat sp-nfs-stat">
+          <span class="sp-sl">ORTALAMA</span>
+          <b id="spNfsAvg" class="sp-sv">0 <small>km/s</small></b>
+        </div>
+        <div class="sp-stat sp-nfs-stat">
+          <span class="sp-sl">EN YÜKSEK</span>
+          <b id="spNfsMax" class="sp-sv">0 <small>km/s</small></b>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mod 4: Klasik Analog Spor Kadran -->
+    <div id="spAnalogLayout" class="sp-analog-layout" style="display:none">
       <div class="sp-side">
         <div class="sp-stat">
           <span class="sp-sl">MESAFE</span>
@@ -218,9 +249,18 @@
     </div>
   </div>
 
-  <div class="sp-dots-row" style="z-index:2">
-    <span id="spDot0" class="sp-dot" onclick="setSpeedoMode(0)"></span>
-    <span id="spDot1" class="sp-dot on" onclick="setSpeedoMode(1)"></span>
+  <!-- 5 Kadran Geçiş Çubuğu -->
+  <div class="sp-dots-wrap" style="z-index:2">
+    <div class="sp-dots-row">
+      <button class="sp-nav-arr" onclick="stepSpeedoMode(-1)" title="Önceki Kadran">‹</button>
+      <span id="spDot0" class="sp-dot" onclick="setSpeedoMode(0)"></span>
+      <span id="spDot1" class="sp-dot on" onclick="setSpeedoMode(1)"></span>
+      <span id="spDot2" class="sp-dot" onclick="setSpeedoMode(2)"></span>
+      <span id="spDot3" class="sp-dot" onclick="setSpeedoMode(3)"></span>
+      <span id="spDot4" class="sp-dot" onclick="setSpeedoMode(4)"></span>
+      <button class="sp-nav-arr" onclick="stepSpeedoMode(1)" title="Sonraki Kadran">›</button>
+    </div>
+    <div id="spModeHint" class="sp-mode-hint">2 / 5 • NFS Underground</div>
   </div>
 
   <div class="sp-media" style="z-index:2">
@@ -238,6 +278,67 @@
     </div>
     <div class="sp-media-prog">
       <div class="sp-prog-bg"><div id="spProgBar" class="sp-prog-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- Kadran Özelleştirme Çekmecesi -->
+  <div id="spCustomDrawer" onclick="if(event.target.id==='spCustomDrawer')closeGaugeCustom()">
+    <div class="sp-cd-panel">
+      <div class="sp-cd-hdr">
+        <div>
+          <div class="sp-cd-title">🎨 Kadranı Özelleştir</div>
+          <div id="spCdSub" class="sp-cd-sub">NFS Underground</div>
+        </div>
+        <button class="back-btn" onclick="closeGaugeCustom()">✕</button>
+      </div>
+
+      <div class="sp-cd-body">
+        <div class="gc-group">
+          <div class="gc-lbl">Neon / Tema Rengi</div>
+          <div id="gcAccentRow" class="gc-swatches"></div>
+        </div>
+
+        <div class="gc-group">
+          <div class="gc-lbl">İbre Rengi</div>
+          <div id="gcNeedleRow" class="gc-swatches"></div>
+        </div>
+
+        <div class="gc-group">
+          <div class="gc-lbl">Kadran Yüzeyi</div>
+          <div id="gcFaceRow" class="gc-chips"></div>
+        </div>
+
+        <div class="gc-group">
+          <div class="gc-lbl">Maksimum Hız Skalası</div>
+          <div id="gcMaxRow" class="gc-chips"></div>
+        </div>
+
+        <div class="gc-group">
+          <div class="gc-lbl">Rakam Stili</div>
+          <div id="gcFontRow" class="gc-chips"></div>
+        </div>
+
+        <div class="gc-group">
+          <div class="gc-tog-row">
+            <span>Vites Göstergesi (N / 1-5)</span>
+            <button id="gcTogGear" class="tog on" onclick="toggleGaugeOpt('showGear')"></button>
+          </div>
+          <div class="gc-tog-row">
+            <span>Shift Light (Vites Işığı)</span>
+            <button id="gcTogShift" class="tog on" onclick="toggleGaugeOpt('showShift')"></button>
+          </div>
+          <div class="gc-tog-row">
+            <span>Yan Barlar (TURBO / SU)</span>
+            <button id="gcTogBars" class="tog on" onclick="toggleGaugeOpt('showBars')"></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-cd-foot">
+        <button class="s-btn" onclick="saveGaugeAsDefault()">⭐ Varsayılan</button>
+        <button class="s-btn" onclick="resetCurrentGaugeCfg()">↺ Sıfırla</button>
+        <button class="p-btn" onclick="closeGaugeCustom()">✓ Bitti</button>
+      </div>
     </div>
   </div>
 </div>
