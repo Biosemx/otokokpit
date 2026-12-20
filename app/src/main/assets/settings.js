@@ -46,6 +46,8 @@ const THEME_LIST = ['Koyu', 'Açık', 'Sistem', 'Siyah', 'Yıldız Savaşları',
 const PATTERN_LIST = [['gold', 'Altın (varsayılan)'], ['ice', 'Buz Mavisi • Hız çizgisi'], ['silver', 'Gümüş • Kapitone'], ['coral', 'Mercan • Puantiye'], ['red', 'Kırmızı • Lastik izi'], ['orange', 'Turuncu • Karbon örgü']];
 
 let selKeyIdx = 0;
+let keyTestTimer = null;
+let keyTestHandler = null;
 
 window.refreshSettingsIfOpen = function () {
   if (curView === 'settings' && (curSetTab === 'perms' || curSetTab === 'sys' || curSetTab === 'diag')) {
@@ -115,8 +117,62 @@ function pickExt(title, options, key, defVal) {
   pickList(title, options, eGet(key, defVal), v => eSet(key, v).then(() => renderSetBody()));
 }
 
-function openSetSection(sec) { curSetTab = sec; renderSettings(); }
+function stopKeyTest() {
+  if (keyTestTimer) { clearInterval(keyTestTimer); keyTestTimer = null; }
+  if (keyTestHandler) { window.removeEventListener('keydown', keyTestHandler, true); keyTestHandler = null; }
+}
+
+function openKeyCaptureModal() {
+  stopKeyTest();
+  let left = 30;
+  const captured = [];
+  showModal('<h3>⌨️ Araç Kontrollerini Test Et</h3>' +
+    '<p id="ktLeft" style="font-size:13px;color:var(--accent);font-weight:700">Kalan süre: 30 sn — Bir tuşa basın</p>' +
+    '<pre id="ktLog" style="font-size:12px;color:#A7F3D0;background:#0B0D12;padding:10px;border-radius:10px;min-height:90px;max-height:180px;overflow-y:auto">(Henüz tuş algılanmadı)</pre>' +
+    '<button class="s-btn" onclick="stopKeyTest();closeModal()">Durdur ve Kapat</button>');
+
+  keyTestHandler = (e) => {
+    const line = new Date().toLocaleTimeString('tr-TR') + ' • ' + e.key + ' (' + (e.code || e.keyCode) + ')';
+    captured.unshift(line);
+    const box = document.getElementById('ktLog');
+    if (box) box.textContent = captured.slice(0, 20).join('\n');
+  };
+  window.addEventListener('keydown', keyTestHandler, true);
+
+  keyTestTimer = setInterval(() => {
+    left--;
+    const el = document.getElementById('ktLeft');
+    if (left <= 0) {
+      stopKeyTest();
+      if (el) el.textContent = 'Test tamamlandı (' + captured.length + ' tuş yakalandı).';
+    } else if (el) {
+      el.textContent = 'Kalan süre: ' + left + ' sn — Bir tuşa basın';
+    }
+  }, 1000);
+}
+
+async function openDiagExportModal() {
+  try {
+    const txt = await (await fetch('/api/diag/export')).text();
+    window._diagReport = txt;
+    showModal('<h3>📄 Tanılama Raporu</h3>' +
+      '<textarea readonly class="inp" rows="10" style="font-size:11px;font-family:monospace">' + esc(txt) + '</textarea>' +
+      '<div style="display:flex;gap:8px">' +
+      '<button class="p-btn" style="flex:1" onclick="copyDiagReport()">📋 Kopyala</button>' +
+      '<a class="s-btn" style="flex:1;text-align:center;text-decoration:none" href="/api/diag/export" download="kral_tanilama_raporu.txt">💾 İndir (.txt)</a>' +
+      '</div><button class="s-btn" onclick="closeModal()">Kapat</button>');
+  } catch (e) { toast('Rapor oluşturulamadı'); }
+}
+
+function copyDiagReport() {
+  const txt = window._diagReport || '';
+  if (window.AndroidHost && window.AndroidHost.copyText) window.AndroidHost.copyText(txt);
+  else if (navigator.clipboard) { navigator.clipboard.writeText(txt); toast('Rapor kopyalandı ✓'); }
+}
+
+function openSetSection(sec) { stopKeyTest(); curSetTab = sec; renderSettings(); }
 function settingsBack() {
+  stopKeyTest();
   if (curSetTab !== 'menu') { curSetTab = SET_PARENTS[curSetTab] || 'menu'; renderSettings(); return true; }
   return false;
 }
@@ -334,7 +390,7 @@ async function renderSetBody() {
       setCardHtml('🚀', 'İlk kurulumu aç', 'Cihazı, uygulama dilini veya ses tercihlerini değiştirin.', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.22)', "openSetSection('first_run')") +
       setCardHtml('🛡️', 'İzinler', 'Konum, bildirim, mikrofon, pil ve Telefonu Kullan durumu.', 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.22)', "openSetSection('perms')") +
       setCardHtml('🔄', 'Uygulama güncellemeleri', 'Yeni sürümleri bildir', 'rgba(139,92,246,0.14)', 'rgba(139,92,246,0.22)', "openSetSection('updates')") +
-      setCardHtml('🩺', 'Tanılama', 'Çökmeler, servis ve OBD2 için yerel durum raporu', 'rgba(245,158,11,0.14)', 'rgba(245,158,11,0.22)', "openSetSection('diag')") +
+      setCardHtml('🩺', 'Tanılama', '48 saatlik olay günlüğü, tuş testi ve rapor dışa aktarma', 'rgba(245,158,11,0.14)', 'rgba(245,158,11,0.22)', "openSetSection('diag')") +
       setCardHtml('💾', 'Yedekleme ve geri yükleme', 'Taşınabilir ayarları cihazlar arasında aktarın', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.22)', "openSetSection('backup')");
   } else if (curSetTab === 'key_map') {
     b.innerHTML = '<div class="set-menu-list">' +
@@ -364,12 +420,19 @@ async function renderSetBody() {
       '<div class="set-card"><h4>Telefonu Kullan / Yöntem</h4><p style="font-size:12px;color:var(--muted)">Seçili yöntem: ' + esc(eGet('mirrorMethod', 'Her zaman sor')) + '</p><div style="display:flex;gap:6px"><button class="chip' + (eGet('mirrorMethod', '') === 'Shizuku' ? ' on' : '') + '" onclick="eSet(\'mirrorMethod\',\'Shizuku\').then(renderSetBody)">Shizuku</button><button class="chip' + (eGet('mirrorMethod', '') === 'Erişilebilirlik' ? ' on' : '') + '" onclick="eSet(\'mirrorMethod\',\'Erişilebilirlik\').then(renderSetBody)">Erişilebilirlik</button><button class="chip' + (eGet('mirrorMethod', 'Her zaman sor') === 'Her zaman sor' ? ' on' : '') + '" onclick="eSet(\'mirrorMethod\',\'Her zaman sor\').then(renderSetBody)">Her zaman sor</button></div></div>' +
       '<div class="set-card"><h4>Xiaomi, Redmi ve POCO için ek ayar</h4><p style="font-size:12px;color:var(--muted)">1. HyperOS sürümüne 7 kez dokunup Geliştirici Seçeneklerini açın.<br>2. "USB hata ayıklama (Güvenlik ayarları)" ve "USB üzerinden yükle" seçeneklerini açın.<br>3. Diğer izinlerden "Arka planda açılır pencereleri göster"i açın.</p><button class="s-btn" onclick="hostCall(\'openDevSettings\')">Geliştirici seçeneklerini aç</button></div>';
   } else if (curSetTab === 'updates') {
-    b.innerHTML = '<div class="set-card"><h4>KRAL v6.2 (Kişisel Derleme)</h4><p style="font-size:12px;color:var(--muted)">Güncellemeler GitHub Actions deponuz üzerinden derlenerek yayınlanır.</p><button class="p-btn" onclick="toast(\'Sürümünüz güncel: KRAL v6.2\')">🔄 Güncellemeyi kontrol et</button></div>';
+    b.innerHTML = '<div class="set-card"><h4>KRAL v6.3 (Kişisel Derleme)</h4><p style="font-size:12px;color:var(--muted)">Güncellemeler GitHub Actions deponuz üzerinden derlenerek yayınlanır.</p><button class="p-btn" onclick="toast(\'Sürümünüz güncel: KRAL v6.3\')">🔄 Güncellemeyi kontrol et</button></div>';
   } else if (curSetTab === 'diag') {
-    const sys = await fetch('/api/sys/check').then(r => r.json());
-    b.innerHTML = '<div class="set-card"><h4>Canlı Tanılama Raporu</h4><pre style="font-size:12px;color:#A7F3D0;background:#0B0D12;padding:10px;border-radius:10px;overflow-x:auto">' +
-      esc('Servis: ' + (sys.serviceRunning ? 'AKTİF' : 'KAPALI') + '\nOBD2: ' + sys.obdStatus + '\nHız/Su/Volt: ' + st.speed + ' km/s | ' + st.coolantTemp + '°C | ' + st.voltage + 'V\nKonum: ' + st.city + ' (GPS: ' + st.hasRealGps + ')\nİzinler: Konum=' + sys.location + ' Mik=' + sys.mic + ' BT=' + sys.bluetooth + ' Medya=' + sys.media + '\nPil Kısıtsız: ' + sys.batteryIgnored + '\nKral Oto Dinle: ' + st.autoListen) +
-      '</pre><button class="s-btn" onclick="renderSetBody()">🔄 Raporu yenile</button></div>';
+    const [sys, dg] = await Promise.all([fetch('/api/sys/check').then(r => r.json()), fetch('/api/diag/get').then(r => r.json())]);
+    const kb = ((dg.sizeBytes || 0) / 1024).toFixed(1);
+    b.innerHTML =
+      togHtml('Ayrıntılı tanılama', 'Ayrıntılı olayları 48 saate kadar kaydeder. İstediğiniz zaman kapatabilirsiniz.', !!dg.enabled, "fetch('/api/diag/toggle?on=" + (dg.enabled ? 0 : 1) + "').then(()=>{toast('" + (dg.enabled ? "Kayıt kapatıldı" : "48 saatlik kayıt açıldı") + "');renderSetBody()})") +
+      setCardHtml('⌨️', 'Araç kontrollerini test et', 'Direksiyon ve ana ünite tuşlarını 30 saniye boyunca yakala', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openKeyCaptureModal()") +
+      setCardHtml('📤', 'Tanılama raporunu dışa aktar', 'Kopyalamak veya paylaşmak için tam .txt raporu oluştur (' + (dg.count || 0) + ' kayıt • ' + kb + ' KB)', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openDiagExportModal()") +
+      setCardHtml('🗑️', 'Tanılama verilerini temizle', 'Yerel olarak saklanan günlükleri ve raporları sil', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.24)', "fetch('/api/diag/clear').then(()=>{toast('Tanılama verileri temizlendi ✓');renderSetBody()})") +
+      '<div class="set-card"><div class="set-row"><h4>Canlı Özet & Son Günlükler</h4><button class="s-btn" onclick="renderSetBody()">🔄 Yenile</button></div>' +
+      '<pre style="font-size:11px;color:#A7F3D0;background:#0B0D12;padding:10px;border-radius:10px;overflow-x:auto;max-height:200px">' +
+      esc('Servis: ' + (sys.serviceRunning ? 'AKTİF' : 'KAPALI') + ' | OBD2: ' + sys.obdStatus + '\nKonum: ' + st.city + ' (GPS: ' + st.hasRealGps + ')\nTTS: ' + (dg.ttsStatus || '-') + ' | AI Hata: ' + (dg.aiError || 'Yok') + '\nKayıt: ' + (dg.count || 0) + ' satır (' + kb + ' KB)\n' + (dg.log ? '\n' + dg.log : '')) +
+      '</pre></div>';
   } else if (curSetTab === 'backup') {
     b.innerHTML =
       setCardHtml('📤', 'Tüm verileri yedekle', 'Yedek metni oluşturun', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('backup_pw')") +
