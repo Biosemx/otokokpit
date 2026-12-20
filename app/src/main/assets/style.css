@@ -125,7 +125,6 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 #greetTxt { font-size: 22px; font-weight: 800; letter-spacing: -0.3px; }
 .hdr-sub { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
 
-/* Başlık Ses Animasyonu */
 .hdr-wave { display: none; align-items: flex-end; gap: 3px; height: 18px; padding: 0 4px; }
 .hdr-wave.on { display: flex; }
 .hdr-wave span { width: 3px; background: var(--accent); border-radius: 3px; animation: waveBar 0.9s ease-in-out infinite alternate; }
@@ -220,7 +219,43 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 .brand-max { font-size: 28px; color: #A78BFA; letter-spacing: 3px; }
 .brand-sub { font-size: 11px; color: var(--muted); z-index: 2; }
 
-/* CANLI KADRAN KOKPİTİ */
+/* ============ YOUTUBE MUSIC (Fotoğraf 5 Vitrin Tasarımı) ============ */
+.ytm-showcase { display: flex; flex-direction: column; gap: 14px; padding-bottom: 8px; }
+.ytm-sec-title { font-size: 16px; font-weight: 800; color: #F8FAFC; margin: 4px 0 2px 2px; }
+.ytm-grid-2x3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.ytm-card {
+  display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 16px;
+  background: var(--surface); border: 1px solid var(--border); cursor: pointer; text-align: left;
+  transition: transform 0.12s, border-color 0.14s;
+}
+.ytm-card:active { transform: scale(0.98); border-color: var(--accent); }
+.ytm-collage {
+  width: 54px; height: 54px; border-radius: 12px; overflow: hidden; flex-shrink: 0;
+  display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 1px; background: #000;
+}
+.ytm-collage img { width: 100%; height: 100%; object-fit: cover; }
+.ytm-name { font-size: 14px; font-weight: 800; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ytm-arr { font-size: 18px; color: var(--muted); font-weight: 700; }
+
+.ytm-mood-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.ytm-mood-card {
+  height: 64px; border-radius: 16px; padding: 12px 14px; background: var(--surface);
+  border: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;
+  cursor: pointer; transition: transform 0.12s;
+}
+.ytm-mood-card:active { transform: scale(0.98); border-color: var(--accent); }
+.ytm-mood-name { font-size: 14px; font-weight: 800; color: #E2E8F0; }
+
+.ytm-footer-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border);
+  margin-top: 4px;
+}
+.ytm-foot-status { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: #94A3B8; }
+.ytm-foot-dot { width: 7px; height: 7px; border-radius: 50%; background: #22C55E; }
+.ytm-foot-send { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #E2E8F0; }
+
+/* ============ CANLI KADRAN (MolaDrive & Spor Analog) ============ */
 #speedoOverlay {
   display: none; position: fixed; inset: 0; z-index: 75;
   background: radial-gradient(circle at 50% 45%, #162038 0%, #090C14 68%, #05070C 100%);
@@ -236,9 +271,11 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 .sp-clock { font-size: 24px; font-weight: 900; color: #7DD3FC; letter-spacing: 1px; }
 .sp-gps { font-size: 11px; font-weight: 700; color: #94A3B8; letter-spacing: 0.8px; white-space: nowrap; }
 .sp-gps.ok { color: #4ADE80; }
+.sp-center-title { font-size: 18px; font-weight: 900; color: #E0F2FE; letter-spacing: 2px; }
 .sp-pill { padding: 5px 12px; border-radius: 20px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); font-size: 12px; font-weight: 700; color: #CBD5E1; white-space: nowrap; }
 .sp-reset { padding: 6px 11px; border-radius: 16px; background: rgba(255,255,255,0.08); border: 1px solid var(--border); font-size: 11px; font-weight: 700; }
 
+/* Analog Top Segment Bar */
 .sp-bar-wrap { display: flex; flex-direction: column; gap: 4px; }
 .sp-segs { display: grid; grid-template-columns: repeat(36, 1fr); gap: 3px; height: 11px; }
 .sp-seg { background: rgba(255,255,255,0.1); border-radius: 2px; transform: skewX(-18deg); transition: background 0.15s; }
@@ -247,7 +284,31 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 .sp-seg.on-hi { background: #EF4444; box-shadow: 0 0 8px rgba(239,68,68,0.7); }
 .sp-scale { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: #64748B; padding: 0 2px; }
 
-.sp-body { flex: 1; display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 14px; align-items: center; min-height: 0; }
+.sp-body { flex: 1; display: flex; min-height: 0; position: relative; }
+
+/* MOD 0: MolaDrive Düzeni (Fotoğraf 2) */
+.sp-drive-layout { width: 100%; height: 100%; display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 14px; align-items: center; }
+.sp-drive-left { display: flex; align-items: center; justify-content: center; }
+.sp-arc-meter { position: relative; width: min(200px, 45vw); aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center; }
+.sp-arc-meter svg { width: 100%; height: 100%; transform: rotate(135deg); }
+.sp-arc-center { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.sp-arc-val { font-size: clamp(48px, 9vw, 68px); font-weight: 900; line-height: 1; color: #F8FAFC; letter-spacing: 1px; }
+.sp-arc-center small { font-size: 14px; font-weight: 700; color: #94A3B8; margin-top: 4px; }
+.sp-drive-center { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.sp-drive-right { display: flex; justify-content: center; }
+.sp-trip-card {
+  width: 100%; max-width: 230px; background: rgba(15,23,42,0.75); border: 1px solid rgba(148,163,184,0.18);
+  border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px;
+}
+.sp-tc-header { font-size: 14px; font-weight: 800; color: #F8FAFC; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 6px; }
+.sp-tc-row { display: flex; align-items: center; gap: 10px; }
+.sp-tc-ico { font-size: 16px; width: 22px; text-align: center; }
+.sp-tc-txt { display: flex; flex-direction: column; }
+.sp-tc-txt small { font-size: 10px; color: #94A3B8; font-weight: 700; text-transform: uppercase; }
+.sp-tc-txt b { font-size: 16px; font-weight: 900; color: #E2E8F0; }
+
+/* MOD 1: Analog Spor Kadran (Fotoğraf 1 & 3) */
+.sp-analog-layout { width: 100%; height: 100%; display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 14px; align-items: center; }
 .sp-side { display: flex; flex-direction: column; gap: 10px; height: 100%; justify-content: center; }
 .sp-stat {
   background: rgba(15,23,42,0.72); border: 1px solid rgba(148,163,184,0.16);
@@ -256,40 +317,35 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 .sp-sl { font-size: 11px; font-weight: 800; color: #94A3B8; letter-spacing: 0.8px; }
 .sp-sv { font-size: 26px; font-weight: 900; color: #F8FAFC; line-height: 1.1; }
 .sp-sv small { font-size: 13px; color: #94A3B8; font-weight: 600; }
-
-.sp-stage {
-  position: relative; height: 100%; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; touch-action: pan-y;
-}
-.sp-mode { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; }
-.sp-dig-num { font-size: clamp(68px, 13vw, 118px); font-weight: 900; line-height: 0.95; color: #E2E8F0; text-shadow: 0 0 28px rgba(56,189,248,0.45); letter-spacing: 2px; }
-.sp-dig-unit { font-size: 18px; font-weight: 700; color: #94A3B8; margin-top: 6px; }
-.sp-brand { font-size: 11px; font-weight: 800; letter-spacing: 2px; color: var(--accent); margin-top: 10px; opacity: 0.85; }
+.sp-stage { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .sp-ana-wrap { width: min(285px, 68vw, 56vh); aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center; }
 .sp-ana-wrap svg { width: 100%; height: 100%; overflow: visible; }
 #spNeedle { transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); transform-origin: 150px 150px; }
 
-.sp-arrow {
-  position: absolute; top: 50%; transform: translateY(-50%); width: 34px; height: 34px;
-  border-radius: 50%; background: rgba(255,255,255,0.06); color: #94A3B8; font-size: 20px; z-index: 2;
-}
-.sp-arrow.left { left: 2px; }
-.sp-arrow.right { right: 2px; }
-.sp-dots { position: absolute; bottom: 2px; display: flex; gap: 8px; }
+/* Dots & Controls */
+.sp-dots-row { display: flex; justify-content: center; gap: 8px; padding: 2px 0; }
 .sp-dot { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,0.22); cursor: pointer; }
 .sp-dot.on { background: #38BDF8; box-shadow: 0 0 8px #38BDF8; width: 22px; border-radius: 6px; }
 
+/* Alt Medya Çubuğu */
 .sp-media {
-  display: flex; align-items: center; gap: 10px; padding: 9px 14px;
-  border-radius: 16px; background: rgba(15,23,42,0.82); border: 1px solid rgba(148,163,184,0.16);
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 14px;
+  border-radius: 16px; background: rgba(15,23,42,0.85); border: 1px solid rgba(148,163,184,0.16);
 }
-.sp-mbtn { width: 38px; height: 38px; border-radius: 50%; background: rgba(56,189,248,0.18); border: 1px solid rgba(56,189,248,0.4); color: #E0F2FE; font-size: 15px; flex-shrink: 0; }
-.sp-minfo { display: flex; flex-direction: column; min-width: 110px; max-width: 240px; cursor: pointer; }
-.sp-minfo b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-media-left { display: flex; align-items: center; gap: 8px; min-width: 130px; max-width: 260px; cursor: pointer; }
+.sp-med-live { color: #38BDF8; font-size: 12px; }
+.sp-minfo { display: flex; flex-direction: column; }
+.sp-minfo b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #F8FAFC; }
 .sp-minfo small { font-size: 10px; color: #94A3B8; }
-.sp-wave { flex: 1; height: 6px; background: repeating-linear-gradient(90deg, rgba(148,163,184,0.45) 0 4px, transparent 4px 9px); border-radius: 4px; }
-.sp-wave.on { background: repeating-linear-gradient(90deg, #38BDF8 0 4px, transparent 4px 9px); animation: spWave 1.1s linear infinite; }
-@keyframes spWave { from { background-position: 0 0; } to { background-position: 36px 0; } }
+.sp-media-ctrls { display: flex; align-items: center; gap: 8px; }
+.sp-mbtn {
+  width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,0.08);
+  border: 1px solid var(--border); color: #E0F2FE; font-size: 14px; display: flex; align-items: center; justify-content: center;
+}
+.sp-mbtn.big { width: 40px; height: 40px; background: var(--accent); color: #111; font-size: 18px; border: none; }
+.sp-media-prog { flex: 1; display: flex; align-items: center; }
+.sp-prog-bg { width: 100%; height: 5px; border-radius: 5px; background: rgba(255,255,255,0.1); overflow: hidden; }
+.sp-prog-fill { height: 100%; width: 0%; background: #38BDF8; transition: width 0.3s; }
 
 /* Dikey Ayar Kartları & Onarma Stilleri */
 .set-menu-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 6px; }
@@ -309,16 +365,12 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 .smc-ttl { font-size: 17px; font-weight: 800; color: var(--text); }
 .smc-sub { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.3; }
 .smc-arr { font-size: 22px; font-weight: 700; color: var(--accent); flex-shrink: 0; padding-left: 4px; }
-
-.perm-given {
-  color: #34D399; font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; gap: 4px;
-}
+.perm-given { color: #34D399; font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; gap: 4px; }
 
 #miniBar { display: none; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 16px; background: var(--surface); border: 1.5px solid var(--accent); }
 .mb-play { width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--accent); color: var(--accent); font-size: 16px; flex-shrink: 0; }
 .mb-info { flex: 1; min-width: 0; }
 
-/* 5'li POI Çubuğu */
 #poiBar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
 .poi-btn { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); font-size: 12px; font-weight: 700; }
 .poi-ico { width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 12px; }
@@ -415,6 +467,8 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
   .card-grid { grid-template-columns: repeat(2, 1fr); grid-auto-rows: 104px; }
   .ch-grid { grid-template-columns: repeat(2, 1fr); }
   .obd-grid { grid-template-columns: repeat(2, 1fr); }
+  .ytm-grid-2x3 { grid-template-columns: repeat(2, 1fr); }
+  .ytm-mood-grid { grid-template-columns: repeat(2, 1fr); }
   #wWidget { order: 3; max-width: none; width: 100%; justify-content: flex-start; }
   #poiBar { grid-template-columns: repeat(5, 1fr); gap: 4px; }
   .poi-btn { flex-direction: column; gap: 3px; font-size: 10px; padding: 7px 2px; }
@@ -422,7 +476,10 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
   .tv-split.playing .tv-vid-col { flex: 0 0 auto; }
   .tv-split.playing .tv-vid-col .vid-box { height: 210px; flex: none; }
   .tv-split.playing .tv-ch-col { flex: 1; border-left: none; padding-left: 0; }
-  .sp-body { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto; }
+  .sp-drive-layout { grid-template-columns: 1fr; grid-template-rows: auto auto; }
+  .sp-drive-right { width: 100%; }
+  .sp-trip-card { max-width: none; }
+  .sp-analog-layout { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto; }
   .sp-stage { grid-column: 1 / 3; order: -1; }
   .sp-side { flex-direction: row; height: auto; }
   .sp-stat { flex: 1; padding: 10px 12px; }
