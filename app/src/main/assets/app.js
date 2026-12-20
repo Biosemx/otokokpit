@@ -3,22 +3,22 @@ const EQ_FREQ = ['31', '62', '125', '250', '500', '1K', '2K', '4K', '8K', '16K']
 const DEFAULT_HIDDEN = ['mirror', 'phone_apps'];
 
 const DASH_DEFS = [
-  { id: 'getz', ico: '🚘', lbl: 'Getz', sub: 'OBD2 & VGT' },
-  { id: 'tv', ico: '📺', lbl: 'TV', sub: 'Canlı Yayın' },
-  { id: 'yt', ico: '▶️', lbl: 'YouTube', sub: 'Video' },
-  { id: 'ytm', ico: '🎵', lbl: 'YT Müzik', sub: 'Müzik' },
-  { id: 'radio', ico: '📻', lbl: 'Radyo', sub: 'Canlı Radyo' },
-  { id: 'media', ico: '🎬', lbl: 'Medya', sub: 'Telefon' },
-  { id: 'web', ico: '🌐', lbl: 'Web', sub: 'Tarayıcı' },
-  { id: 'tod', ico: '⚽', lbl: 'TOD', sub: 'Spor & TV' },
-  { id: 'nav', ico: '🧭', lbl: 'Yol Tarifi', sub: 'Navigasyon' },
-  { id: 'park', ico: '🅿️', lbl: 'Arabam nerede?', sub: 'Park Konumu' },
-  { id: 'fav', ico: '❤️', lbl: 'Favoriler', sub: 'Kayıtlılar' },
-  { id: 'short', ico: '⚡', lbl: 'Kısayollar', sub: 'Özel Bağlantı' },
-  { id: 'settings', ico: '⚙️', lbl: 'Ayarlar', sub: 'Kokpit & Sistem' },
-  { id: 'eq', ico: '🎛️', lbl: 'Ekolayzır', sub: '10 Bant Ses' },
-  { id: 'mirror', ico: '🪞', lbl: 'Ekran Yansıtma', sub: 'Mirror Modu' },
-  { id: 'phone_apps', ico: '📱', lbl: 'Telefon Uygulamaları', sub: 'Uygulamalar' }
+  { id: 'getz', ico: '🚗', lbl: 'Getz', sub: 'OBD2, VGT Test ve Arıza', tint: 'rgba(16, 85, 62, 0.52)', icoBg: 'rgba(16, 185, 129, 0.25)' },
+  { id: 'tv', ico: '📺', lbl: 'TV', sub: 'Canlı TV ve IPTV', tint: 'rgba(110, 82, 28, 0.48)', icoBg: 'rgba(217, 180, 91, 0.24)' },
+  { id: 'yt', ico: '▶️', lbl: 'YouTube', sub: 'Video izle', tint: 'rgba(120, 28, 32, 0.50)', icoBg: 'rgba(239, 68, 68, 0.26)' },
+  { id: 'ytm', ico: '🎵', lbl: 'YT Müzik', sub: 'music.youtube.com', tint: 'rgba(122, 62, 18, 0.50)', icoBg: 'rgba(249, 115, 22, 0.24)' },
+  { id: 'radio', ico: '📻', lbl: 'Radyo', sub: 'İnternet Radyoları', tint: 'rgba(18, 86, 78, 0.52)', icoBg: 'rgba(20, 184, 166, 0.24)' },
+  { id: 'media', ico: '🎬', lbl: 'Medya', sub: 'Telefondaki video ve müzikler', tint: 'rgba(72, 42, 120, 0.50)', icoBg: 'rgba(139, 92, 246, 0.24)' },
+  { id: 'web', ico: '🌐', lbl: 'Web', sub: 'Tarayıcı ve Medya', tint: 'rgba(20, 68, 120, 0.50)', icoBg: 'rgba(59, 130, 246, 0.24)' },
+  { id: 'tod', ico: '⚽', lbl: 'TOD', sub: 'todtv.com.tr', tint: 'rgba(16, 72, 54, 0.55)', icoBg: 'transparent' },
+  { id: 'nav', ico: '🧭', lbl: 'Yol Tarifi', sub: 'Ev, iş ve kayıtlı yerler', tint: 'rgba(24, 82, 52, 0.50)', icoBg: 'rgba(34, 197, 94, 0.22)' },
+  { id: 'park', ico: '🅿️', lbl: 'Arabam nerede?', sub: 'Park yeri kaydı & rota', tint: 'rgba(24, 72, 68, 0.50)', icoBg: 'rgba(16, 185, 129, 0.22)' },
+  { id: 'fav', ico: '❤️', lbl: 'Favoriler', sub: 'Kayıtlı kanal & şarkılar', tint: 'rgba(105, 28, 56, 0.48)', icoBg: 'rgba(244, 63, 94, 0.22)' },
+  { id: 'short', ico: '⚡', lbl: 'Kısayollar', sub: 'Özel web bağlantıları', tint: 'rgba(92, 74, 24, 0.48)', icoBg: 'rgba(245, 158, 11, 0.22)' },
+  { id: 'settings', ico: '⚙️', lbl: 'Ayarlar', sub: 'Kokpit & sistem', tint: 'rgba(42, 52, 72, 0.52)', icoBg: 'rgba(148, 163, 184, 0.20)' },
+  { id: 'eq', ico: '🎛️', lbl: 'Ekolayzır', sub: '10 bant ses & bas', tint: 'rgba(64, 46, 112, 0.50)', icoBg: 'rgba(168, 85, 247, 0.22)' },
+  { id: 'mirror', ico: '🪞', lbl: 'Ekran Yansıtma', sub: 'Mirror Modu', tint: 'rgba(30, 60, 96, 0.48)', icoBg: 'rgba(56, 189, 248, 0.22)' },
+  { id: 'phone_apps', ico: '📱', lbl: 'Telefon Uygulamaları', sub: 'Uygulamalar', tint: 'rgba(45, 65, 85, 0.48)', icoBg: 'rgba(148, 163, 184, 0.22)' }
 ];
 
 var prefs = {};
@@ -43,10 +43,9 @@ var favItemsCache = [];
 var phoneAppsCache = [];
 
 var activeRadioCat = 'tr';
-var activeVideoSource = null; // { type: 'tv'|'yt'|'local', id, title, url, logo }
+var activeVideoSource = null;
 
-/* Kadran & Yolculuk Durumu */
-var spMode = 1; // Varsayılan: NFS Underground
+var spMode = 1;
 var spOpen = false;
 var spDemoRunning = false;
 var spDemoTimer = null;
@@ -118,9 +117,7 @@ function copyText(txt) {
   }
 }
 
-function copyUrl() {
-  copyText('http://127.0.0.1:8765');
-}
+function copyUrl() { copyText('http://127.0.0.1:8765'); }
 
 function hostCall(fn, arg) {
   if (window.AndroidHost && typeof window.AndroidHost[fn] === 'function') {
@@ -131,9 +128,7 @@ function hostCall(fn, arg) {
   }
 }
 
-function reqHostPerm(group) {
-  hostCall('requestPerms', group);
-}
+function reqHostPerm(group) { hostCall('requestPerms', group); }
 
 function cfgGet(key, def) {
   return typeof eGet === 'function' ? eGet(key, def) : def;
@@ -163,7 +158,7 @@ async function savePrefs(patch) {
 
 function applyExtraUiToggles() {
   const rail = document.getElementById('rail');
-  if (rail) rail.style.display = cfgGet('showLeftMenu', false) ? 'flex' : 'flex';
+  if (rail) rail.style.display = cfgGet('showLeftMenu', false) ? 'flex' : 'none';
   const shell = document.getElementById('shell');
   if (shell) shell.style.paddingLeft = cfgGet('aaBetaBar', false) ? '14px' : '0';
   const poi = document.getElementById('poiBar');
@@ -200,9 +195,7 @@ async function initApp() {
   fetch('/api/greet/auto').catch(() => {});
 }
 
-window.onAndroidReady = function () {
-  pollState();
-};
+window.onAndroidReady = function () { pollState(); };
 
 window.kokpitBack = function () {
   if (document.getElementById('modalBg')?.classList.contains('show')) { closeModal(); return true; }
@@ -219,17 +212,12 @@ function initViewSwipeNav() {
   const vb = document.getElementById('viewBox');
   if (!vb) return;
   let sx = 0, sy = 0;
-  vb.addEventListener('touchstart', e => {
-    sx = e.touches[0].clientX;
-    sy = e.touches[0].clientY;
-  }, { passive: true });
+  vb.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
   vb.addEventListener('touchend', e => {
     if (!cfgGet('swipeNav', true)) return;
     const dx = e.changedTouches[0].clientX - sx;
     const dy = e.changedTouches[0].clientY - sy;
-    if (dx > 95 && Math.abs(dy) < 55 && curView !== 'home') {
-      window.kokpitBack();
-    }
+    if (dx > 95 && Math.abs(dy) < 55 && curView !== 'home') window.kokpitBack();
   }, { passive: true });
 }
 
@@ -246,7 +234,8 @@ function updateClockAndGreet() {
   setTxt('greetTxt', name ? `${selam}, ${name}` : selam);
 
   const dateStr = now.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
-  setTxt('hdrSub', `${dateStr} • ${st.obdStatus || 'Getz 1.5 CRDi VGT'}`);
+  const nowPlay = st.radioPlaying && st.activeRadioName && st.activeRadioName !== 'Seçilmedi' ? ` • Şimdi: ${st.activeRadioName}` : '';
+  setTxt('hdrSub', `${dateStr}${nowPlay}`);
 }
 
 async function pollState() {
@@ -259,8 +248,8 @@ async function pollState() {
 
 function applyLiveState(s) {
   applyExtraUiToggles();
+  updateClockAndGreet();
 
-  // Sesli Asistan & Mikrofon
   const mic1 = document.getElementById('btnMic');
   const mic2 = document.getElementById('railMic');
   const listening = s.voiceState === 'listening' || s.voiceState === 'processing';
@@ -277,23 +266,17 @@ function applyLiveState(s) {
         : `${s.lastTranscript ? '🗣️ ' + s.lastTranscript + ' • ' : ''}${reply}`;
       aiBar.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(txt)}</span><button class="s-btn" style="padding:3px 8px;font-size:11px" onclick="document.getElementById('aiBar').classList.remove('show')">✕</button>`;
       aiBar.classList.add('show');
-    } else {
-      aiBar.classList.remove('show');
-    }
+    } else aiBar.classList.remove('show');
   }
 
-  // Uyarılar
   const ab = document.getElementById('alertBar');
   if (ab) {
     if (s.alerts && s.alerts.length) {
       ab.innerHTML = '⚠️ ' + esc(s.alerts.join(' • '));
       ab.classList.add('show');
-    } else {
-      ab.classList.remove('show');
-    }
+    } else ab.classList.remove('show');
   }
 
-  // Hava Durumu
   setTxt('wCity', s.city || 'Konum alınıyor...');
   setTxt('wTemp', (s.weatherTemp || '--') + '°');
   setTxt('wDesc', s.weatherDesc || 'Güncelleniyor');
@@ -303,7 +286,6 @@ function applyLiveState(s) {
     wIco.textContent = wc === 0 ? '☀️' : wc <= 3 ? '⛅' : wc <= 48 ? '🌫️' : wc <= 67 ? '🌧️' : wc <= 77 ? '❄️' : '⛈️';
   }
 
-  // Medya & Üst Medya Barı
   const hasMedia = (s.activeMediaType && s.activeMediaType !== 'none') || s.radioPlaying;
   const title = s.activeRadioName && s.activeRadioName !== 'Seçilmedi' ? s.activeRadioName : 'Seçilmedi';
   const sub = s.activeMediaSub || (s.radioPlaying ? 'Canlı Yayın' : 'Duraklatıldı');
@@ -340,7 +322,6 @@ function applyLiveState(s) {
   setTxt('spMediaSub', hasMedia ? sub : 'Canlı yayın veya müzik');
   setTxt('spPlayBtn', s.radioPlaying ? '⏸' : '▶');
 
-  // Favori Kalp Durumu (#ldFav ve #fpFav)
   const curType = s.activeMediaType === 'tv' ? 'tv' : (s.activeRadioId && s.activeRadioId.startsWith('rb_') ? 'radio_url' : (s.activeMediaType || 'radio'));
   const curIsFav = !!(s.activeRadioId && (isFav(curType, s.activeRadioId) || isFav('radio', s.activeRadioId) || isFav('radio_url', s.activeRadioId)));
   const ldFav = document.getElementById('ldFav');
@@ -363,7 +344,6 @@ function applyLiveState(s) {
 
   document.getElementById('miniBar')?.classList.toggle('has-media', !!hasMedia);
 
-  // Yolculuk İstatistikleri
   const nowMs = Date.now();
   const dtSec = Math.min(2.5, Math.max(0.1, (nowMs - tripStats.lastMs) / 1000));
   tripStats.lastMs = nowMs;
@@ -374,7 +354,6 @@ function applyLiveState(s) {
     if (spd > tripStats.maxSpd) tripStats.maxSpd = spd;
   }
 
-  // Hızda Video Güvenlik Kilidi
   if (prefs.hideVideoSpeed && spd >= 20 && activeVideoSource) {
     if (activeVideoSource.type === 'tv') {
       const src = activeVideoSource;
@@ -387,12 +366,10 @@ function applyLiveState(s) {
     }
   }
 
-  // Sesli Komut Tetikleyicileri
   if (s.pendingActionId && s.pendingActionId !== lastPendingActionId) {
     lastPendingActionId = s.pendingActionId;
-    if (s.pendingUrl) {
-      openExternalSite(s.pendingUrl);
-    } else if (s.pendingTab !== undefined && s.pendingTab !== null) {
+    if (s.pendingUrl) openExternalSite(s.pendingUrl);
+    else if (s.pendingTab !== undefined && s.pendingTab !== null) {
       const map = { 0: 'home', 1: 'getz', 2: 'tv', 3: 'yt', 4: 'radio', 5: 'media', 6: 'ytm', 7: 'web', 8: 'nav', 9: 'park', 10: 'settings' };
       if (map[s.pendingTab] && !(s.pendingTab === 0 && curView === 'home')) goView(map[s.pendingTab]);
     }
@@ -478,16 +455,25 @@ function renderHome() {
       </div>` : '';
 
     let sub = d.sub;
-    if (id === 'getz' && st.obdStatus) sub = st.coolantTemp ? `${st.coolantTemp}°C • ${st.voltage || 0}V` : st.obdStatus;
+    if (id === 'getz' && st.obdStatus && !st.obdStatus.includes('Seçilmedi')) sub = st.coolantTemp ? `${st.coolantTemp}°C • ${st.voltage || 0}V` : st.obdStatus;
     if (id === 'radio' && st.radioPlaying && st.activeMediaType === 'radio') sub = st.activeRadioName;
     if (id === 'park' && st.parkSaved) sub = st.parkDistM >= 0 ? `${st.parkDistM} m uzakta` : 'Konum kayıtlı';
 
-    return `<button class="dash-card${isHidden ? ' passive' : ''}" onclick="${dashEditMode ? `toggleDashHidden('${id}')` : `openDashItem('${id}')`}">
+    return `<div class="dash-card${isHidden ? ' passive' : ''}${id === 'tod' ? ' tod-card' : ''}"
+      style="--dc-tint:${d.tint};--dc-ico-bg:${d.icoBg}"
+      role="button" tabindex="0"
+      onclick="${dashEditMode ? `toggleDashHidden('${id}')` : `openDashItem('${id}')`}">
       ${editControls}
-      <div class="dc-ico">${d.ico}</div>
-      <div class="dc-lbl">${esc(d.lbl)}</div>
-      <div class="dc-sub">${esc(sub)}</div>
-    </button>`;
+      <div class="dc-top">
+        <div class="dc-ico">${id === 'tod' ? '<span class="tod-txt">TOD</span>' : d.ico}</div>
+        ${!dashEditMode ? '<span class="dc-go">›</span>' : ''}
+      </div>
+      <div class="dc-bot">
+        <div class="dc-lbl">${esc(d.lbl)}</div>
+        <div class="dc-sub">${esc(sub)}</div>
+      </div>
+      <div class="dc-wm">${id === 'tod' ? '' : d.ico}</div>
+    </div>`;
   }).join('');
   box.innerHTML = `<div class="dash-grid">${cards}</div>`;
 }
@@ -596,10 +582,7 @@ function updateGetzLive(s) {
 
 function toggleObdDemo() {
   const next = !st.demoMode;
-  fetch(`/api/demo?on=${next ? 1 : 0}`).then(() => {
-    toast(next ? 'OBD Demo açıldı' : 'OBD Demo kapatıldı');
-    pollState();
-  });
+  fetch(`/api/demo?on=${next ? 1 : 0}`).then(() => { toast(next ? 'OBD Demo açıldı' : 'OBD Demo kapatıldı'); pollState(); });
 }
 
 function confirmClearDtc() {
@@ -634,9 +617,7 @@ function renderRadioView() {
 }
 
 function setActiveRadioChip(cat) {
-  document.querySelectorAll('#radCatChips .chip').forEach(c => {
-    c.classList.toggle('on', c.dataset.cat === cat);
-  });
+  document.querySelectorAll('#radCatChips .chip').forEach(c => c.classList.toggle('on', c.dataset.cat === cat));
 }
 
 async function openRadioCat(cat, q = '') {
@@ -667,10 +648,7 @@ async function openRadioCat(cat, q = '') {
       type: 'radio_url', id: r.id || ('rb_' + i), name: r.name || 'Radyo',
       url: r.url || '', logo: r.logo || '', sub: r.country || r.tags || 'İnternet Radyosu', tags: r.tags || ''
     }));
-    if (!radioItemsCache.length) {
-      listEl.innerHTML = '<small style="color:var(--muted)">İstasyon bulunamadı.</small>';
-      return;
-    }
+    if (!radioItemsCache.length) { listEl.innerHTML = '<small style="color:var(--muted)">İstasyon bulunamadı.</small>'; return; }
     listEl.innerHTML = radioItemsCache.map((r, i) => {
       const playing = st.radioPlaying && st.activeRadioId === r.id;
       const fav = isFav('radio_url', r.id);
@@ -680,9 +658,7 @@ async function openRadioCat(cat, q = '') {
         <button class="fav-ico${fav ? ' on' : ''}" onclick="event.stopPropagation();toggleRadioFavIdx(${i})">${fav ? '♥' : '♡'}</button>
       </div>`;
     }).join('');
-  } catch (e) {
-    listEl.innerHTML = '<small style="color:var(--muted)">Radyo listesi alınamadı.</small>';
-  }
+  } catch (e) { listEl.innerHTML = '<small style="color:var(--muted)">Radyo listesi alınamadı.</small>'; }
 }
 
 async function openRadioCountries() {
@@ -722,11 +698,8 @@ async function openRadioTags() {
 function playRadioByIdx(i) {
   const r = radioItemsCache[i];
   if (!r) return;
-  if (r.type === 'radio') {
-    fetch(`/api/radio/play?id=${encodeURIComponent(r.id)}`).then(() => { pollState(); openRadioCat('tr'); });
-  } else {
-    fetch(`/api/radio/playUrl?id=${encodeURIComponent(r.id)}&name=${encodeURIComponent(r.name)}&url=${encodeURIComponent(r.url)}&logo=${encodeURIComponent(r.logo)}&sub=${encodeURIComponent(r.sub)}`).then(pollState);
-  }
+  if (r.type === 'radio') fetch(`/api/radio/play?id=${encodeURIComponent(r.id)}`).then(() => { pollState(); openRadioCat('tr'); });
+  else fetch(`/api/radio/playUrl?id=${encodeURIComponent(r.id)}&name=${encodeURIComponent(r.name)}&url=${encodeURIComponent(r.url)}&logo=${encodeURIComponent(r.logo)}&sub=${encodeURIComponent(r.sub)}`).then(pollState);
 }
 
 function toggleRadioFavIdx(i) {
@@ -773,13 +746,8 @@ async function refreshTvList() {
 function drawTvGrid(q) {
   const g = document.getElementById('tvGrid');
   if (!g) return;
-  const list = tvChannelsCache
-    .map((c, idx) => ({ ...c, _idx: idx }))
-    .filter(c => !q || c.name.toLowerCase().includes(q.toLowerCase()));
-  if (!list.length) {
-    g.innerHTML = '<small style="color:var(--muted)">Kanal bulunamadı.</small>';
-    return;
-  }
+  const list = tvChannelsCache.map((c, idx) => ({ ...c, _idx: idx })).filter(c => !q || c.name.toLowerCase().includes(q.toLowerCase()));
+  if (!list.length) { g.innerHTML = '<small style="color:var(--muted)">Kanal bulunamadı.</small>'; return; }
   g.innerHTML = list.map(c => {
     const fav = isFav('tv', c.id);
     const playing = st.activeMediaType === 'tv' && st.activeRadioId === c.id;
@@ -876,9 +844,7 @@ async function searchYt(audioOnly) {
         <div class="ch-logo">${it.thumb ? `<img src="${esc(it.thumb)}">` : '▶️'}</div>
         <div class="ch-meta"><div class="ch-name">${esc(it.title)}</div><div class="ch-info">${esc(it.channel || 'YouTube')}</div></div>
       </div>`).join('');
-  } catch (e) {
-    if (resEl) resEl.innerHTML = '<small style="color:var(--muted)">Arama hatası.</small>';
-  }
+  } catch (e) { if (resEl) resEl.innerHTML = '<small style="color:var(--muted)">Arama hatası.</small>'; }
 }
 
 async function playYtIdx(idx, audioOnly) {
@@ -940,11 +906,7 @@ function mountVideoStage(src) {
     hlsInst.on(Hls.Events.ERROR, (_, data) => {
       if (data.fatal) {
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hlsInst.recoverMediaError();
-        else {
-          destroyHls();
-          vid.src = src.url;
-          vid.play().catch(() => {});
-        }
+        else { destroyHls(); vid.src = src.url; vid.play().catch(() => {}); }
       }
     });
   } else {
@@ -961,9 +923,7 @@ function switchTvAudioOnly() {
   toast('Ses moduna geçildi 🔊');
 }
 
-function destroyHls() {
-  if (hlsInst) { try { hlsInst.destroy(); } catch (e) {} hlsInst = null; }
-}
+function destroyHls() { if (hlsInst) { try { hlsInst.destroy(); } catch (e) {} hlsInst = null; } }
 
 function closeActiveVideo() {
   destroyHls();
@@ -997,10 +957,7 @@ async function loadLocalMediaTab(type) {
   try {
     const res = await (await fetch(`/api/media/list?type=${type}`)).json();
     localMediaCache = res.items || [];
-    if (!localMediaCache.length) {
-      el.innerHTML = '<small style="color:var(--muted)">Dosya bulunamadı (Medya izni verin).</small>';
-      return;
-    }
+    if (!localMediaCache.length) { el.innerHTML = '<small style="color:var(--muted)">Dosya bulunamadı (Medya izni verin).</small>'; return; }
     el.innerHTML = localMediaCache.map((it, i) => `
       <div class="ch-card" onclick="playLocalIdx(${i},'${type}')">
         <div class="ch-logo">${type === 'audio' ? '🎵' : '🎬'}</div>
@@ -1012,11 +969,8 @@ async function loadLocalMediaTab(type) {
 function playLocalIdx(i, type) {
   const it = localMediaCache[i];
   if (!it) return;
-  if (type === 'audio') {
-    fetch(`/api/media/playAudio?id=${it.id}&title=${encodeURIComponent(it.title)}`).then(pollState);
-  } else {
-    playVideoInView('local', String(it.id), it.title, `/api/media/stream?type=video&id=${it.id}`, '');
-  }
+  if (type === 'audio') fetch(`/api/media/playAudio?id=${it.id}&title=${encodeURIComponent(it.title)}`).then(pollState);
+  else playVideoInView('local', String(it.id), it.title, `/api/media/stream?type=video&id=${it.id}`, '');
 }
 
 function renderWebView() {
@@ -1203,9 +1157,7 @@ async function renderPhoneAppsView() {
         <div class="ch-logo">📱</div>
         <div class="ch-meta"><div class="ch-name">${esc(a.name)}</div><div class="ch-info">${esc(a.pkg)}</div></div>
       </div>`).join('');
-  } catch (e) {
-    document.getElementById('paGrid').innerHTML = '<small style="color:var(--muted)">Uygulamalar alınamadı.</small>';
-  }
+  } catch (e) { document.getElementById('paGrid').innerHTML = '<small style="color:var(--muted)">Uygulamalar alınamadı.</small>'; }
 }
 
 function renderMirrorView() {
@@ -1224,51 +1176,27 @@ function renderMirrorView() {
 }
 
 /* ============ MEDYA & SES KONTROLLERİ ============ */
-function triggerVoice() {
-  fetch('/api/voice/start').then(() => pollState());
-}
-
-function refreshWeather() {
-  toast('Hava durumu güncelleniyor...');
-  fetch('/api/weather/refresh').then(() => setTimeout(pollState, 1200));
-}
-
+function triggerVoice() { fetch('/api/voice/start').then(() => pollState()); }
+function refreshWeather() { toast('Hava durumu güncelleniyor...'); fetch('/api/weather/refresh').then(() => setTimeout(pollState, 1200)); }
 function mediaToggle() {
   const v = document.getElementById('kralVid');
-  if (v && activeVideoSource) {
-    if (v.paused) v.play(); else v.pause();
-    return;
-  }
+  if (v && activeVideoSource) { if (v.paused) v.play(); else v.pause(); return; }
   fetch('/api/media/toggle').then(() => setTimeout(pollState, 180));
 }
-
-function mediaSkip(dir) {
-  fetch(`/api/media/skip?dir=${dir}`).then(() => setTimeout(pollState, 250));
-}
-
+function mediaSkip(dir) { fetch(`/api/media/skip?dir=${dir}`).then(() => setTimeout(pollState, 250)); }
 function mediaSeek(sec) {
   const v = document.getElementById('kralVid');
   if (v) { v.currentTime = Math.max(0, v.currentTime + sec); return; }
   fetch(`/api/media/seek?sec=${sec}`);
 }
-
-function stopMedia() {
-  closeActiveVideo();
-  fetch('/api/radio/stop').then(() => { toast('Medya durduruldu'); pollState(); });
-}
-
+function stopMedia() { closeActiveVideo(); fetch('/api/radio/stop').then(() => { toast('Medya durduruldu'); pollState(); }); }
 function openChannelsFromDock() {
   if (st.activeMediaType === 'tv') goView('tv');
   else if (st.activeMediaType === 'yt') goView('ytm');
   else if (st.activeMediaType === 'local') goView('media');
   else goView('radio');
 }
-
-function dockOpenClick() {
-  if (st.activeMediaType === 'tv') goView('tv');
-  else openFullPlayer();
-}
-
+function dockOpenClick() { if (st.activeMediaType === 'tv') goView('tv'); else openFullPlayer(); }
 function openFullPlayer() { document.getElementById('fullPlayer')?.classList.add('show'); }
 function closeFullPlayer() { document.getElementById('fullPlayer')?.classList.remove('show'); }
 
@@ -1321,9 +1249,7 @@ function initSpeedoSwipe() {
   }, { passive: true });
 }
 
-function stepSpeedoMode(dir) {
-  setSpeedoMode((spMode + dir + 5) % 5);
-}
+function stepSpeedoMode(dir) { setSpeedoMode((spMode + dir + 5) % 5); }
 
 function setSpeedoMode(m) {
   spMode = ((m % 5) + 5) % 5;
@@ -1349,35 +1275,23 @@ function buildSegmentBar() {
   segs.innerHTML = Array.from({ length: 24 }, () => '<div class="sp-seg"></div>').join('');
 }
 
-function updateSpeedoLive(s) {
-  if (!spOpen) return;
-  renderGaugeFrame(s);
-}
+function updateSpeedoLive(s) { if (spOpen) renderGaugeFrame(s); }
 
 function getDemoSample() {
   const p = (spDemoTick % 120) / 120;
   const wave = Math.sin(p * Math.PI);
   const speed = Math.round(wave * 195);
   const rpm = Math.round(850 + ((speed % 38) / 38) * 3250 + wave * 1150);
-  return {
-    speed, rpm, coolantTemp: 89, mapKpa: Math.round(102 + wave * 135),
-    obdStatus: 'TEST GAZI AKTİF', hasRealGps: true, city: st.city || 'Test Sürüşü'
-  };
+  return { speed, rpm, coolantTemp: 89, mapKpa: Math.round(102 + wave * 135), obdStatus: 'TEST GAZI AKTİF', hasRealGps: true, city: st.city || 'Test Sürüşü' };
 }
 
 function toggleGaugeDemo() {
   spDemoRunning = !spDemoRunning;
   const btn = document.getElementById('spTestGasBtn');
-  if (btn) {
-    btn.classList.toggle('active', spDemoRunning);
-    btn.textContent = spDemoRunning ? '⏹ Durdur' : '▶ Test';
-  }
+  if (btn) { btn.classList.toggle('active', spDemoRunning); btn.textContent = spDemoRunning ? '⏹ Durdur' : '▶ Test'; }
   if (spDemoRunning) {
     spDemoTick = 0;
-    spDemoTimer = setInterval(() => {
-      spDemoTick++;
-      renderGaugeFrame(getDemoSample());
-    }, 55);
+    spDemoTimer = setInterval(() => { spDemoTick++; renderGaugeFrame(getDemoSample()); }, 55);
   } else {
     clearInterval(spDemoTimer);
     spDemoTimer = null;
@@ -1387,24 +1301,15 @@ function toggleGaugeDemo() {
 
 function svgFaceDefs(cfg) {
   if (cfg.face === 'carbon') {
-    return `<pattern id="gFacePat" width="10" height="10" patternUnits="userSpaceOnUse">
-      <rect width="10" height="10" fill="#0A0E16"/>
-      <path d="M0 0h5v5H0zM5 5h5v5H5z" fill="#131926"/>
-    </pattern>`;
+    return `<pattern id="gFacePat" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="#0A0E16"/><path d="M0 0h5v5H0zM5 5h5v5H5z" fill="#131926"/></pattern>`;
   }
   if (cfg.face === 'metal') {
-    return `<linearGradient id="gFacePat" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1E2738"/><stop offset="50%" stop-color="#101520"/><stop offset="100%" stop-color="#1A2232"/>
-    </linearGradient>`;
+    return `<linearGradient id="gFacePat" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1E2738"/><stop offset="50%" stop-color="#101520"/><stop offset="100%" stop-color="#1A2232"/></linearGradient>`;
   }
   if (cfg.face === 'glass') {
-    return `<radialGradient id="gFacePat" cx="50%" cy="35%" r="65%">
-      <stop offset="0%" stop-color="#182840"/><stop offset="100%" stop-color="#070B12"/>
-    </radialGradient>`;
+    return `<radialGradient id="gFacePat" cx="50%" cy="35%" r="65%"><stop offset="0%" stop-color="#182840"/><stop offset="100%" stop-color="#070B12"/></radialGradient>`;
   }
-  return `<radialGradient id="gFacePat" cx="50%" cy="50%" r="55%">
-    <stop offset="0%" stop-color="#0B0F17"/><stop offset="100%" stop-color="#030508"/>
-  </radialGradient>`;
+  return `<radialGradient id="gFacePat" cx="50%" cy="50%" r="55%"><stop offset="0%" stop-color="#0B0F17"/><stop offset="100%" stop-color="#030508"/></radialGradient>`;
 }
 
 function renderGaugeFrame(s) {
@@ -1427,11 +1332,9 @@ function renderGaugeFrame(s) {
     Array.from(segWrap.children).forEach((el, idx) => {
       if (idx < activeCount) {
         const col = idx > 19 ? '#EF4444' : idx > 13 ? '#F59E0B' : cfg.accent;
-        el.style.background = col;
-        el.style.boxShadow = `0 0 8px ${col}`;
+        el.style.background = col; el.style.boxShadow = `0 0 8px ${col}`;
       } else {
-        el.style.background = 'rgba(255,255,255,0.08)';
-        el.style.boxShadow = 'none';
+        el.style.background = 'rgba(255,255,255,0.08)'; el.style.boxShadow = 'none';
       }
     });
   }
@@ -1450,7 +1353,6 @@ function renderGaugeFrame(s) {
 
   const gear = spd === 0 ? 'N' : spd < 32 ? '1' : spd < 64 ? '2' : spd < 102 ? '3' : spd < 145 ? '4' : '5';
 
-  // Mod 0: MolaDrive
   if (spMode === 0) {
     const arc = document.getElementById('spArcProgress');
     if (arc) {
@@ -1464,7 +1366,6 @@ function renderGaugeFrame(s) {
   const fontStyle = cfg.font === 'italic' ? 'font-style:italic;font-weight:900;' : cfg.font === 'tech' ? 'letter-spacing:2px;font-weight:900;' : 'font-weight:900;';
   const faceDefs = svgFaceDefs(cfg);
 
-  // Mod 1-3: NFS Underground / Pro Street Carbon / JDM Drift
   if (spMode >= 1 && spMode <= 3) {
     const wrap = document.getElementById('spNfsWrap');
     if (!wrap) return;
@@ -1478,26 +1379,20 @@ function renderGaugeFrame(s) {
     let barsSvg = '';
     for (let i = 0; i < totalBars; i++) {
       const ang = (startDeg + (i / (totalBars - 1)) * spanDeg) * Math.PI / 180;
-      const r1 = spMode === 2 ? 100 : 105;
-      const r2 = spMode === 2 ? 124 : 122;
+      const r1 = spMode === 2 ? 100 : 105, r2 = spMode === 2 ? 124 : 122;
       const x1 = 140 + Math.sin(ang) * r1, y1 = 140 - Math.cos(ang) * r1;
       const x2 = 140 + Math.sin(ang) * r2, y2 = 140 - Math.cos(ang) * r2;
-      const redCut = Math.floor(totalBars * 0.8);
-      const warnCut = Math.floor(totalBars * 0.62);
+      const redCut = Math.floor(totalBars * 0.8), warnCut = Math.floor(totalBars * 0.62);
       const col = i < litBars ? (i >= redCut ? '#EF4444' : i >= warnCut ? '#F59E0B' : cfg.accent) : 'rgba(255,255,255,0.1)';
       const sw = spMode === 2 ? 7 : spMode === 3 ? 4 : 5.2;
       barsSvg += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"/>`;
     }
-
     const needleAng = startDeg + Math.min(1, spd / cfg.maxSpd) * spanDeg;
     const ringStyle = spMode === 2 ? 'stroke-dasharray="14 6"' : spMode === 3 ? 'stroke-width="3.5"' : 'stroke-width="2.5"';
 
     wrap.innerHTML = `
       <svg viewBox="0 0 280 280">
-        <defs>
-          ${faceDefs}
-          <filter id="nfsGlow"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-        </defs>
+        <defs>${faceDefs}<filter id="nfsGlow"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
         <circle cx="140" cy="140" r="132" fill="url(#gFacePat)" stroke="${cfg.accent}" ${ringStyle} filter="url(#nfsGlow)"/>
         <circle cx="140" cy="140" r="94" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>
         ${barsSvg}
@@ -1521,7 +1416,6 @@ function renderGaugeFrame(s) {
     return;
   }
 
-  // Mod 4: Analog KRAL VGT 1.5
   const aWrap = document.getElementById('spAnalogWrap');
   if (!aWrap) return;
   const maxS = cfg.maxSpd;
@@ -1540,9 +1434,7 @@ function renderGaugeFrame(s) {
       <defs>${faceDefs}</defs>
       <circle cx="140" cy="140" r="132" fill="url(#gFacePat)" stroke="${cfg.accent}" stroke-width="3"/>
       ${ticks}
-      <g transform="rotate(${nAng.toFixed(1)} 140 140)">
-        <polygon points="136,146 144,146 141,36 139,36" fill="${cfg.needle}"/>
-      </g>
+      <g transform="rotate(${nAng.toFixed(1)} 140 140)"><polygon points="136,146 144,146 141,36 139,36" fill="${cfg.needle}"/></g>
       <circle cx="140" cy="140" r="12" fill="#0F172A" stroke="${cfg.accent}" stroke-width="2.5"/>
       <text x="140" y="186" fill="#F8FAFC" font-size="24" text-anchor="middle" style="${fontStyle}">${spd} <tspan font-size="10" fill="#94A3B8">KM/S</tspan></text>
       ${cfg.showGear ? `<text x="140" y="212" fill="${cfg.accent}" font-size="13" font-weight="900" text-anchor="middle">VİTES ${gear} • ${rpm} RPM</text>` : ''}
@@ -1558,10 +1450,7 @@ function openGaugeCustom() {
   setTxt('spCdSub', MODE_NAMES[spMode]);
   renderGaugeCustomControls();
 }
-
-function closeGaugeCustom() {
-  document.getElementById('spCustomDrawer')?.classList.remove('show');
-}
+function closeGaugeCustom() { document.getElementById('spCustomDrawer')?.classList.remove('show'); }
 
 function renderGaugeCustomControls() {
   const cfg = gaugeCfgs[spMode];
@@ -1576,29 +1465,7 @@ function renderGaugeCustomControls() {
   document.getElementById('gcTogBars')?.classList.toggle('on', !!cfg.showBars);
 }
 
-function setGaugeField(k, v) {
-  gaugeCfgs[spMode][k] = v;
-  saveGaugeConfigs(true);
-  renderGaugeCustomControls();
-  setSpeedoMode(spMode);
-}
-
-function toggleGaugeOpt(k) {
-  gaugeCfgs[spMode][k] = !gaugeCfgs[spMode][k];
-  saveGaugeConfigs(true);
-  renderGaugeCustomControls();
-  renderGaugeFrame(spDemoRunning ? getDemoSample() : st);
-}
-
-function saveGaugeAsDefault() {
-  saveGaugeConfigs(true);
-  toast(`${MODE_NAMES[spMode]} varsayılan kaydedildi ⭐`);
-}
-
-function resetCurrentGaugeCfg() {
-  gaugeCfgs[spMode] = Object.assign({}, GAUGE_DEFAULTS[spMode]);
-  saveGaugeConfigs(true);
-  renderGaugeCustomControls();
-  setSpeedoMode(spMode);
-  toast('Kadran sıfırlandı');
-}
+function setGaugeField(k, v) { gaugeCfgs[spMode][k] = v; saveGaugeConfigs(true); renderGaugeCustomControls(); setSpeedoMode(spMode); }
+function toggleGaugeOpt(k) { gaugeCfgs[spMode][k] = !gaugeCfgs[spMode][k]; saveGaugeConfigs(true); renderGaugeCustomControls(); renderGaugeFrame(spDemoRunning ? getDemoSample() : st); }
+function saveGaugeAsDefault() { saveGaugeConfigs(true); toast(`${MODE_NAMES[spMode]} varsayılan kaydedildi ⭐`); }
+function resetCurrentGaugeCfg() { gaugeCfgs[spMode] = Object.assign({}, GAUGE_DEFAULTS[spMode]); saveGaugeConfigs(true); renderGaugeCustomControls(); setSpeedoMode(spMode); toast('Kadran sıfırlandı'); }
