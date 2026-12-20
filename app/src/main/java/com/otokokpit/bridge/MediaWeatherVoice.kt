@@ -87,6 +87,8 @@ class MediaWeatherVoice(
     @Volatile var pendingTab = 0
     @Volatile var pendingUrl = ""
     @Volatile var pendingActionId = 0L
+    @Volatile var pendingUiCmd = ""
+    @Volatile var pendingUiCmdId = 0L
 
     @Volatile var ytPlayVideoId = ""
     @Volatile var ytPlayVideoUrl = ""
@@ -143,6 +145,7 @@ class MediaWeatherVoice(
         getStats = getObdStats,
         getWeather = { Triple(cityName, weatherDesc, weatherTemp) },
         onUiAction = { tab, url -> pendingTab = tab; pendingUrl = url; pendingActionId = System.currentTimeMillis() },
+        onUiCmd = { cmd -> pendingUiCmd = cmd; pendingUiCmdId = System.currentTimeMillis() },
         onPlayRadio = { playRadio(it) },
         onStopRadio = { stopRadio() },
         onPlayTvByName = { playTvByVoiceName(it) },
@@ -168,6 +171,8 @@ class MediaWeatherVoice(
         pendingTab = 0
         pendingUrl = ""
         pendingActionId = 0L
+        pendingUiCmd = ""
+        pendingUiCmdId = 0L
         ytPlayActionId = 0L
         ytCloseActionId = 0L
         tvPlayActionId = 0L
@@ -220,15 +225,11 @@ class MediaWeatherVoice(
         return try {
             SpeechRecognizer.createSpeechRecognizer(context).apply {
                 setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {
-                        voiceState = "listening"
-                    }
+                    override fun onReadyForSpeech(params: Bundle?) { voiceState = "listening" }
                     override fun onBeginningOfSpeech() {}
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {
-                        voiceState = "processing"
-                    }
+                    override fun onEndOfSpeech() { voiceState = "processing" }
                     override fun onError(error: Int) {
                         mainHandler.removeCallbacks(listenTimeoutRunnable)
                         captureBusy.set(false)
@@ -272,7 +273,6 @@ class MediaWeatherVoice(
                 if (!usedNatural && ttsReady && speechToken == myToken) {
                     tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "oto_$myToken")
                 }
-                // Konuşma tamamen bitene kadar bekle, mikrofon erken açılıp kendi sesini duymasın
                 Thread.sleep(280)
                 val deadline = System.currentTimeMillis() + 14_000L
                 while (isAnySpeaking() && System.currentTimeMillis() < deadline && speechToken == myToken) {
@@ -340,9 +340,7 @@ class MediaWeatherVoice(
 
     fun runOnboardingIntro(): String {
         val msg = "Merhaba kaptan! Ben KRAL sesli asistanın. Size nasıl hitap etmemi istersiniz ve sürüşte hangi tonda konuşayım?"
-        lastAiReply = msg
-        speak(msg)
-        return msg
+        lastAiReply = msg; speak(msg); return msg
     }
 
     fun testAiAssistant(): String {
@@ -358,10 +356,7 @@ class MediaWeatherVoice(
 
     fun downloadVoskModelManual() { setAutoListenMode(true) }
     fun deleteVoskModel(repairHelper: SystemRepairHelper) {
-        setAutoListenMode(false)
-        wakeEngine = null
-        repairHelper.deleteVoskModel()
-        lastAiReply = "Yerel ses paketi silindi."
+        setAutoListenMode(false); wakeEngine = null; repairHelper.deleteVoskModel(); lastAiReply = "Yerel ses paketi silindi."
     }
 
     fun onObdDiagComplete(type: String, summary: String) = diagHelper.onObdDiagComplete(type, summary)
@@ -386,9 +381,7 @@ class MediaWeatherVoice(
                     if (st != null && okUrl != null) {
                         activeRadioName = st.name; radioPlaying = true
                         pool.execute { radioDir.saveWorkingUrl(st.id, okUrl) }
-                    } else if (currentStation == null) {
-                        radioPlaying = true
-                    }
+                    } else if (currentStation == null) radioPlaying = true
                     BridgeService.notifyCarUiChanged()
                 }
             }
@@ -456,17 +449,37 @@ class MediaWeatherVoice(
         }
     }
 
+    private fun normTr(s: String): String = s.lowercase(Locale("tr", "TR"))
+        .replace("ı", "i").replace("ğ", "g").replace("ü", "u")
+        .replace("ş", "s").replace("ö", "o").replace("ç", "c")
+        .replace("bir", "1").replace("iki", "2")
+        .replace(Regex("[^a-z0-9]"), "")
+
     private fun playTvByVoiceName(query: String) {
         pool.execute {
             val list = tvDir.loadChannels(false)
-            val low = query.lowercase(Locale("tr", "TR"))
-            val match = list.firstOrNull { low.contains(it.name.lowercase(Locale("tr", "TR"))) || it.name.lowercase(Locale("tr", "TR")).contains(low) }
+            if (list.isEmpty()) return@execute
+            val qClean = normTr(query.replace(Regex("\\b(aç|izle|kanalı|kanalını|tv|televizyon|tam ekran|yap)\\b", RegexOption.IGNORE_CASE), ""))
+            val match = list.firstOrNull { normTr(it.name) == qClean }
+                ?: list.firstOrNull { qClean.isNotEmpty() && (normTr(it.name).contains(qClean) || qClean.contains(normTr(it.name))) }
                 ?: list.firstOrNull()
             if (match != null) {
                 tvPlayId = match.id; tvPlayName = match.name; tvPlayUrl = match.url; tvPlayLogo = match.logo
                 tvPlayActionId = System.currentTimeMillis()
                 markTvPlaying(match.id, match.name, match.url, match.logo, false)
             }
+        }
+    }
+
+    fun skipTv(delta: Int) {
+        pool.execute {
+            val list = tvDir.loadChannels(false)
+            if (list.isEmpty()) return@execute
+            val idx = list.indexOfFirst { it.id == activeRadioId }.let { if (it < 0) 0 else it }
+            val next = list[(idx + delta + list.size) % list.size]
+            tvPlayId = next.id; tvPlayName = next.name; tvPlayUrl = next.url; tvPlayLogo = next.logo
+            tvPlayActionId = System.currentTimeMillis()
+            markTvPlaying(next.id, next.name, next.url, next.logo, false)
         }
     }
 
