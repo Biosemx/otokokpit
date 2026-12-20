@@ -59,8 +59,9 @@
 
       <div class="hdr-right">
         <span id="clockTxt">--:--</span>
-        <button class="hdr-ico" onclick="openSettings('menu')">⚙️</button>
-        <button id="btnMic" class="hdr-ico mic" onclick="triggerVoice()">🎤</button>
+        <button class="hdr-ico sp-ico" onclick="openSpeedo()" title="Canlı Kadran">🏎️</button>
+        <button class="hdr-ico" onclick="openSettings('menu')" title="Ayarlar">⚙️</button>
+        <button id="btnMic" class="hdr-ico mic" onclick="triggerVoice()" title="Konuş">🎤</button>
       </div>
     </header>
 
@@ -98,6 +99,82 @@
   </main>
 </div>
 
+<!-- Full-Screen Live Speedometer Cockpit (Swipe: Digital <-> Analog) -->
+<div id="speedoOverlay">
+  <div class="sp-top">
+    <div style="display:flex;align-items:center;gap:10px;min-width:0">
+      <button class="back-btn" onclick="closeSpeedo()">←</button>
+      <span id="spClock" class="sp-clock">--:--</span>
+      <span id="spGps" class="sp-gps">KONUM BEKLENİYOR</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px">
+      <button class="sp-reset" onclick="resetTripStats()">🔄 Sıfırla</button>
+      <span id="spMotorPill" class="sp-pill">Motor Kapalı</span>
+    </div>
+  </div>
+
+  <div class="sp-bar-wrap">
+    <div id="spBarSegs" class="sp-segs"></div>
+    <div class="sp-scale"><span>0</span><span>60</span><span>120</span><span>180</span></div>
+  </div>
+
+  <div class="sp-body">
+    <div class="sp-side">
+      <div class="sp-stat">
+        <span class="sp-sl">MESAFE</span>
+        <b id="spDist" class="sp-sv">0,0 <small>km</small></b>
+      </div>
+      <div class="sp-stat">
+        <span class="sp-sl">SÜRE</span>
+        <b id="spDur" class="sp-sv">0 <small>dk</small></b>
+      </div>
+    </div>
+
+    <div id="spStage" class="sp-stage">
+      <button class="sp-arrow left" onclick="setSpeedoMode(0)">‹</button>
+
+      <div id="spModeDig" class="sp-mode">
+        <div id="spDigVal" class="sp-dig-num">--</div>
+        <div class="sp-dig-unit">km/s</div>
+        <div class="sp-brand">KRAL • GETZ 1.5 VGT</div>
+      </div>
+
+      <div id="spModeAna" class="sp-mode" style="display:none">
+        <div id="spAnalogWrap" class="sp-ana-wrap"></div>
+      </div>
+
+      <button class="sp-arrow right" onclick="setSpeedoMode(1)">›</button>
+
+      <div class="sp-dots">
+        <span id="spDot0" class="sp-dot on" onclick="setSpeedoMode(0)"></span>
+        <span id="spDot1" class="sp-dot" onclick="setSpeedoMode(1)"></span>
+      </div>
+    </div>
+
+    <div class="sp-side">
+      <div class="sp-stat">
+        <span class="sp-sl">ORTALAMA</span>
+        <b id="spAvg" class="sp-sv">--</b>
+      </div>
+      <div class="sp-stat">
+        <span class="sp-sl">EN YÜKSEK</span>
+        <b id="spMax" class="sp-sv">--</b>
+      </div>
+    </div>
+  </div>
+
+  <div class="sp-media">
+    <button id="spPlayBtn" class="sp-mbtn" onclick="mediaToggle()">▶</button>
+    <div class="sp-minfo" onclick="closeSpeedo();openChannelsFromDock()">
+      <b id="spMediaTitle">Medya seçilmedi</b>
+      <small id="spMediaSub">Canlı yayın veya müzik</small>
+    </div>
+    <div id="spWave" class="sp-wave"></div>
+    <button class="sp-mbtn" onclick="mediaSkip(1)">⏭</button>
+  </div>
+</div>
+
+<!-- Full-Screen Big Player -->
 <div id="fullPlayer">
   <div class="fp-top">
     <div style="display:flex;align-items:center;gap:12px">
