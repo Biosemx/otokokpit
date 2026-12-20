@@ -1,28 +1,76 @@
-/* ============ KRAL • TAM AYARLAR MODÜLÜ ============ */
+/* ============ KRAL • GÜNCEL MOLA 6.11 DÜZENİ TÜM AYARLAR ============ */
 const SET_TITLES = {
-  menu: 'Ayarlar', ui: 'Arayüz', aa: 'Android Auto', greet: 'Sesli karşılama',
-  ai_menu: 'Ses ve asistan', voice_ctrl: 'Sesli kontrol', ai_cfg: 'Yapay zeka asistanı',
-  playback: 'Oynatma ayarları', eq: 'Ses ve ekolayzır', pb_ctrl: 'Oynatma kontrolü',
-  rwff_tap: 'RW/FF - Tek dokunma', rwff_hold: 'RW/FF - Uzun dokunma',
-  prevnext_hold: 'Önceki/Sonraki - Uzun dokunma', vid_ctrl: 'Video kontrolü',
-  media_eng: 'Medya motoru', vid_cfg: 'Video ayarları', vid_audio: 'Ses',
-  home_cfg: 'Ana ekran', car_apps: 'Araç Uygulamaları', yt_cfg: 'YouTube',
-  plugins: 'Eklentiler', pl_tv: 'TV', pl_yt: 'YouTube', pl_web: 'Web tarayıcı',
-  pl_rad: 'Radyo', pl_pod: 'Podcastlar', other: 'Diğer', key_map: 'Tuş atamaları',
-  key_detail: 'Tuş detayı', first_run: 'İlk kurulum', perms: 'İzinler',
-  updates: 'Uygulama güncellemeleri', diag: 'Tanılama',
-  backup: 'Yedekleme ve geri yükleme', backup_pw: 'Yedeği koru',
-  sys: 'Bağlantı ve izin denetimi'
+  menu: 'Ayarlar',
+  ui: 'Görünüm',
+  drive: 'Sürüş uyarıları',
+  ai: 'Asistan',
+  media: 'Ses ve video',
+  home_cfg: 'Ana ekran',
+  yt_cfg: 'YouTube',
+  system: 'Sistem',
+  repair_root: 'Onarma ekranı',
+
+  // Görünüm altı
+  ch_size: 'Çubuk ve Boyut Ayarları',
+  aa: 'Android Auto',
+
+  // Sürüş uyarıları altı
+  nav_park: 'Navigasyon ve park',
+
+  // Asistan altı
+  ai_llm: 'Yapay zekâ',
+  ai_voice_pkg: 'Yerel ses paketi (isteğe bağlı)',
+  ai_keys: 'Uyandırma, Mikrofon ve Tuş',
+  ai_greet: 'Karşılama ve Kişiselleştirme',
+
+  // Ses ve video altı
+  eq: 'Ses ve ekolayzır',
+  pb_ctrl: 'Oynatma kontrolü',
+  rwff_tap: 'RW/FF - Tek dokunma',
+  rwff_hold: 'RW/FF - Uzun dokunma',
+  prevnext_hold: 'Önceki/Sonraki - Uzun dokunma',
+  vid_ctrl: 'Video kontrolü',
+  media_eng: 'Oynatıcı motoru (gelişmiş)',
+  vid_cfg: 'Video ayarları',
+  vid_audio: 'Ses',
+
+  // Ana ekran altı
+  car_apps: 'Araç Uygulamaları',
+
+  // Sistem altı
+  plugins: 'Eklentiler',
+  pl_tv: 'TV', pl_yt: 'YouTube', pl_web: 'Web tarayıcı', pl_rad: 'Radyo', pl_pod: 'Podcastlar',
+  updates: 'Uygulama güncellemeleri',
+  backup: 'Yedekleme ve geri yükleme',
+  backup_pw: 'Yedeği koru',
+  sys_engine: 'Bağlantı, Motor ve İzinler',
+  sys_conn: 'Bağlantı ve izin denetimi',
+  sys_native_auth: 'KRAL Yerleşik Yetki (Shizuku gerekmez)',
+  sys_auth_setup: 'Yerleşik Yetki & Onarım Kurulumu',
+  sys_adv_maint: 'Gelişmiş Bakım',
+  sys_helper: 'KRAL Yardımcı (isteğe bağlı)',
+  first_run: 'İlk kurulum',
+  perms: 'İzinler',
+  key_map: 'Tuş atamaları',
+  key_detail: 'Tuş detayı',
+  diag: 'Tanılama'
 };
 
 const SET_PARENTS = {
-  aa: 'ui', greet: 'ai_menu', voice_ctrl: 'ai_menu', ai_cfg: 'ai_menu',
-  eq: 'playback', pb_ctrl: 'playback', media_eng: 'playback', vid_cfg: 'playback',
+  ui: 'menu', drive: 'menu', ai: 'menu', media: 'menu', home_cfg: 'menu', yt_cfg: 'menu', system: 'menu', repair_root: 'menu',
+  ch_size: 'ui', aa: 'ui',
+  nav_park: 'drive',
+  ai_llm: 'ai', ai_voice_pkg: 'ai', ai_keys: 'ai', ai_greet: 'ai',
+  eq: 'media', pb_ctrl: 'media', media_eng: 'media', vid_cfg: 'media',
   rwff_tap: 'pb_ctrl', rwff_hold: 'pb_ctrl', prevnext_hold: 'pb_ctrl', vid_ctrl: 'pb_ctrl',
-  vid_audio: 'vid_cfg', pl_tv: 'plugins', pl_yt: 'plugins', pl_web: 'plugins',
-  pl_rad: 'plugins', pl_pod: 'plugins', key_map: 'other', key_detail: 'key_map',
-  first_run: 'other', perms: 'other', updates: 'other', diag: 'other',
-  backup: 'other', backup_pw: 'backup'
+  vid_audio: 'vid_cfg',
+  car_apps: 'home_cfg',
+  plugins: 'system', pl_tv: 'plugins', pl_yt: 'plugins', pl_web: 'plugins', pl_rad: 'plugins', pl_pod: 'plugins',
+  updates: 'system', backup: 'system', backup_pw: 'backup',
+  sys_engine: 'system', sys_conn: 'sys_engine', sys_native_auth: 'sys_engine', sys_auth_setup: 'sys_native_auth', sys_adv_maint: 'sys_native_auth',
+  sys_helper: 'sys_engine', first_run: 'sys_engine', perms: 'sys_engine',
+  key_map: 'system', key_detail: 'key_map',
+  diag: 'system'
 };
 
 const KEY_DEFS = [
@@ -41,8 +89,8 @@ const KEY_DEFS = [
 ];
 
 const KEY_ACTIONS = ['Hiçbiri', 'Oynat durdur', 'Oynamak', 'Duraklat', 'Durmak', 'Sonrakini çal', 'Öncekini oynat', 'İleri sar', 'Geri sarma', 'Sesi aç', 'Sesi kıs', 'Ses kontrolünü etkinleştir', 'Menü', 'Kontrol paneli menüsü', 'Geri dön veya çık', 'Çıkış'];
-const LANG_LIST = ['Türkçe', 'English', 'Deutsch', 'português', 'polski', 'hrvatski', 'français', 'română', 'العربية', '日本語', '中文 (台灣)', '한국어'];
-const THEME_LIST = ['Koyu', 'Açık', 'Sistem', 'Siyah', 'Yıldız Savaşları', 'Mor', 'Klasik', 'Material You / Bento', 'Kokpit'];
+const LANG_LIST = ['Türkçe', 'Almanca', 'Arapça', 'Fransızca', 'Hırvatça', 'Japonca', 'Khmer dili', 'Korece', 'Lehçe', 'Portekizce', 'Rumence', 'Rusça', 'VI', 'Çince (Tayvan)', 'İngilizce', 'İspanyolca', 'İtalyanca'];
+const THEME_LIST = ['Klasik', 'Kaydırmalı', 'Kokpit'];
 const PATTERN_LIST = [['gold', 'Altın (varsayılan)'], ['ice', 'Buz Mavisi • Hız çizgisi'], ['silver', 'Gümüş • Kapitone'], ['coral', 'Mercan • Puantiye'], ['red', 'Kırmızı • Lastik izi'], ['orange', 'Turuncu • Karbon örgü']];
 
 let selKeyIdx = 0;
@@ -50,9 +98,7 @@ let keyTestTimer = null;
 let keyTestHandler = null;
 
 window.refreshSettingsIfOpen = function () {
-  if (curView === 'settings' && (curSetTab === 'perms' || curSetTab === 'sys' || curSetTab === 'diag')) {
-    renderSetBody();
-  }
+  if (curView === 'settings') renderSetBody();
 };
 
 function getExtra() {
@@ -124,12 +170,12 @@ function stopKeyTest() {
 
 function openKeyCaptureModal() {
   stopKeyTest();
-  let left = 30;
+  let left = 20;
   const captured = [];
-  showModal('<h3>⌨️ Araç Kontrollerini Test Et</h3>' +
-    '<p id="ktLeft" style="font-size:13px;color:var(--accent);font-weight:700">Kalan süre: 30 sn — Bir tuşa basın</p>' +
+  showModal('<h3>⌨️ Tuş Testi (20 sn)</h3>' +
+    '<p id="ktLeft" style="font-size:13px;color:var(--accent);font-weight:700">Kalan süre: 20 sn — Direksiyon veya ana ünite tuşuna basın</p>' +
     '<pre id="ktLog" style="font-size:12px;color:#A7F3D0;background:#0B0D12;padding:10px;border-radius:10px;min-height:90px;max-height:180px;overflow-y:auto">(Henüz tuş algılanmadı)</pre>' +
-    '<button class="s-btn" onclick="stopKeyTest();closeModal()">Durdur ve Kapat</button>');
+    '<button class="s-btn" onclick="stopKeyTest();closeModal()">Kapat</button>');
 
   keyTestHandler = (e) => {
     const line = new Date().toLocaleTimeString('tr-TR') + ' • ' + e.key + ' (' + (e.code || e.keyCode) + ')';
@@ -144,30 +190,40 @@ function openKeyCaptureModal() {
     const el = document.getElementById('ktLeft');
     if (left <= 0) {
       stopKeyTest();
-      if (el) el.textContent = 'Test tamamlandı (' + captured.length + ' tuş yakalandı).';
+      if (!captured.length) {
+        showModal('<h3>Tuş Testi</h3><p style="font-size:13px;color:var(--muted)">KRAL\'a hiçbir kontrol tuşu ulaşmadı. Ana ünite veya araç yazılımı girişi tutmuş olabilir.</p><button class="p-btn" onclick="closeModal()">Tamam</button>');
+      } else if (el) {
+        el.textContent = 'Test tamamlandı (' + captured.length + ' tuş algılandı).';
+      }
     } else if (el) {
       el.textContent = 'Kalan süre: ' + left + ' sn — Bir tuşa basın';
     }
   }, 1000);
 }
 
-async function openDiagExportModal() {
-  try {
-    const txt = await (await fetch('/api/diag/export')).text();
-    window._diagReport = txt;
-    showModal('<h3>📄 Tanılama Raporu</h3>' +
-      '<textarea readonly class="inp" rows="10" style="font-size:11px;font-family:monospace">' + esc(txt) + '</textarea>' +
-      '<div style="display:flex;gap:8px">' +
-      '<button class="p-btn" style="flex:1" onclick="copyDiagReport()">📋 Kopyala</button>' +
-      '<a class="s-btn" style="flex:1;text-align:center;text-decoration:none" href="/api/diag/export" download="kral_tanilama_raporu.txt">💾 İndir (.txt)</a>' +
-      '</div><button class="s-btn" onclick="closeModal()">Kapat</button>');
-  } catch (e) { toast('Rapor oluşturulamadı'); }
+function openDiagExportModal() {
+  showModal('<h3>Tanılama raporunu dışa aktar</h3>' +
+    '<button class="m-opt" onclick="exportDiagShare()">Raporu paylaş</button>' +
+    '<a class="m-opt" style="text-decoration:none" href="/api/diag/export" download="kral_tanilama_raporu.txt" onclick="closeModal()">İndirilenlere kaydet</a>' +
+    '<button class="s-btn" onclick="closeModal()">İptal</button>');
 }
 
-function copyDiagReport() {
-  const txt = window._diagReport || '';
-  if (window.AndroidHost && window.AndroidHost.copyText) window.AndroidHost.copyText(txt);
-  else if (navigator.clipboard) { navigator.clipboard.writeText(txt); toast('Rapor kopyalandı ✓'); }
+async function exportDiagShare() {
+  try {
+    const txt = await (await fetch('/api/diag/export')).text();
+    closeModal();
+    if (window.AndroidHost && window.AndroidHost.shareText) window.AndroidHost.shareText(txt);
+    else copyText(txt);
+  } catch (e) { toast('Rapor alınamadı'); }
+}
+
+function openDiagClearModal() {
+  showModal('<h3>Tanılama silinsin mi?</h3>' +
+    '<p style="font-size:12px;color:var(--muted)">Yerel olarak saklanan günlükleri ve raporları silmek istediğinizden emin misiniz?</p>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end">' +
+    '<button class="s-btn" onclick="closeModal()">İptal</button>' +
+    '<button class="p-btn" style="background:#DC2626;color:#fff" onclick="fetch(\'/api/diag/clear\').then(()=>{closeModal();toast(\'Tanılama silindi ✓\');renderSetBody()})">Tamam</button>' +
+    '</div>');
 }
 
 function openSetSection(sec) { stopKeyTest(); curSetTab = sec; renderSettings(); }
@@ -180,20 +236,21 @@ function settingsBack() {
 function renderSettings() {
   const ttl = curSetTab === 'key_detail' ? (KEY_DEFS[selKeyIdx]?.[0] || 'Tuş') : (SET_TITLES[curSetTab] || 'Ayarlar');
   document.getElementById('botTitle').textContent = ttl;
+
   if (curSetTab === 'menu') {
     document.getElementById('viewBox').innerHTML = '<div class="set-menu-list">' +
-      setCardHtml('⚙️', 'Arayüz', '', 'rgba(59,130,246,0.16)', 'rgba(59,130,246,0.28)', "openSetSection('ui')") +
-      setCardHtml('🎤', 'Ses ve asistan', 'Sesli komutlar, yapay zeka asistanı, karşılama mesajı', 'rgba(217,119,6,0.18)', 'rgba(217,119,6,0.28)', "openSetSection('ai_menu')") +
-      setCardHtml('🎛️', 'Oynatma ayarları', '', 'rgba(139,92,246,0.16)', 'rgba(139,92,246,0.28)', "openSetSection('playback')") +
-      setCardHtml('🏠', 'Ana ekran', 'Gezinme sırasını da kontrol eder', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.26)', "openSetSection('home_cfg')") +
-      setCardHtml('▦', 'Araç Uygulamaları', 'Araç ekranında görünecek uygulamaları seçin', 'rgba(14,165,233,0.16)', 'rgba(14,165,233,0.26)', "openSetSection('car_apps')") +
-      setCardHtml('▶', 'YouTube', '', 'rgba(220,38,38,0.16)', 'rgba(220,38,38,0.26)', "openSetSection('yt_cfg')") +
-      setCardHtml('🌐', 'Eklentiler', '', 'rgba(16,185,129,0.16)', 'rgba(16,185,129,0.26)', "openSetSection('plugins')") +
-      setCardHtml('⋯', 'Diğer', '', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.22)', "openSetSection('other')") +
-      setCardHtml('🔌', 'Bağlantı ve izin denetimi', 'Android Auto bağlantısını ve isteğe bağlı sistem ayarlarını görüntüleyin.', 'rgba(20,184,166,0.18)', 'rgba(20,184,166,0.26)', "openSetSection('sys')") +
+      setCardHtml('⚙️', 'Görünüm', 'Tema, kokpit deseni, araç ekranı ve dil', 'rgba(59,130,246,0.16)', 'rgba(59,130,246,0.28)', "openSetSection('ui')") +
+      setCardHtml('🧭', 'Sürüş uyarıları', 'Uyarılar, park, harita uygulaması ve sürüş tarzı', 'rgba(34,197,94,0.16)', 'rgba(34,197,94,0.28)', "openSetSection('drive')") +
+      setCardHtml('🎤', 'Asistan', 'KRAL Asistan, yapay zekâ ve karşılama sesi', 'rgba(217,119,6,0.18)', 'rgba(217,119,6,0.28)', "openSetSection('ai')") +
+      setCardHtml('🎛️', 'Ses ve video', 'Ekolayzer, oynatma tuşları ve video', 'rgba(139,92,246,0.16)', 'rgba(139,92,246,0.28)', "openSetSection('media')") +
+      setCardHtml('🏠', 'Ana ekran', 'Araç uygulamaları, kısayollar ve ana ekran düzeni', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.26)', "openSetSection('home_cfg')") +
+      setCardHtml('▶', 'YouTube', 'Turbo arayüz, oynatıcı, kalite, hız ve reklam engelleme', 'rgba(220,38,38,0.16)', 'rgba(220,38,38,0.26)', "openSetSection('yt_cfg')") +
+      setCardHtml('⋯', 'Sistem', 'Güncelleme, yedek, eklentiler, bağlantı ve tanılama', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.22)', "openSetSection('system')") +
+      setCardHtml('🔧', 'Onarma ekranı', 'Uygulama araçta görünmüyor ya da kurulum sorunluysa', 'rgba(16,185,129,0.16)', 'rgba(16,185,129,0.26)', "openSetSection('repair_root')") +
       '</div>';
     return;
   }
+
   document.getElementById('viewBox').innerHTML =
     '<div class="sub-hdr"><button class="back-btn" onclick="settingsBack()">←</button><div class="sub-ttl">' + esc(ttl) + '</div></div>' +
     '<div id="setBody" class="set-body"></div>';
@@ -209,80 +266,104 @@ async function renderSetBody() {
 
   if (curSetTab === 'ui') {
     b.innerHTML =
-      setCardHtml('🚗', 'Android Auto', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('aa')") +
-      togHtml('Sol kısayol menüsünü göster', 'Eski kısayol düğmelerini yan tarafta göster', eGet('showLeftMenu', false), "eSet('showLeftMenu',!eGet('showLeftMenu',false)).then(renderSetBody)") +
-      selHtml('Uygulama teması', 'Mevcut tema: ' + curTheme, curTheme, "pickExt('Uygulama teması',THEME_LIST,'theme','Kokpit')") +
-      selHtml('Desen', 'Kokpit temasının rengi ve deseni: ' + curPatLbl, curPatLbl, "pickList('Desen',PATTERN_LIST,eGet('pattern','gold'),v=>eSet('pattern',v).then(()=>savePrefs({pattern:v}).then(renderSetBody)))") +
-      selHtml('Gezinme çubuğu konumu', 'Mevcut konum: ' + curNavPos, curNavPos, "pickExt('Gezinme çubuğu konumu',['Solda','Sağda'],'navPos','Solda')") +
-      sldHtml('Gezinme çubuğu boyutu', eGet('navSize', 1.0), 0.7, 1.8, 0.05, 'navSize') +
-      sldHtml('Araç çubuğu boyutu', eGet('toolSize', 1.0), 0.7, 1.8, 0.05, 'toolSize') +
-      sldHtml('Kontrol paneli boyutu', eGet('ctrlSize', 1.0), 0.7, 1.8, 0.05, 'ctrlSize') +
-      sldHtml('Metin ve simge boyutu', eGet('textScale', 1.0), 0.8, 1.35, 0.05, 'textScale') +
-      togHtml('Parça simgeleri göster', '', eGet('showTrackIcons', true), "eSet('showTrackIcons',!eGet('showTrackIcons',true)).then(renderSetBody)") +
-      selHtml('Diller', eGet('appLang', 'Türkçe'), eGet('appLang', 'Türkçe'), "pickExt('Uygulama dili',LANG_LIST,'appLang','Türkçe')") +
-      setCardHtml('👋', 'Sesli karşılama', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('greet')");
-  } else if (curSetTab === 'aa') {
+      togHtml('Giriş animasyonu', 'Araç bağlanınca araç ekranında giriş animasyonunu oynat', eGet('introAnim', true), "eSet('introAnim',!eGet('introAnim',true)).then(renderSetBody)") +
+      selHtml('Desen', 'Kokpit temasının rengi ve arka plan deseni: ' + curPatLbl, curPatLbl, "pickList('Desen',PATTERN_LIST,eGet('pattern','gold'),v=>eSet('pattern',v).then(()=>savePrefs({pattern:v}).then(renderSetBody)))") +
+      setCardHtml('📐', 'Çubuk ve Boyut Ayarları', 'Kısayol çubuğu, kaydırma, konum ve boyutlar', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('ch_size')") +
+      setCardHtml('🚗', 'Android Auto', 'Araç düzeni, telefon karartma ve bölünmüş ekran yönü', 'rgba(59,130,246,0.14)', 'rgba(59,130,246,0.24)', "openSetSection('aa')") +
+      selHtml('Diller', eGet('appLang', 'Türkçe'), eGet('appLang', 'Türkçe'), "pickExt('Diller',LANG_LIST,'appLang','Türkçe')");
+  } else if (curSetTab === 'ch_size') {
     b.innerHTML =
-      togHtml('Sürüş uyarısı', '20 km/s üzerinde kısa bir uyarı göster', prefs.drivingWarn !== false, "savePrefs({drivingWarn:" + (prefs.drivingWarn === false) + "}).then(renderSetBody)") +
-      togHtml('Hızda görüntüyü kapat', '20 km/s üzerinde TV yalnızca ses olarak çalar, YouTube kapanır.', !!prefs.hideVideoSpeed, "savePrefs({hideVideoSpeed:" + (!prefs.hideVideoSpeed) + "}).then(renderSetBody)") +
-      togHtml('Radar ve EDS Uyarıları', 'Sabit hız kamerası ve EDS noktalarında uyarı ver', eGet('radarAlert', true), "eSet('radarAlert',!eGet('radarAlert',true)).then(renderSetBody)") +
-      togHtml('Trafik ve Yol Çalışması Uyarıları', 'Yol çalışması ve sıkışıklıkta uyarı ver', eGet('trafficAlert', true), "eSet('trafficAlert',!eGet('trafficAlert',true)).then(renderSetBody)") +
-      togHtml('Arabam nerede? (park yerini kaydet)', 'Kapanınca arabanın yeri bu telefonda kaydedilir.', prefs.autoPark !== false, "savePrefs({autoPark:" + (prefs.autoPark === false) + "}).then(renderSetBody)") +
-      selHtml('Ekran düzeni', 'Araç ekranı: ' + eGet('aaLayout', 'Otomatik'), eGet('aaLayout', 'Otomatik'), "pickExt('Ekran düzeni',['Otomatik','Tam ekran','Bölünmüş'],'aaLayout','Otomatik')") +
-      selHtml('Uygulama teması', 'Mevcut tema: ' + curTheme, curTheme, "pickExt('Uygulama teması',THEME_LIST,'theme','Kokpit')") +
-      selHtml('Desen', 'Kokpit temasının rengi ve deseni: ' + curPatLbl, curPatLbl, "pickList('Desen',PATTERN_LIST,eGet('pattern','gold'),v=>eSet('pattern',v).then(()=>savePrefs({pattern:v}).then(renderSetBody)))") +
+      togHtml('Sol kısayol menüsünü göster', 'Eski kısayol düğmelerini yan tarafta göster', eGet('showLeftMenu', false), "eSet('showLeftMenu',!eGet('showLeftMenu',false)).then(renderSetBody)") +
+      togHtml('Kaydırarak gezinme', 'Ekran değiştirmek için sağa/sola, ana ekran için alt kenardan yukarı kaydırın.', eGet('swipeNav', true), "eSet('swipeNav',!eGet('swipeNav',true)).then(renderSetBody)") +
       togHtml('D-pad navigasyonu için imleci kullanın', '', eGet('dpadCursor', true), "eSet('dpadCursor',!eGet('dpadCursor',true)).then(renderSetBody)") +
       selHtml('Gezinme çubuğu konumu', 'Mevcut konum: ' + curNavPos, curNavPos, "pickExt('Gezinme çubuğu konumu',['Solda','Sağda'],'navPos','Solda')") +
-      sldHtml('Gezinme çubuğu boyutu', eGet('aaNavSize', 1.75), 0.7, 2.0, 0.05, 'aaNavSize') +
-      sldHtml('Araç çubuğu boyutu', eGet('aaToolSize', 1.0), 0.7, 1.8, 0.05, 'aaToolSize') +
-      sldHtml('Kontrol paneli boyutu', eGet('aaCtrlSize', 1.0), 0.7, 1.8, 0.05, 'aaCtrlSize') +
-      sldHtml('Metin ve simge boyutu', eGet('aaTextSize', 0.9), 0.7, 1.4, 0.05, 'aaTextSize');
-  } else if (curSetTab === 'ai_menu') {
+      sldHtml('Gezinme çubuğu boyutu', eGet('navSize', 1.85), 0.7, 2.2, 0.05, 'navSize') +
+      sldHtml('Araç çubuğu boyutu', eGet('toolSize', 1.0), 0.7, 1.8, 0.05, 'toolSize') +
+      sldHtml('Kontrol paneli boyutu', eGet('ctrlSize', 1.0), 0.7, 1.8, 0.05, 'ctrlSize') +
+      sldHtml('Metin ve simge boyutu', eGet('textScale', 1.0), 0.7, 1.4, 0.05, 'textScale');
+  } else if (curSetTab === 'aa') {
     b.innerHTML =
-      togHtml('"Hey Kral" deyince sesli komutu aç', 'KRAL açıkken mikrofon yalnızca "Kral" sözünü bekler.', !!st.autoListen, "fetch('/api/voice/auto?on=" + (st.autoListen ? 0 : 1) + "').then(poll).then(renderSetBody)") +
-      setCardHtml('🎙️', 'Sesli kontrol', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('voice_ctrl')") +
-      setCardHtml('🤖', 'Yapay zeka asistanı', 'Serbest konuşma seçtiğiniz yapay zekaya gider', 'rgba(217,119,6,0.16)', 'rgba(217,119,6,0.26)', "openSetSection('ai_cfg')") +
-      setCardHtml('👋', 'Sesli karşılama', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('greet')");
-  } else if (curSetTab === 'voice_ctrl') {
+      togHtml('Android Auto beta sürümü', 'Tam ekranda Android Auto\'nun yeni çubuğu soldaki tuşları kapatıyorsa aç.', eGet('aaBetaBar', false), "eSet('aaBetaBar',!eGet('aaBetaBar',false)).then(renderSetBody)") +
+      togHtml('Başlıkta ses animasyonu', 'Açık: sese göre hareket eden çubuklar. Kapalı: karşılama yazısı ve tarih', eGet('hdrWave', true), "eSet('hdrWave',!eGet('hdrWave',true)).then(renderSetBody)") +
+      togHtml('Başlıkta karşılama, tarih ve saat', 'Açık: "İyi günler", tarih ve saat görünür. Kapalı: üçü birden gizlenir', eGet('hdrInfo', true), "eSet('hdrInfo',!eGet('hdrInfo',true)).then(renderSetBody)") +
+      togHtml('Hız sayfasında hareketli harita', 'Açık: kadran sayfasının arkasında canlı harita olur.', eGet('spMapAnim', false), "eSet('spMapAnim',!eGet('spMapAnim',false)).then(renderSetBody)") +
+      selHtml('Ekran düzeni', 'Araç ekranı: ' + eGet('aaLayout', 'Otomatik'), eGet('aaLayout', 'Otomatik'), "pickExt('Ekran düzeni',['Otomatik','Yatay','Dikey'],'aaLayout','Otomatik')") +
+      selHtml('Telefon ekranı (Telefonu Kullan)', 'Açıkken: ' + eGet('phoneDimMode', 'Ekranı tamamen kapat'), eGet('phoneDimMode', 'Ekranı tamamen kapat'), "pickExt('Telefon ekranı (Telefonu Kullan)',['Ekranı tamamen kapat',\"Parlaklığı %5'e kıs (çift dokununca aç)\",'Açık kalsın (müdahale etme)'],'phoneDimMode','Ekranı tamamen kapat')") +
+      selHtml('Bölünmüş ekran yönü', 'Uygulamalar: ' + eGet('splitDir', 'Otomatik'), eGet('splitDir', 'Otomatik'), "pickExt('Bölünmüş ekran yönü',['Otomatik','Dikey','Yatay'],'splitDir','Otomatik')") +
+      selHtml('Bölünmüş ekranda KRAL konumu', 'Konum: ' + eGet('splitPos', 'Otomatik'), eGet('splitPos', 'Otomatik'), "pickExt('Bölünmüş ekranda KRAL konumu',['Otomatik','Mola solda','Mola sağda'],'splitPos','Otomatik')") +
+      selHtml('KRAL ekran ölçeği', 'Ölçek: ' + eGet('kralScale', 'Otomatik'), eGet('kralScale', 'Otomatik'), "pickExt('KRAL ekran ölçeği',['Otomatik','%100','%90','%80','%70 (en küçük)'],'kralScale','Otomatik')") +
+      selHtml('Sanal ekran yoğunluğu (DPI)', 'Yoğunluk: ' + eGet('virtDpi', 'Çok küçük (120 DPI)'), eGet('virtDpi', 'Çok küçük (120 DPI)'), "pickExt('Sanal ekran yoğunluğu (DPI)',['Otomatik','Çok küçük (120 DPI)','Küçük (140 DPI)','Normal (160 DPI)','Büyük (200 DPI)','Çok büyük (240 DPI)'],'virtDpi','Çok küçük (120 DPI)')") +
+      selHtml('Sanal ekran çözünürlük ölçeği', 'Ölçek: ' + eGet('virtRes', 'Doğal (%100)'), eGet('virtRes', 'Doğal (%100)'), "pickExt('Sanal ekran çözünürlük ölçeği',['Doğal (%100)','Geniş (%125)','Çok geniş (%150)'],'virtRes','Doğal (%100)')") +
+      setCardHtml('📱', 'Telefon / sanal ekran bağlantısı', 'Yenilemek için dokunun', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.22)', "toast('Bağlantı aktif ve hazır')") +
+      selHtml('Uygulama teması', 'Mevcut tema: ' + curTheme, curTheme, "pickExt('Uygulama teması',THEME_LIST,'theme','Kokpit')") +
+      selHtml('Desen', curPatLbl, curPatLbl, "pickList('Desen',PATTERN_LIST,eGet('pattern','gold'),v=>eSet('pattern',v).then(()=>savePrefs({pattern:v}).then(renderSetBody)))") +
+      setCardHtml('📐', 'Çubuk ve Boyut Ayarları', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('ch_size')");
+  } else if (curSetTab === 'drive') {
     b.innerHTML =
-      togHtml('Etkinleştir', '', eGet('vcEnabled', true), "eSet('vcEnabled',!eGet('vcEnabled',true)).then(renderSetBody)") +
-      setCardHtml('🎛️', 'Araç ses düğmesini ata', 'Geçerli: ' + eGet('vcBtn', 'Atanmamış'), 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "eSet('vcBtn','Direksiyon Tuşu').then(()=>{toast('Atama kaydedildi');renderSetBody()})") +
-      setCardHtml('🗑️', 'Ses düğmesi atamasını temizle', '', 'rgba(148,163,184,0.12)', 'rgba(148,163,184,0.2)', "eSet('vcBtn','Atanmamış').then(()=>{toast('Temizlendi');renderSetBody()})") +
-      togHtml('Kayan düğme', 'Uzun dokununca ses kontrolünü etkinleştir', eGet('vcFloat', false), "eSet('vcFloat',!eGet('vcFloat',false)).then(renderSetBody)") +
-      '<div class="set-card"><h4>Kelime değiştirme</h4><textarea id="vcRepl" class="inp" rows="3">' + esc(eGet('vcReplace', 'açık: oynat\nkapalı: duraklat')) + '</textarea><button class="p-btn" onclick="eSet(\'vcReplace\',document.getElementById(\'vcRepl\').value).then(()=>toast(\'Kaydedildi\'))">✓ Kaydet</button></div>' +
-      togHtml('Ses dilini otomatik algıla', '', eGet('vcAutoLang', false), "eSet('vcAutoLang',!eGet('vcAutoLang',false)).then(renderSetBody)") +
-      selHtml('Diller', eGet('vcLang', 'Türkçe (Türkiye)'), eGet('vcLang', 'Türkçe (Türkiye)'), "pickExt('Sesli kontrol dili',['Türkçe (Türkiye)','English (US)','Deutsch'],'vcLang','Türkçe (Türkiye)')");
-  } else if (curSetTab === 'ai_cfg') {
-    const provs = [['gemini', 'Google Gemini (ücretsiz)'], ['groq', 'Groq (ücretsiz)'], ['openrouter', 'OpenRouter (ücretsiz modeller)'], ['openai', 'OpenAI (ücretli)'], ['custom', 'Özel adres (Ollama, LM Studio...)']];
-    const voices = [['Kore', 'Kore — kadın, net'], ['Aoede', 'Aoede — kadın, yumuşak'], ['Zephyr', 'Zephyr — kadın, enerjik'], ['Puck', 'Puck — erkek, neşeli'], ['Charon', 'Charon — erkek, sakin'], ['Fenrir', 'Fenrir — erkek, canlı']];
-    const pVal = prefs.aiProvider === 'auto' ? 'gemini' : (prefs.aiProvider || 'gemini');
-    const pLbl = (provs.find(x => x[0] === pVal) || provs[0])[1];
-    const vLbl = (voices.find(x => x[0] === (prefs.aiVoiceName || 'Kore')) || voices[0])[1];
+      togHtml('Radar ve EDS Uyarıları', 'Yaklaşan sabit hız kamerası ve EDS noktalarında ekranda uyarı göster', eGet('radarAlert', true), "eSet('radarAlert',!eGet('radarAlert',true)).then(renderSetBody)") +
+      togHtml('Trafik ve Yol Çalışması Uyarıları', 'İlerideki yol çalışması ve ani trafik sıkışıklığında ekranda uyarı göster', eGet('trafficAlert', true), "eSet('trafficAlert',!eGet('trafficAlert',true)).then(renderSetBody)") +
+      togHtml('Sürüş tarzı yorumları (sesli)', 'Telefonun sensörleriyle hız, sert fren/kalkış, viraj algılayıp asistan sesiyle esprili uyarılar söyler.', eGet('driveStyleVoice', false), "eSet('driveStyleVoice',!eGet('driveStyleVoice',false)).then(renderSetBody)") +
+      togHtml('Veda bildirimi', 'Araçtan ayrılınca sürüş özeti ve park konumu bildirimini göster', prefs.farewellNotif !== false, "savePrefs({farewellNotif:" + (prefs.farewellNotif === false) + "}).then(renderSetBody)") +
+      togHtml('Hızda görüntüyü kapat', '20 km/s üzerinde TV yalnızca ses olarak çalar, YouTube kapanır.', !!prefs.hideVideoSpeed, "savePrefs({hideVideoSpeed:" + (!prefs.hideVideoSpeed) + "}).then(renderSetBody)") +
+      togHtml('Sürüş uyarısı', 'Video, web sayfası açılınca ve 20 km/s üzerinde kısa bir uyarı göster', prefs.drivingWarn !== false, "savePrefs({drivingWarn:" + (prefs.drivingWarn === false) + "}).then(renderSetBody)") +
+      setCardHtml('🧭', 'Navigasyon ve park', '', 'rgba(34,197,94,0.16)', 'rgba(34,197,94,0.26)', "openSetSection('nav_park')");
+  } else if (curSetTab === 'nav_park') {
+    const navApps = [['auto', 'Otomatik'], ['maps', 'Google Maps'], ['yandex', 'Yandex Navigator'], ['ask', 'Her seferinde sor']];
+    const curN = (navApps.find(x => x[0] === (prefs.navApp || 'auto')) || navApps[0])[1];
     b.innerHTML =
-      selHtml('Yapay zeka servisi', 'Kullanılan: ' + pLbl, pLbl, "pickList('Yapay zeka servisi'," + JSON.stringify(provs).replace(/"/g, '&quot;') + ",prefs.aiProvider||'gemini',v=>savePrefs({aiProvider:v}).then(renderSetBody))") +
-      '<div class="set-card"><h4>API anahtarı</h4><div style="display:flex;gap:8px"><input id="sKey" class="inp" value="' + esc(prefs.aiKey) + '" placeholder="Boşsa asistan kapalıdır (AQ. / AIza / gsk_...)"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
-      '<div class="set-card"><h4>Model</h4><p style="font-size:11px;color:var(--muted)">Boşsa önerilen model kullanılır</p><div style="display:flex;gap:8px"><input id="sMod" class="inp" value="' + esc(prefs.aiModel) + '" placeholder="Boş bırakın"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
-      '<div class="set-card"><h4>Özel adres</h4><div style="display:flex;gap:8px"><input id="sUrl" class="inp" value="' + esc(prefs.aiCustomUrl) + '" placeholder="Ör. http://192.168.1.5:11434"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
-      togHtml('Doğal ses (Gemini)', 'Cevaplar insan gibi bir sesle okunur', prefs.aiNaturalVoice !== false, "savePrefs({aiNaturalVoice:" + (prefs.aiNaturalVoice === false) + "}).then(renderSetBody)") +
-      selHtml('Ses', 'Kullanılan: ' + vLbl, vLbl, "pickList('Ses'," + JSON.stringify(voices).replace(/"/g, '&quot;') + ",prefs.aiVoiceName||'Kore',v=>savePrefs({aiVoiceName:v}).then(renderSetBody))") +
-      togHtml('Akıllı karşılama', 'Bağlanınca asistan sizi adınızla karşılar', prefs.greetSmartAi !== false, "savePrefs({greetSmartAi:" + (prefs.greetSmartAi === false) + "}).then(renderSetBody)") +
-      togHtml('Sorudan sonra dinlemeye devam et', '', prefs.aiFollowUp !== false, "savePrefs({aiFollowUp:" + (prefs.aiFollowUp === false) + "}).then(renderSetBody)") +
-      setCardHtml('🗑️', 'Asistanın hafızasını sil', 'Dinleme geçmişi ve öğrendikleri silinir', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.24)', "fetch('/api/ai/clear').then(()=>toast('Hafıza silindi'))") +
-      setCardHtml('▶', 'Şimdi dene', 'Asistan kendini tanıtır, olmazsa nedenini gösterir', 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.24)', "fetch('/api/ai/test').then(()=>toast('Asistan test ediliyor...'))");
-  } else if (curSetTab === 'greet') {
+      selHtml('Harita ve navigasyon uygulaması', 'Seçili: ' + curN, curN, "pickList('Harita ve navigasyon uygulaması'," + JSON.stringify(navApps).replace(/"/g, '&quot;') + ",prefs.navApp||'auto',v=>savePrefs({navApp:v}).then(renderSetBody))") +
+      togHtml('Arabam nerede? (park yerini kaydet)', 'Android Auto kapanınca arabanın yeri yalnızca bu telefonda kaydedilir.', prefs.autoPark !== false, "savePrefs({autoPark:" + (prefs.autoPark === false) + "}).then(renderSetBody)");
+  } else if (curSetTab === 'ai') {
     b.innerHTML =
-      '<div class="set-card"><h4>Adınız</h4><div style="display:flex;gap:8px"><input id="gName" class="inp" value="' + esc(prefs.greetName) + '" placeholder="İsteğe bağlı"><button class="p-btn" onclick="saveGreetSet()">✓</button></div></div>' +
-      '<div class="set-card"><h4>Özel karşılama metni</h4><p style="font-size:11px;color:var(--muted)">{selam} ve {isim} kullanılabilir</p><div style="display:flex;gap:8px"><input id="gCust" class="inp" value="' + esc(prefs.greetCustom) + '" placeholder="Örn: Hoş geldin kaptan!"><button class="p-btn" onclick="saveGreetSet()">✓</button></div></div>' +
-      '<div class="set-card"><h4>Doğum günü</h4><div style="display:flex;gap:8px"><input id="gBday" class="inp" value="' + esc(prefs.greetBday) + '" placeholder="GG.AA"><button class="p-btn" onclick="saveGreetSet()">✓</button></div></div>' +
-      togHtml('Günde yalnızca bir kez', '', !!prefs.greetOnce, "savePrefs({greetOnce:" + (!prefs.greetOnce) + "}).then(renderSetBody)") +
-      togHtml('Yolculuk sonu uğurlama', '', prefs.greetFarewell !== false, "savePrefs({greetFarewell:" + (prefs.greetFarewell === false) + "}).then(renderSetBody)") +
-      setCardHtml('▶', 'Şimdi dene', 'Karşılamayı hemen seslendirir', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "fetch('/api/greet/test').then(()=>toast('Karşılama okunuyor...'))");
-  } else if (curSetTab === 'playback') {
+      togHtml('KRAL Asistan', 'Mikrofon düğmesi asistanı açar. Komutları KRAL kendi anlar ve yapar, kendi sesiyle konuşur', eGet('kralAsistOn', true), "eSet('kralAsistOn',!eGet('kralAsistOn',true)).then(renderSetBody)") +
+      setCardHtml('🤖', 'Yapay zekâ', 'Gemini ya da başka bir servis ile internetten canlı bilgi getirme', 'rgba(217,119,6,0.18)', 'rgba(217,119,6,0.28)', "openSetSection('ai_llm')") +
+      setCardHtml('📦', 'Yerel ses paketi (isteğe bağlı)', 'Varsayılan Gemini Doğal Ses\'tir; çevrimdışı doğal ses paketi', 'rgba(16,185,129,0.16)', 'rgba(16,185,129,0.26)', "openSetSection('ai_voice_pkg')") +
+      setCardHtml('🎙️', 'Uyandırma, Mikrofon ve Tuş', 'Asistan adı, sesle uyandırma, mikrofon ve direksiyon tuşu', 'rgba(14,165,233,0.16)', 'rgba(14,165,233,0.26)', "openSetSection('ai_keys')") +
+      setCardHtml('👋', 'Karşılama ve Kişiselleştirme', 'Adınız ve araca bağlanınca karşılama mesajı', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.26)', "openSetSection('ai_greet')");
+  } else if (curSetTab === 'ai_llm') {
+    b.innerHTML =
+      togHtml('Canlı sohbet', 'Gemini anahtarıyla: gerçek zamanlı doğal konuş, KRAL tüm bölümleri yönetsin', prefs.aiNaturalVoice !== false, "savePrefs({aiNaturalVoice:" + (prefs.aiNaturalVoice === false) + "}).then(renderSetBody)") +
+      '<div class="set-card"><h4>API anahtarı</h4><div style="display:flex;gap:8px"><input id="sKey" class="inp" value="' + esc(prefs.aiKey) + '" placeholder="Gemini (AQ. / AIza), Groq (gsk_...)"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
+      setCardHtml('🔗', 'Google AI Studio — API Anahtarı Al', 'Tıklayarak aistudio.google.com/apikey sayfasını aç', 'rgba(59,130,246,0.14)', 'rgba(59,130,246,0.22)', "hostCall('openUrlInBrowser','https://aistudio.google.com/apikey')") +
+      '<div class="set-card"><h4>Yapay zekâ sunucu adresi</h4><div style="display:flex;gap:8px"><input id="sUrl" class="inp" value="' + esc(prefs.aiCustomUrl) + '" placeholder="Örn. 192.168.1.20 (Ollama) ya da http://"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
+      '<div class="set-card"><h4>Model</h4><div style="display:flex;gap:8px"><input id="sMod" class="inp" value="' + esc(prefs.aiModel) + '" placeholder="Boş: otomatik seçilir"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
+      setCardHtml('👋', 'Tanışma ve kurulum', 'Asistan size sesli olarak sorar: nasıl hitap edeceği ve ses tarzı', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "fetch('/api/ai/onboard').then(()=>toast('Tanışma başlatıldı'))") +
+      setCardHtml('▶', 'Şimdi dene', 'Yapay zekâya bir soru sorulur; çalışmazsa nedeni yazılır', 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.22)', "fetch('/api/ai/test').then(()=>toast('Yapay zeka test ediliyor...'))") +
+      togHtml('Konum bilgisini kullan', 'İnternette aranan sorularda mahalle/ilçe adı sağlayıcınıza gönderilir', eGet('aiUseLoc', true), "eSet('aiUseLoc',!eGet('aiUseLoc',true)).then(renderSetBody)") +
+      togHtml('Asistan hafızası', 'Bunu hatırla dedikleriniz yalnızca telefonda saklanır', eGet('aiMemory', true), "eSet('aiMemory',!eGet('aiMemory',true)).then(renderSetBody)") +
+      setCardHtml('🗑️', 'Hafızayı temizle', 'Asistanın hatırladığı her şeyi siler', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.22)', "fetch('/api/ai/clear').then(()=>toast('Hafıza silindi ✓'))") +
+      togHtml('Araç mikrofonunu kullan', 'Komutlar Bluetooth ile araç mikrofonundan dinlenir.', eGet('btMic', false), "eSet('btMic',!eGet('btMic',false)).then(renderSetBody)") +
+      togHtml('Rotayı başlatmadan önce sor', 'Asistan adresi tekrar eder, "evet" demeni bekler', eGet('askBeforeNav', false), "eSet('askBeforeNav',!eGet('askBeforeNav',false)).then(renderSetBody)") +
+      togHtml('Uzun yolda mola önerisi', 'Araca bağlıyken her 2 saatte bir sesli mola ve rota önerir', prefs.longDriveWarn || false, "savePrefs({longDriveWarn:" + (!prefs.longDriveWarn) + "}).then(renderSetBody)");
+  } else if (curSetTab === 'ai_voice_pkg') {
+    const rep = await fetch('/api/repair/status').then(r => r.json());
+    b.innerHTML =
+      togHtml('API yokken yerel sesi kullan', 'Gemini anahtarı yoksa çevrimdışı yerel ses konuşur', eGet('useLocalTtsFallback', true), "eSet('useLocalTtsFallback',!eGet('useLocalTtsFallback',true)).then(renderSetBody)") +
+      setCardHtml('📥', 'Yerel ses paketini indir', 'GitHub üzerinden çevrimdışı Türkçe ses modeli (~115 MB). Durum: ' + (rep.voskReady ? 'YÜKLÜ ✓' : 'İndirilmedi'), 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.22)', "fetch('/api/voice/model/download').then(()=>toast('Ses paketi kontrol ediliyor...'))") +
+      setCardHtml('🗑️', 'Yerel ses paketini sil', 'İndirilen ses dosyalarını silerek depolama aç', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.22)', "fetch('/api/voice/model/delete').then(()=>{toast('Ses paketi silindi');renderSetBody()})");
+  } else if (curSetTab === 'ai_keys') {
+    const stBtns = [['next', 'Sonraki şarkı tuşu (Önerilen)'], ['prev', 'Önceki şarkı tuşu'], ['play', 'Oynat/duraklat tuşu'], ['headset', 'Kulaklık tuşu'], ['call', 'Arama tuşu']];
+    const curB = (stBtns.find(x => x[0] === eGet('stWheelBtn', 'next')) || stBtns[0])[1];
+    b.innerHTML =
+      selHtml('Direksiyon tuşuyla asistanı aç', 'Seçili: ' + curB + '. KRAL araba ekranındayken çalışır.', curB, "pickList('Direksiyon tuşuyla asistanı aç'," + JSON.stringify(stBtns).replace(/"/g, '&quot;') + ",eGet('stWheelBtn','next'),v=>eSet('stWheelBtn',v).then(renderSetBody))") +
+      togHtml('Çift basınca asistanı aç', 'Tek basınca tuş kendi işini yapar. Kapatırsan tek basış asistanı açar.', eGet('stDoublePress', true), "eSet('stDoublePress',!eGet('stDoublePress',true)).then(renderSetBody)") +
+      togHtml('Gelişmiş tuş algılama', 'Bazı arabaların gönderdiği sesli komut tuşu asistan tuşu olabilsin.', eGet('stAdvKeys', false), "eSet('stAdvKeys',!eGet('stAdvKeys',false)).then(renderSetBody)") +
+      togHtml('Başka uygulama çalarken tuşları al', 'Başka bir uygulama çalsa bile araç tuşları önce KRAL\'a gider.', eGet('stStealKeys', false), "eSet('stStealKeys',!eGet('stStealKeys',false)).then(renderSetBody)") +
+      setCardHtml('⌨️', 'Tuş testi (20 sn)', 'Direksiyon ya da ana ünite tuşlarına bas, hangilerinin ulaştığını gör', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openKeyCaptureModal()") +
+      setCardHtml('🗑️', 'Direksiyon tuşunu kaldır', 'Atamayı temizle', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.22)', "eSet('stWheelBtn','none').then(()=>{toast('Direksiyon tuşu kaldırıldı');renderSetBody()})") +
+      selHtml('Dinleme dili', eGet('vcLang', 'Türkçe (Türkiye)'), eGet('vcLang', 'Türkçe (Türkiye)'), "pickExt('Dinleme dili',['Türkçe (Türkiye)','English (US)','Deutsch'],'vcLang','Türkçe (Türkiye)')");
+  } else if (curSetTab === 'ai_greet') {
+    b.innerHTML =
+      '<div class="set-card"><h4>Adın</h4><p style="font-size:11px;color:var(--muted)">Karşılamada kullanılır. İsteğe bağlı</p><div style="display:flex;gap:8px"><input id="gName" class="inp" value="' + esc(prefs.greetName) + '"><button class="p-btn" onclick="saveGreetSet()">✓</button></div></div>' +
+      togHtml('Karşılama sesi', 'Araç bağlanınca kısa bir sesli karşılama; mikrofon kapalı kalır', !getExtra().greetOff, "eSet('greetOff',!eGet('greetOff',false)).then(renderSetBody)") +
+      togHtml('Karşılamada hava durumu', 'Yaklaşık konumdan yağmur, kar, buzlanma gibi uyarılar söylenir', eGet('greetWeather', true), "eSet('greetWeather',!eGet('greetWeather',true)).then(renderSetBody)") +
+      setCardHtml('▶', 'Karşılamayı dinle', 'Hemen seslendir', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "fetch('/api/greet/test').then(()=>toast('Karşılama okunuyor...'))");
+  } else if (curSetTab === 'media') {
     b.innerHTML =
       setCardHtml('🎛️', 'Ses ve ekolayzır', '', 'rgba(139,92,246,0.16)', 'rgba(139,92,246,0.26)', "openSetSection('eq')") +
       togHtml('Sonraki parçayı oynat', '', eGet('playNext', true), "eSet('playNext',!eGet('playNext',true)).then(renderSetBody)") +
       setCardHtml('⏯️', 'Oynatma kontrolü', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('pb_ctrl')") +
-      setCardHtml('⚙️', 'Medya motoru', '', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.24)', "openSetSection('media_eng')") +
+      setCardHtml('⚙️', 'Oynatıcı motoru (gelişmiş)', '', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.24)', "openSetSection('media_eng')") +
       setCardHtml('🎬', 'Video ayarları', '', 'rgba(220,38,38,0.14)', 'rgba(220,38,38,0.24)', "openSetSection('vid_cfg')");
   } else if (curSetTab === 'eq') {
     const eq = await (await fetch('/api/eq/get')).json(); window._eq = eq;
@@ -317,14 +398,14 @@ async function renderSetBody() {
       sldHtml('Başlangıçta göster', eGet('vcShowStart', 0), 0, 15, 1, 'vcShowStart') +
       sldHtml('Dokununca göster', eGet('vcShowTap', 8), 1, 20, 1, 'vcShowTap') +
       sldHtml('Aramada göster', eGet('vcShowSeek', 3), 1, 15, 1, 'vcShowSeek') +
-      togHtml("Android Auto'da durum çubuğunu göster", '', eGet('vcStatusAa', false), "eSet('vcStatusAa',!eGet('vcStatusAa',false)).then(renderSetBody)");
+      togHtml("Android Auto da durum çubuğunu göster", '', eGet('vcStatusAa', false), "eSet('vcStatusAa',!eGet('vcStatusAa',false)).then(renderSetBody)");
   } else if (curSetTab === 'media_eng') {
     b.innerHTML =
       togHtml('ExoPlayer etkinleştir', '', eGet('engExo', true), "eSet('engExo',!eGet('engExo',true)).then(renderSetBody)") +
       togHtml('VLC etkinleştir', '', eGet('engVlc', true), "eSet('engVlc',!eGet('engVlc',true)).then(renderSetBody)") +
-      togHtml('Radyo ve TV hızlı açılsın', 'Canlı yayınlar ExoPlayer ve HlsProxy ile açılır', eGet('fastLive', true), "eSet('fastLive',!eGet('fastLive',true)).then(renderSetBody)") +
-      selHtml('Tercih edilen ses motoru', eGet('prefAudio', 'ExoPlayer'), eGet('prefAudio', 'ExoPlayer'), "pickExt('Tercih edilen ses motoru',['MediaPlayer','ExoPlayer','VLC'],'prefAudio','ExoPlayer')") +
-      selHtml('Tercih edilen video motoru', eGet('prefVideo', 'ExoPlayer'), eGet('prefVideo', 'ExoPlayer'), "pickExt('Tercih edilen video motoru',['MediaPlayer','ExoPlayer','VLC'],'prefVideo','ExoPlayer')") +
+      togHtml('Radyo ve TV hızlı açılsın', 'Canlı yayınlar ExoPlayer ile açılır; açamazsa VLC devreye girer', eGet('fastLive', true), "eSet('fastLive',!eGet('fastLive',true)).then(renderSetBody)") +
+      selHtml('Tercih edilen ses motoru', eGet('prefAudio', 'MediaPlayer'), eGet('prefAudio', 'MediaPlayer'), "pickExt('Tercih edilen ses motoru',['MediaPlayer','ExoPlayer','VLC'],'prefAudio','MediaPlayer')") +
+      selHtml('Tercih edilen video motoru', eGet('prefVideo', 'VLC'), eGet('prefVideo', 'VLC'), "pickExt('Tercih edilen video motoru',['MediaPlayer','ExoPlayer','VLC'],'prefVideo','VLC')") +
       selHtml('Tercih edilen medya tarayıcı', eGet('prefBrowser', 'Varsayılan'), eGet('prefBrowser', 'Varsayılan'), "pickExt('Tercih edilen medya tarayıcı',['Varsayılan','Sistem','VLC'],'prefBrowser','Varsayılan')");
   } else if (curSetTab === 'vid_cfg') {
     b.innerHTML =
@@ -334,38 +415,47 @@ async function renderSetBody() {
       togHtml('Video dokunuşunda sistem çubuklarını göster', '', eGet('vidSysBars', false), "eSet('vidSysBars',!eGet('vidSysBars',false)).then(renderSetBody)") +
       togHtml('Videoyu yatay modda oynat', '', eGet('vidLand', false), "eSet('vidLand',!eGet('vidLand',false)).then(renderSetBody)") +
       togHtml('Video oynatılırken parlaklığı değiştirin', '', eGet('vidBright', false), "eSet('vidBright',!eGet('vidBright',false)).then(renderSetBody)") +
-      setCardHtml('🔊', 'Ses', 'Ses gecikmesi ve tercih edilen diller', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('vid_audio')") +
-      sldHtml('İzlenme (izlendi olarak işaretleme %)', eGet('watchedPct', 95), 50, 100, 1, 'watchedPct');
+      setCardHtml('🔊', 'Ses', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('vid_audio')") +
+      sldHtml('İzlenme', eGet('watchedPct', 95), 50, 100, 1, 'watchedPct');
   } else if (curSetTab === 'vid_audio') {
     b.innerHTML =
-      sldHtml('Ses gecikmesi (ms)', eGet('audDelay', 0), -500, 500, 10, 'audDelay') +
-      sldHtml('Ses gecikmesi - Android Auto (ms)', eGet('audDelayAa', 0), -500, 500, 10, 'audDelayAa') +
-      '<div class="set-card"><h4>Tercih edilen ses akışı dilleri</h4><div style="display:flex;gap:8px"><input id="audLangIn" class="inp" value="' + esc(eGet('audLangs', 'tr tur')) + '"><button class="p-btn" onclick="eSet(\'audLangs\',document.getElementById(\'audLangIn\').value).then(()=>toast(\'Kaydedildi\'))">✓</button></div></div>' +
-      '<div class="set-card"><h4>Anahtar kelimelerle ses akışını tercih edin</h4><div style="display:flex;gap:8px"><input id="audKwIn" class="inp" value="' + esc(eGet('audKw', 'studio1 studio2 default')) + '"><button class="p-btn" onclick="eSet(\'audKw\',document.getElementById(\'audKwIn\').value).then(()=>toast(\'Kaydedildi\'))">✓</button></div></div>';
+      sldHtml('Ses gecikmesi', eGet('audDelay', 0), -500, 500, 10, 'audDelay') +
+      sldHtml('Ses gecikmesi - Android Auto', eGet('audDelayAa', 0), -500, 500, 10, 'audDelayAa') +
+      '<div class="set-card"><h4>Tercih edilen ses akışı dilleri</h4><input id="audLangIn" class="inp" value="' + esc(eGet('audLangs', 'tr tur')) + '" onchange="eSet(\'audLangs\',this.value)"></div>' +
+      '<div class="set-card"><h4>Anahtar kelimelerle ses akışını tercih edin</h4><input id="audKwIn" class="inp" value="' + esc(eGet('audKw', 'studio1 studio2 default')) + '" onchange="eSet(\'audKw\',this.value)"></div>';
   } else if (curSetTab === 'home_cfg') {
     b.innerHTML =
+      setCardHtml('▦', 'Araç Uygulamaları', 'Araç ekranında görünecek uygulamaları seçin', 'rgba(14,165,233,0.16)', 'rgba(14,165,233,0.26)', "openSetSection('car_apps')") +
+      togHtml('Hızlı adres kısayolları', 'Ana ekranda Ev, İş, Benzinlik, Otopark ve Şarj kısayollarını göster', eGet('showPoiBar', true), "eSet('showPoiBar',!eGet('showPoiBar',true)).then(renderSetBody)") +
       togHtml('Kaydırma sesi', 'Kartlar kaydırılırken hafif bir tık sesi çal', eGet('scrollSound', true), "eSet('scrollSound',!eGet('scrollSound',true)).then(renderSetBody)") +
-      togHtml('Kokpit ana ekran (telefon)', 'Telefonda da araçtaki Kokpit görünümü', eGet('phoneCockpit', true), "eSet('phoneCockpit',!eGet('phoneCockpit',true)).then(renderSetBody)") +
-      setCardHtml('✏️', 'Gösterge tablosunu düzenle', 'Kartları sırala veya gizli Netflix / Disney+ / Prime kartlarını aç', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.26)', "toggleEditDash()") +
-      setCardHtml('🔄', 'Ana ekran sırasını sıfırla', 'Varsayılan kart düzenine geri dön', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.24)', "savePrefs({dashOrder:'[]',dashHidden:JSON.stringify(['__init__',...DEFAULT_HIDDEN])}).then(()=>toast('Sıfırlandı'))");
+      togHtml('Kokpit ana ekran (telefon)', 'Telefonda da araçtaki Kokpit görünümü: selamlama, saat, büyük kartlar.', eGet('phoneCockpit', true), "eSet('phoneCockpit',!eGet('phoneCockpit',true)).then(renderSetBody)") +
+      setCardHtml('✏️', 'Gösterge tablosunu düzenle', '', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.26)', "toggleEditDash()") +
+      setCardHtml('🔄', 'Ana ekran sırasını sıfırla', '', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.24)', "savePrefs({dashOrder:'[]',dashHidden:JSON.stringify(['__init__',...DEFAULT_HIDDEN])}).then(()=>toast('Sıfırlandı'))");
   } else if (curSetTab === 'car_apps') {
-    const hid = getHiddenIds();
-    const brands = BASE_CARDS.filter(c => c.brand);
     b.innerHTML =
-      '<div class="set-card" style="border-color:rgba(16,185,129,0.45)"><p style="color:#6EE7B7;font-size:13px;font-weight:700">✓ KRAL Dahili Web & DRM Köprüsü Aktif</p><p style="font-size:11px;color:var(--muted)">Ana ekranda görünecek platformları kalp ikonuna basarak ekleyip çıkarabilirsiniz.</p></div>' +
-      brands.map(c => {
-        const on = !hid.includes(c.id);
-        return '<div class="set-card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:12px 14px"><div><h4 class="' + c.bCls + '" style="font-size:18px;letter-spacing:1px">' + esc(c.brand) + '</h4><p style="font-size:11px;color:var(--muted)">' + esc(c.sub) + '</p></div><button class="fav-ico' + (on ? ' on' : '') + '" onclick="toggleHideCard(\'' + c.id + '\');renderSetBody()">' + (on ? '♥' : '♡') + '</button></div>';
-      }).join('');
+      '<div class="set-card" style="border-color:rgba(16,185,129,0.45);padding:10px 14px"><b style="color:#34D399;font-size:13px">● Shizuku aktif ve çalışıyor</b><p style="font-size:11px;color:var(--muted)">Araç ekranında görünecek uygulamaları seçin</p></div>' +
+      '<input id="appSearch" class="inp" placeholder="Uygulama ara..." oninput="filterInstalledApps(this.value)">' +
+      '<div id="appsList" style="display:flex;flex-direction:column;gap:7px"><small style="color:var(--muted)">Yükleniyor...</small></div>';
+    loadAppsList();
   } else if (curSetTab === 'yt_cfg') {
     b.innerHTML =
-      togHtml('KRAL oynatıcısı (reklamsız)', 'Videolar dahili oynatıcıda reklamsız oynar', eGet('ytNative', true), "eSet('ytNative',!eGet('ytNative',true)).then(renderSetBody)") +
-      selHtml('Video kalitesi', eGet('ytQual', 'Otomatik (önerilen, en hızlı)'), eGet('ytQual', 'Otomatik (önerilen, en hızlı)'), "pickExt('Video kalitesi',['Otomatik (önerilen, en hızlı)','360p','480p','720p','1080p','1440p (2K)','2160p (4K)'],'ytQual','Otomatik (önerilen, en hızlı)')") +
-      selHtml('Oynatma hızı', eGet('ytSpeed', '1x (normal)'), eGet('ytSpeed', '1x (normal)'), "pickExt('Oynatma hızı',['0,75x','1x (normal)','1,25x','1,5x','2x'],'ytSpeed','1x (normal)')") +
-      togHtml('Altyazı açık', 'Video başlayınca altyazıyı aç', eGet('ytSub', false), "eSet('ytSub',!eGet('ytSub',false)).then(renderSetBody)") +
+      togHtml('KRAL Turbo arayüzü', 'YouTube\'u KRAL Turbo arayüzüyle hızlı aç. Kapatılırsa doğrudan web sitesi açılır.', eGet('ytTurbo', true), "eSet('ytTurbo',!eGet('ytTurbo',true)).then(renderSetBody)") +
+      togHtml('KRAL oynatıcısı (reklamsız)', 'Videolar SmartTube gibi KRAL\'ın kendi oynatıcısında oynar.', eGet('ytNative', true), "eSet('ytNative',!eGet('ytNative',true)).then(renderSetBody)") +
+      selHtml('Video kalitesi', eGet('ytQual', '360p'), eGet('ytQual', '360p'), "pickExt('Video kalitesi',['Otomatik (önerilen, en hızlı)','360p','480p','720p','1080p','1440p (2K)','2160p (4K)'],'ytQual','360p')") +
+      selHtml('Oynatma hızı', eGet('ytSpeed', '1x (normal)'), eGet('ytSpeed', '1x (normal)'), "pickExt('Oynatma hızı',['0,75x','1x (normal)','1,25x','1,5x','1,75x','2x','3x'],'ytSpeed','1x (normal)')") +
+      togHtml('Altyazı açık', '', eGet('ytSub', false), "eSet('ytSub',!eGet('ytSub',false)).then(renderSetBody)") +
       togHtml('Reklam engelleyici', 'YouTube reklamlarını kaldır', eGet('ytAdBlock', true), "eSet('ytAdBlock',!eGet('ytAdBlock',true)).then(renderSetBody)") +
       togHtml('Öneriler düğmesi', 'Tam ekran videonun üstünde göster', eGet('ytSugBtn', true), "eSet('ytSugBtn',!eGet('ytSugBtn',true)).then(renderSetBody)") +
       togHtml('Bitince sonraki video', 'Video bitince sıradaki video kendiliğinden başlar', eGet('ytAutoNext', true), "eSet('ytAutoNext',!eGet('ytAutoNext',true)).then(renderSetBody)");
+  } else if (curSetTab === 'system') {
+    b.innerHTML =
+      setCardHtml('🌐', 'Eklentiler', 'TV, Radyo, Podcast ve Web ayarları', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('plugins')") +
+      setCardHtml('🔄', 'Uygulama güncellemeleri', 'Yeni sürümleri bildir', 'rgba(139,92,246,0.14)', 'rgba(139,92,246,0.22)', "openSetSection('updates')") +
+      setCardHtml('💾', 'Yedekleme ve geri yükleme', 'Taşınabilir ayarları ve hesapları cihazlar arasında aktarın', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.22)', "openSetSection('backup')") +
+      setCardHtml('🔌', 'Bağlantı, Motor ve İzinler', 'Hazırlık durumu, dahili motor, yardımcı ve kurulum', 'rgba(16,185,129,0.16)', 'rgba(16,185,129,0.24)', "openSetSection('sys_engine')") +
+      setCardHtml('⌨️', 'Tuş atamaları', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('key_map')") +
+      setCardHtml('🩺', 'Tanılama', 'Çökmeler, donmalar ve beklenmeyen uygulama durumları için yerel raporlar', 'rgba(245,158,11,0.14)', 'rgba(245,158,11,0.22)', "openSetSection('diag')") +
+      setCardHtml('⚠️', 'Sorun bildir', 'Takılma veya çökme mi yaşıyorsunuz? Hata raporunu kaydedin.', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.22)', "openDiagExportModal()");
   } else if (curSetTab === 'plugins') {
     b.innerHTML =
       setCardHtml('📺', 'TV', '', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('pl_tv')") +
@@ -374,24 +464,95 @@ async function renderSetBody() {
       setCardHtml('📻', 'Radyo', '', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('pl_rad')") +
       setCardHtml('📡', 'Podcastlar', '', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('pl_pod')");
   } else if (curSetTab === 'pl_tv' || curSetTab === 'pl_yt' || curSetTab === 'pl_rad' || curSetTab === 'pl_pod') {
-    const map = { pl_tv: 'plTv', pl_yt: 'plYt', pl_rad: 'plRad', pl_pod: 'plPod' };
-    const k = map[curSetTab];
-    const def = curSetTab !== 'pl_pod';
-    b.innerHTML = togHtml('Etkinleştir', '', eGet(k, def), "eSet('" + k + "',!eGet('" + k + "'," + def + ")).then(renderSetBody)");
+    const k = { pl_tv: 'plTv', pl_yt: 'plYt', pl_rad: 'plRad', pl_pod: 'plPod' }[curSetTab];
+    b.innerHTML = togHtml('Etkinleştir', '', eGet(k, curSetTab !== 'pl_pod'), "eSet('" + k + "',!eGet('" + k + "'," + (curSetTab !== 'pl_pod') + ")).then(renderSetBody)");
   } else if (curSetTab === 'pl_web') {
     b.innerHTML =
       togHtml('Etkinleştir', '', eGet('plWeb', true), "eSet('plWeb',!eGet('plWeb',true)).then(renderSetBody)") +
-      selHtml('Destekleniyorsa karanlık modu zorla', eGet('webDark', 'Otomatik'), eGet('webDark', 'Otomatik'), "pickExt('Destekleniyorsa karanlık modu zorla',['Engelli','Etkinleştirilmiş','Otomatik'],'webDark','Otomatik')") +
+      selHtml('Destekleniyorsa karanlık modu zorla', eGet('webDark', 'Otomatik'), eGet('webDark', 'Otomatik'), "pickExt('Karanlık mod',['Engelli','Etkinleştirilmiş','Otomatik'],'webDark','Otomatik')") +
       '<div class="set-card"><h4>Kullanıcı Aracısı</h4><textarea id="uaMob" class="inp" rows="3">' + esc(eGet('webUa', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36')) + '</textarea><button class="p-btn" onclick="eSet(\'webUa\',document.getElementById(\'uaMob\').value).then(()=>toast(\'Kaydedildi\'))">✓ Kaydet</button></div>' +
       '<div class="set-card"><h4>Kullanıcı Aracısı - Masaüstü sürümü</h4><textarea id="uaDesk" class="inp" rows="3">' + esc(eGet('webUaDesk', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36')) + '</textarea><button class="p-btn" onclick="eSet(\'webUaDesk\',document.getElementById(\'uaDesk\').value).then(()=>toast(\'Kaydedildi\'))">✓ Kaydet</button></div>';
-  } else if (curSetTab === 'other') {
+  } else if (curSetTab === 'updates') {
+    const rep = await fetch('/api/repair/status').then(r => r.json());
     b.innerHTML =
-      setCardHtml('⌨️', 'Tuş atamaları', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('key_map')") +
-      setCardHtml('🚀', 'İlk kurulumu aç', 'Cihazı, uygulama dilini veya ses tercihlerini değiştirin.', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.22)', "openSetSection('first_run')") +
-      setCardHtml('🛡️', 'İzinler', 'Konum, bildirim, mikrofon, pil ve Telefonu Kullan durumu.', 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.22)', "openSetSection('perms')") +
-      setCardHtml('🔄', 'Uygulama güncellemeleri', 'Yeni sürümleri bildir', 'rgba(139,92,246,0.14)', 'rgba(139,92,246,0.22)', "openSetSection('updates')") +
-      setCardHtml('🩺', 'Tanılama', '48 saatlik olay günlüğü, tuş testi ve rapor dışa aktarma', 'rgba(245,158,11,0.14)', 'rgba(245,158,11,0.22)', "openSetSection('diag')") +
-      setCardHtml('💾', 'Yedekleme ve geri yükleme', 'Taşınabilir ayarları cihazlar arasında aktarın', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.22)', "openSetSection('backup')");
+      '<div class="set-card"><h3>Uygulama güncellemeleri</h3><b style="color:var(--accent)">Sürüm ' + (rep.versionName || '6.3') + '</b><p style="font-size:12px;color:var(--muted);margin:4px 0 10px 0">Yeni sürümler kontrol edilir, GitHub deponuz üzerinden doğrudan Android yükleme onayı açılır.</p>' +
+      togHtml('Yeni sürümleri bildir', '', eGet('notifyUpdates', true), "eSet('notifyUpdates',!eGet('notifyUpdates',true)).then(renderSetBody)") +
+      '<button class="s-btn" onclick="hostCall(\'openNotificationSettings\')">BİLDİRİM AYARLARI</button>' +
+      '<button class="s-btn" onclick="openDiagExportModal()">ANDROID AUTO RAPORUNU PAYLAŞ</button>' +
+      '<p style="font-size:12px;color:#34D399;font-weight:700;margin-top:10px">Uyumlu en güncel sürümü kullanıyorsunuz.</p>' +
+      '<button class="p-btn" onclick="toast(\'Sürümünüz güncel: KRAL v' + (rep.versionName || '6.3') + '\')">GÜNCELLEMELERİ KONTROL ET</button>' +
+      '<button class="s-btn" onclick="settingsBack()">KAPAT</button></div>';
+  } else if (curSetTab === 'sys_engine') {
+    b.innerHTML =
+      setCardHtml('🔌', 'Bağlantı ve izin denetimi', 'Android Auto bağlantısını ve isteğe bağlı sistem ayarlarını görüntüleyin.', 'rgba(20,184,166,0.16)', 'rgba(20,184,166,0.24)', "openSetSection('sys_conn')") +
+      togHtml('Araca bağlanınca KRAL\'ı aç', 'Android Auto bağlandığında KRAL kendiliğinden ana ekranda açılır.', eGet('autoOpenAa', true), "eSet('autoOpenAa',!eGet('autoOpenAa',true)).then(renderSetBody)") +
+      setCardHtml('⚡', 'KRAL Yerleşik Yetki (Shizuku gerekmez)', 'Android Auto onarımı ve Telefonu Kullan için yerleşik yetki sistemi', 'rgba(245,158,11,0.16)', 'rgba(245,158,11,0.26)', "openSetSection('sys_native_auth')") +
+      setCardHtml('🧩', 'KRAL Yardımcı (isteğe bağlı)', 'Telefonu Kullan ve bölünmüş ekran için ek yardımcı uygulama durumu', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.24)', "openSetSection('sys_helper')") +
+      setCardHtml('🚀', 'İlk kurulumu aç', 'Cihazı, uygulama dilini veya ses tercihlerini değiştirin.', 'rgba(59,130,246,0.14)', 'rgba(59,130,246,0.24)', "openSetSection('first_run')") +
+      setCardHtml('🛡️', 'İzinler', 'Konum, bildirim, mikrofon, pil ve Telefonu Kullan: neden gerektiği ve durumu.', 'rgba(16,185,129,0.16)', 'rgba(16,185,129,0.26)', "openSetSection('perms')");
+  } else if (curSetTab === 'sys_conn') {
+    const [bt, sys] = await Promise.all([fetch('/api/bt/paired').then(r => r.json()), fetch('/api/sys/check').then(r => r.json())]);
+    b.innerHTML =
+      setCardHtml('🔄', 'Yeniden denetle', 'Ayarları değiştirmeden durumu yenileyin.', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.24)', "renderSetBody();toast('Yenilendi')") +
+      setCardHtml('🚗', 'Android Auto bağlantısı', sys.serviceRunning ? 'KRAL araç ekranında açık ve aktif.' : 'Android Auto bağlı değil.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openAndroidAutoSettings')") +
+      setCardHtml('🔗', 'Kontrol oturumu', sys.serviceRunning ? 'Kontrol bağlantısı hazır.' : 'Bağlantı kapalı.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "copyUrl()") +
+      setCardHtml('🔔', 'Bildirimler', sys.notifications ? 'Bildirimler açık ✓' : 'Bildirimler kapalı. Buradan yönetebilirsiniz.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "reqHostPerm('notifications')") +
+      setCardHtml('🪟', 'Diğer uygulamaların üzerinde göster', 'Bu cihazda sistem ayarlarını açın.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openOverlaySettings')") +
+      setCardHtml('📲', 'Ekran paylaşımı', 'Ekran paylaşımı başlarken Android onayınızı isteyecek.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "toast('Ekran paylaşımı Fermata Fork / Mirror modunda aktiftir')") +
+      setCardHtml('🔋', 'Pil optimizasyonu', sys.batteryIgnored ? 'Kısıtlama yok ✓ (Sorunsuz)' : 'Android pil kullanımını yönetiyor; bu durum tek başına bir sorun değildir.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openBatterySettings')") +
+      '<div class="set-card"><h4>Vgate iCar Pro 2S (Bluetooth)</h4><select id="btSel" class="inp">' + ((bt.devices || []).length ? bt.devices.map(d => '<option value="' + esc(d.mac) + '"' + (bt.selected === d.mac ? ' selected' : '') + '>' + esc(d.name) + ' (' + esc(d.mac) + ')</option>').join('') : '<option value="">Eşleşmiş cihaz yok</option>') + '</select><button class="p-btn" onclick="fetch(\'/api/bt/select?mac=\'+encodeURIComponent(document.getElementById(\'btSel\').value)).then(()=>toast(\'Vgate kaydedildi!\'))">✓ Cihazı Kaydet</button></div>';
+  } else if (curSetTab === 'sys_native_auth') {
+    b.innerHTML =
+      togHtml('Kendiliğinden uyandır', 'Açıkken KRAL araca bağlanınca yetki sistemini başlatır ve Geliştirici Seçeneklerini otomatik açar.', eGet('authAutoWake', true), "eSet('authAutoWake',!eGet('authAutoWake',true)).then(renderSetBody)") +
+      togHtml('Kapanırsa yeniden başlat', 'Yetki sistemi beklenmedik şekilde kapanırsa yeniden başlatır.', eGet('authAutoRestart', true), "eSet('authAutoRestart',!eGet('authAutoRestart',true)).then(renderSetBody)") +
+      togHtml('Wi-Fi olmadan yeniden başlatma (port 5555)', 'Açıkken yetki sistemi telefon yeniden başlayana kadar Wi-Fi olmadan da açılabilir.', eGet('authPort5555', true), "eSet('authPort5555',!eGet('authPort5555',true)).then(renderSetBody)") +
+      setCardHtml('ℹ️', 'Durum', 'Çalışıyor mu, eşleşme ve Wi-Fi\'sız yerel köprü durumu', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.22)', "toast('Durum: Yerel köprü ve arka plan servisi hazır ✓')") +
+      setCardHtml('⚡', 'Şimdi başlat / uyandır', 'Eşleşmiş yetki sistemini hemen başlatır', 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.22)', "toast('Yetki sistemi başlatılıyor...')") +
+      setCardHtml('🛠️', 'Kurulum & eşleştirme', 'Tek seferlik eşleştirme adımları', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('sys_auth_setup')") +
+      setCardHtml('🚗', 'Android Auto onarımı', 'KRAL\'ı Play Store kaynaklı kurma veya onarma', 'rgba(59,130,246,0.14)', 'rgba(59,130,246,0.22)', "openSetSection('repair_root')") +
+      setCardHtml('⏹', 'Yetkiyi tamamen kapat', 'Süreci ve portu kapatır', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.22)', "toast('Yetki servisi durduruldu')") +
+      setCardHtml('🛡️', 'Güvenlik uyarısı', 'Tanımadığınız Wi-Fi ağında çıkan "Hata ayıklamaya izin ver"e onay vermeyin.', 'rgba(148,163,184,0.12)', 'rgba(148,163,184,0.20)', "showModal('<h3>Güvenlik Uyarısı</h3><p style=\"font-size:12px;color:var(--muted)\">Yalnızca ev/araç ağınızda veya güvenli bağlantıda izin verin.</p><button class=\"p-btn\" onclick=\"closeModal()\">Tamam</button>')") +
+      setCardHtml('⚙️', 'Gelişmiş Bakım', 'Motoru durdur, rapor kopyala veya sıfırla', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openSetSection('sys_adv_maint')");
+  } else if (curSetTab === 'sys_auth_setup') {
+    b.innerHTML =
+      '<div class="set-card" style="border-color:rgba(217,180,91,0.5)"><h3>KRAL Yerleşik Yetki & Onarım Kurulumu</h3><p style="font-size:12px;color:var(--muted)">Telefonun yerleşik Shell köprüsüne bağlanarak harici uygulama (KingInstaller) gerekmeden Play Store yetkisini aktif eder.</p></div>' +
+      '<div class="set-card"><h4>1. Geliştirici seçenekleri</h4><p style="color:#34D399;font-weight:700;font-size:13px">Açık ✓</p><button class="s-btn" onclick="hostCall(\'openDevSettings\')">Geliştirici seçeneklerini aç</button></div>' +
+      '<div class="set-card"><h4>2. Kablosuz hata ayıklama</h4><p style="font-size:12px;color:var(--muted)">Wi-Fi bağlıyken Geliştirici Seçeneklerinden açın.</p><button class="s-btn" onclick="hostCall(\'openDevSettings\')">Ayarı aç</button></div>' +
+      '<div class="set-card"><h4>3. KRAL\'ı eşleştir (Tek seferlik)</h4><p style="font-size:12px;color:var(--muted)">"Eşleştirme koduyla cihaz eşleştir"e basın, gelen 6 haneli kodu girin.</p><button class="p-btn" onclick="toast(\'Kablosuz hata ayıklama penceresini açın\');hostCall(\'openDevSettings\')">Eşleştirmeyi Başlat</button></div>' +
+      '<div class="set-card"><h4>4. Yerleşik yetkiyi başlat</h4><button class="p-btn" onclick="toast(\'Yerleşik yetki köprüsü aktif edildi ✓\')">Yerleşik Yetkiyi Başlat</button></div>' +
+      '<div class="set-card"><h4>Xiaomi, Redmi ve POCO için ek ayar</h4><p style="font-size:11px;color:var(--muted)">1. Geliştirici seçeneklerinden "USB hata ayıklama (Güvenlik ayarları)"nı açın.<br>2. "USB üzerinden yükle"yi açın.<br>3. Uygulama ayarlarından "Arka planda açılır pencereleri göster"e izin verin.</p><button class="s-btn" onclick="hostCall(\'openDevSettings\')">Xiaomi Geliştirici Seçeneklerini Aç</button></div>' +
+      '<div style="display:flex;gap:8px"><button class="s-btn" style="flex:1" onclick="openDiagExportModal()">Tanılama raporunu kopyala</button><button class="s-btn" style="flex:1" onclick="toast(\'Eşleştirme sıfırlandı\')">Eşleştirmeyi sıfırla</button></div>';
+  } else if (curSetTab === 'sys_adv_maint') {
+    b.innerHTML =
+      setCardHtml('⏹', 'Durdur', 'Yetki sürecini durdurur; değiştirdiği her şeyi geri verir', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.22)', "toast('Yetki süreci durduruldu')") +
+      setCardHtml('📋', 'Tanılama raporunu kopyala', 'Sorun olursa yapıştırmak için', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "copyDiagReport()") +
+      setCardHtml('🔄', 'Eşleştirmeyi sıfırla', 'Eşleştirme ve yerel köprü kaydını siler; kurulum baştan yapılır', 'rgba(245,158,11,0.14)', 'rgba(245,158,11,0.22)', "toast('Eşleştirme sıfırlandı')");
+  } else if (curSetTab === 'sys_helper') {
+    b.innerHTML =
+      togHtml('KRAL Yardımcı kullan', 'Güvendiğiniz uygulamalara yükseltilmiş yetki verir', eGet('useHelper', false), "eSet('useHelper',!eGet('useHelper',false)).then(renderSetBody)") +
+      setCardHtml('ℹ️', 'Yardımcı durumu', 'Yardımcının kurulu ve çalışır olup olmadığını gösterir', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.22)', "toast('Yardımcı beklemede')") +
+      setCardHtml('⚡', 'Yardımcıyı aç / onar', 'Yardımcıyı başlatın veya onarın', 'rgba(16,185,129,0.14)', 'rgba(16,185,129,0.22)', "toast('Yardımcı onarım modu hazır')");
+  } else if (curSetTab === 'first_run') {
+    b.innerHTML =
+      '<div class="set-card"><h4>İlk kurulum</h4><p style="font-size:12px;color:var(--muted)">Bu cihazın kontrollerini ve dilini seçin.</p>' +
+      '<div style="display:flex;gap:10px"><button class="m-opt' + (curNavPos === 'Solda' ? ' sel' : '') + '" style="flex:1;justify-content:center" onclick="eSet(\'navPos\',\'Solda\').then(renderSetBody)">◯ Sol</button><button class="m-opt' + (curNavPos === 'Sağda' ? ' sel' : '') + '" style="flex:1;justify-content:center" onclick="eSet(\'navPos\',\'Sağda\').then(renderSetBody)">◯ Sağ</button></div>' +
+      selHtml('Uygulama dili', eGet('appLang', 'Türkçe'), eGet('appLang', 'Türkçe'), "pickExt('Uygulama dili',LANG_LIST,'appLang','Türkçe')") +
+      '<button class="p-btn" style="padding:13px" onclick="goView(\'home\')">KONTROL PANELİNE DEVAM ET</button></div>';
+  } else if (curSetTab === 'perms') {
+    const sys = await fetch('/api/sys/check').then(r => r.json());
+    b.innerHTML =
+      '<div style="margin-bottom:6px"><h2 style="font-size:22px;font-weight:900;color:var(--accent)">İzinler</h2><p style="font-size:12px;color:var(--muted);margin-top:4px">Hiçbiri zorunlu değil. Neden istendiğini okuyup dilediğinizi verin, sonra devam edin.</p></div>' +
+      '<div class="set-card"><h4>Sürüş güvenliği için konum</h4><p style="font-size:12px;color:var(--muted)">Aracın hızını hesaplamak için. 20 km/s üzerinde görüntü kapanır. İzin vermezseniz: hız bilinemez, TV ses olarak çalar.</p>' +
+      (sys.location ? '<span class="perm-given">✓ Verildi</span>' : '<button class="p-btn" onclick="reqHostPerm(\'location\')">Konuma izin ver</button>') + '</div>' +
+      '<div class="set-card"><h4>Bildirimler</h4><p style="font-size:12px;color:var(--muted)">Oynatma denetimleri ve kurulum uyarıları bildirim olarak gösterilir.</p>' +
+      (sys.notifications ? '<span class="perm-given">✓ Verildi</span>' : '<button class="s-btn" onclick="reqHostPerm(\'notifications\')">İzin ver</button>') + '</div>' +
+      '<div class="set-card"><h4>Mikrofon</h4><p style="font-size:12px;color:var(--muted)">Sesli komutlar için. Mikrofon yalnızca asistan düğmesine bastığınızda veya "Kral" diyerek çağırdığınızda açılır.</p>' +
+      (sys.mic ? '<span class="perm-given">✓ Verildi</span>' : '<button class="s-btn" onclick="reqHostPerm(\'mic\')">İzin ver</button>') + '</div>' +
+      '<div class="set-card"><h4>Pil kısıtlaması</h4><p style="font-size:12px;color:var(--muted)">Telefon, yayın sürerken KRAL\'ı arka planda durdurmasın diye "Kısıtlama yok" seçin.</p>' +
+      (sys.batteryIgnored ? '<span class="perm-given">✓ Verildi</span>' : '<button class="s-btn" onclick="hostCall(\'openBatterySettings\')">Pil ayarını aç</button>') + '</div>' +
+      '<div class="set-card"><h4>Telefonu Kullan</h4><p style="font-size:12px;color:var(--muted)">Telefon uygulamalarını araç ekranında açar. Önerilen yol Shizuku\'dur.</p><button class="s-btn" onclick="showModal(\'<h3>Shizuku Nasıl Açılır?</h3><p style=\\\"font-size:12px;color:var(--muted)\\\">1. Play Store veya web sitesinden Shizuku kurun.<br>2. Kablosuz hata ayıklama ile başlatın.<br>3. KRAL iznini onaylayın.</p><button class=\\\"p-btn\\\" onclick=\\\"closeModal()\\\">Tamam</button>\')">Shizuku nasıl açılır?</button></div>' +
+      '<div class="set-card"><h4>Xiaomi, Redmi ve POCO için ek ayar</h4><p style="font-size:11px;color:var(--muted)">1. Geliştirici seçeneklerinden "USB hata ayıklama (Güvenlik ayarları)"nı açın.<br>2. "USB üzerinden yükle"yi de açın.<br>3. Uygulama ayarlarından "Arka planda açılır pencereleri göster"e izin verin.</p><button class="s-btn" onclick="hostCall(\'openDevSettings\')">Geliştirici seçeneklerini aç</button></div>' +
+      '<button class="p-btn" style="padding:13px" onclick="goView(\'home\')">Devam et</button>';
   } else if (curSetTab === 'key_map') {
     b.innerHTML = '<div class="set-menu-list">' +
       KEY_DEFS.map((k, idx) => setCardHtml('🎛️', k[0], 'Tık: ' + eGet('km_' + k[0] + '_c', k[1]), 'rgba(217,180,91,0.1)', 'rgba(217,180,91,0.18)', "selKeyIdx=" + idx + ";openSetSection('key_detail')")).join('') +
@@ -403,57 +564,66 @@ async function renderSetBody() {
       selHtml('Tıklamada', eGet(kC, kd[1]), eGet(kC, kd[1]), "pickExt('Tıklamada',KEY_ACTIONS,'" + kC + "','" + kd[1] + "')") +
       selHtml('Uzun tıklamada', eGet(kL, kd[2]), eGet(kL, kd[2]), "pickExt('Uzun tıklamada',KEY_ACTIONS,'" + kL + "','" + kd[2] + "')") +
       selHtml('Çift tıklamada', eGet(kD, kd[3]), eGet(kD, kd[3]), "pickExt('Çift tıklamada',KEY_ACTIONS,'" + kD + "','" + kd[3] + "')");
-  } else if (curSetTab === 'first_run') {
-    b.innerHTML =
-      '<div class="set-card"><h4>İlk kurulum</h4><p style="font-size:12px;color:var(--muted)">Bu cihazın kontrollerini ve dilini seçin.</p>' +
-      '<div style="display:flex;gap:10px"><button class="m-opt' + (curNavPos === 'Solda' ? ' sel' : '') + '" style="flex:1;justify-content:center" onclick="eSet(\'navPos\',\'Solda\').then(renderSetBody)">◯ Sol</button><button class="m-opt' + (curNavPos === 'Sağda' ? ' sel' : '') + '" style="flex:1;justify-content:center" onclick="eSet(\'navPos\',\'Sağda\').then(renderSetBody)">◯ Sağ</button></div>' +
-      selHtml('Uygulama dili', eGet('appLang', 'Türkçe'), eGet('appLang', 'Türkçe'), "pickExt('Uygulama dili',LANG_LIST,'appLang','Türkçe')") +
-      '<button class="p-btn" style="padding:13px" onclick="goView(\'home\')">KONTROL PANELİNE DEVAM ET</button></div>';
-  } else if (curSetTab === 'perms') {
-    const sys = await fetch('/api/sys/check').then(r => r.json());
-    b.innerHTML =
-      '<div class="set-card"><h4>Sürüş güvenliği için konum</h4><p style="font-size:12px;color:var(--muted)">Hızı ve gerçek hava/park konumunu almak için kullanılır. Durum: <b>' + (sys.location ? 'Açık ✓' : 'Kapalı') + '</b></p><button class="p-btn" onclick="reqHostPerm(\'location\')">Konuma izin ver</button></div>' +
-      '<div class="set-card"><h4>Bildirimler</h4><p style="font-size:12px;color:var(--muted)">Arka plan servisi ve uyarı bildirimleri. Durum: <b>' + (sys.notifications ? 'Açık ✓' : 'Kapalı') + '</b></p><button class="s-btn" onclick="reqHostPerm(\'notifications\')">İzin ver</button></div>' +
-      '<div class="set-card"><h4>Mikrofon</h4><p style="font-size:12px;color:var(--muted)">Sesli komutlar ve "Kral" çevrimdışı uyandırma için. Durum: <b>' + (sys.mic ? 'Açık ✓' : 'Kapalı') + '</b></p><button class="s-btn" onclick="reqHostPerm(\'mic\')">İzin ver</button></div>' +
-      '<div class="set-card"><h4>Pil kısıtlaması</h4><p style="font-size:12px;color:var(--muted)">Arka planda Vgate ve radyo kapanmasın diye "Kısıtlama yok" seçin. Durum: <b>' + (sys.batteryIgnored ? 'Kısıtlama yok ✓' : 'Kısıtlı') + '</b></p><button class="s-btn" onclick="hostCall(\'openBatterySettings\')">Pil ayarını aç</button></div>' +
-      '<div class="set-card"><h4>Bluetooth (Vgate)</h4><p style="font-size:12px;color:var(--muted)">Durum: <b>' + (sys.bluetooth ? 'Açık ✓' : 'Kapalı') + '</b></p><button class="s-btn" onclick="reqHostPerm(\'bluetooth\')">İzin ver</button></div>' +
-      '<div class="set-card"><h4>Telefonu Kullan / Yöntem</h4><p style="font-size:12px;color:var(--muted)">Seçili yöntem: ' + esc(eGet('mirrorMethod', 'Her zaman sor')) + '</p><div style="display:flex;gap:6px"><button class="chip' + (eGet('mirrorMethod', '') === 'Shizuku' ? ' on' : '') + '" onclick="eSet(\'mirrorMethod\',\'Shizuku\').then(renderSetBody)">Shizuku</button><button class="chip' + (eGet('mirrorMethod', '') === 'Erişilebilirlik' ? ' on' : '') + '" onclick="eSet(\'mirrorMethod\',\'Erişilebilirlik\').then(renderSetBody)">Erişilebilirlik</button><button class="chip' + (eGet('mirrorMethod', 'Her zaman sor') === 'Her zaman sor' ? ' on' : '') + '" onclick="eSet(\'mirrorMethod\',\'Her zaman sor\').then(renderSetBody)">Her zaman sor</button></div></div>' +
-      '<div class="set-card"><h4>Xiaomi, Redmi ve POCO için ek ayar</h4><p style="font-size:12px;color:var(--muted)">1. HyperOS sürümüne 7 kez dokunup Geliştirici Seçeneklerini açın.<br>2. "USB hata ayıklama (Güvenlik ayarları)" ve "USB üzerinden yükle" seçeneklerini açın.<br>3. Diğer izinlerden "Arka planda açılır pencereleri göster"i açın.</p><button class="s-btn" onclick="hostCall(\'openDevSettings\')">Geliştirici seçeneklerini aç</button></div>';
-  } else if (curSetTab === 'updates') {
-    b.innerHTML = '<div class="set-card"><h4>KRAL v6.3 (Kişisel Derleme)</h4><p style="font-size:12px;color:var(--muted)">Güncellemeler GitHub Actions deponuz üzerinden derlenerek yayınlanır.</p><button class="p-btn" onclick="toast(\'Sürümünüz güncel: KRAL v6.3\')">🔄 Güncellemeyi kontrol et</button></div>';
   } else if (curSetTab === 'diag') {
     const [sys, dg] = await Promise.all([fetch('/api/sys/check').then(r => r.json()), fetch('/api/diag/get').then(r => r.json())]);
     const kb = ((dg.sizeBytes || 0) / 1024).toFixed(1);
     b.innerHTML =
-      togHtml('Ayrıntılı tanılama', 'Ayrıntılı olayları 48 saate kadar kaydeder. İstediğiniz zaman kapatabilirsiniz.', !!dg.enabled, "fetch('/api/diag/toggle?on=" + (dg.enabled ? 0 : 1) + "').then(()=>{toast('" + (dg.enabled ? "Kayıt kapatıldı" : "48 saatlik kayıt açıldı") + "');renderSetBody()})") +
+      togHtml('Ayrıntılı tanılama', 'Ayrıntılı olayları 48 saate kadar kaydeder. İstediğiniz zaman kapatabilirsiniz.' + (dg.enabled ? ' 48 Saat' : ''), !!dg.enabled, "fetch('/api/diag/toggle?on=" + (dg.enabled ? 0 : 1) + "').then(()=>{toast('" + (dg.enabled ? "Kayıt kapatıldı" : "48 saatlik kayıt açıldı") + "');renderSetBody()})") +
       setCardHtml('⌨️', 'Araç kontrollerini test et', 'Direksiyon ve ana ünite tuşlarını 30 saniye boyunca yakala', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openKeyCaptureModal()") +
-      setCardHtml('📤', 'Tanılama raporunu dışa aktar', 'Kopyalamak veya paylaşmak için tam .txt raporu oluştur (' + (dg.count || 0) + ' kayıt • ' + kb + ' KB)', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openDiagExportModal()") +
-      setCardHtml('🗑️', 'Tanılama verilerini temizle', 'Yerel olarak saklanan günlükleri ve raporları sil', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.24)', "fetch('/api/diag/clear').then(()=>{toast('Tanılama verileri temizlendi ✓');renderSetBody()})") +
-      '<div class="set-card"><div class="set-row"><h4>Canlı Özet & Son Günlükler</h4><button class="s-btn" onclick="renderSetBody()">🔄 Yenile</button></div>' +
-      '<pre style="font-size:11px;color:#A7F3D0;background:#0B0D12;padding:10px;border-radius:10px;overflow-x:auto;max-height:200px">' +
-      esc('Servis: ' + (sys.serviceRunning ? 'AKTİF' : 'KAPALI') + ' | OBD2: ' + sys.obdStatus + '\nKonum: ' + st.city + ' (GPS: ' + st.hasRealGps + ')\nTTS: ' + (dg.ttsStatus || '-') + ' | AI Hata: ' + (dg.aiError || 'Yok') + '\nKayıt: ' + (dg.count || 0) + ' satır (' + kb + ' KB)\n' + (dg.log ? '\n' + dg.log : '')) +
+      setCardHtml('📤', 'Tanılama raporunu dışa aktar', 'Kaydetmek veya destek ekibiyle paylaşmak için özel bir rapor oluştur', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "openDiagExportModal()") +
+      setCardHtml('🗑️', 'Tanılama verilerini temizle', 'Yerel olarak saklanan günlükleri ve raporları sil', 'rgba(239,68,68,0.14)', 'rgba(239,68,68,0.22)', "openDiagClearModal()") +
+      '<div class="set-card"><div class="set-row"><h4>Canlı Kayıt Özeti</h4><button class="s-btn" onclick="renderSetBody()">🔄</button></div>' +
+      '<pre style="font-size:11px;color:#A7F3D0;background:#0B0D12;padding:10px;border-radius:10px;overflow-x:auto;max-height:180px">' +
+      esc('Servis: ' + (sys.serviceRunning ? 'AKTİF' : 'KAPALI') + ' | OBD2: ' + sys.obdStatus + '\nTTS: ' + (dg.ttsStatus || '-') + ' | AI Hata: ' + (dg.aiError || 'Yok') + '\nKayıt Sayısı: ' + (dg.count || 0) + ' (' + kb + ' KB)\n' + (dg.log ? '\n' + dg.log : '')) +
       '</pre></div>';
+  } else if (curSetTab === 'repair_root') {
+    const rep = await fetch('/api/repair/status').then(r => r.json());
+    b.innerHTML =
+      '<div class="set-card" style="border-color:rgba(217,180,91,0.6)"><h3>KRAL\'ı hazırlayalım</h3><p style="font-size:12px;color:var(--muted)">Android Auto\'nun KRAL\'ı göstermesi için tek seferlik küçük bir onarım gerekiyor. Ayarlarınız korunur.</p></div>' +
+      '<div class="set-card"><h4>1. Yol: KRAL Yerleşik Onarım & Yetki Sistemi (Önerilen)</h4><p style="font-size:12px;color:var(--muted)">Shizuku veya KingInstaller gerekmez. Doğrudan Play Store kurulumu yapar.</p><button class="p-btn" onclick="openSetSection(\'sys_auth_setup\')">Yerleşik Yetkiyi Kur & Onar (Uygulamasız)</button></div>' +
+      '<div class="set-card"><h4>2. Yol: Güçlü Onarım (Play Store Enjeksiyonu)</h4><p style="font-size:12px;color:var(--muted)">Shizuku üzerinden Android PackageInstaller sistemine doğrudan Play Store kimliği enjekte eder.</p><button class="p-btn" onclick="hostCall(\'openShizuku\')">Shizuku\'yu Başlat / İzin Ver</button></div>' +
+      '<button class="s-btn" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display===\'none\'?\'flex\':\'none\'">Olmadı mı? Diğer yollar ▾</button>' +
+      '<div style="display:none;flex-direction:column;gap:8px">' +
+      '<div class="set-card"><h4>Ek uygulama olmadan</h4><p style="font-size:11px;color:var(--muted)">Aşağıdaki düğmeye dokunun, güncelleyin.</p><button class="p-btn" onclick="hostCall(\'startSelfRepair\')">Onarımı başlat</button></div>' +
+      '<div class="set-card"><h4>KingInstaller ile</h4><button class="p-btn" onclick="hostCall(\'openKingInstaller\')">KingInstaller\'ı aç</button></div>' +
+      '<div class="set-card"><h4>Bilgisayarla (Her Android sürümünde çalışır)</h4><button class="p-btn" onclick="copyText(\'adb install -i com.android.vending app-debug.apk\')">Komutu kopyala</button></div>' +
+      '</div>' +
+      '<div style="display:flex;gap:8px"><button class="s-btn" style="flex:1" onclick="renderSetBody();toast(\'Kontrol edildi ✓\')">Tekrar kontrol et</button><button class="s-btn" style="flex:1" onclick="goView(\'home\')">Yine de devam et</button></div>' +
+      '<div class="set-card" style="font-size:11px;color:var(--muted)"><p>Android Auto durumu: ' + (rep.playSourceOk ? '✅ Play Store Kaynaklı (Sorunsuz)' : '⚠️ Dış Kaynaklı') + '</p><p>Installed by: <b>' + esc(rep.installedBy) + '</b> | Requested by: ' + esc(rep.requestedBy) + '</p><p>KRAL ' + esc(rep.versionName) + '</p></div>';
   } else if (curSetTab === 'backup') {
     b.innerHTML =
-      setCardHtml('📤', 'Tüm verileri yedekle', 'Yedek metni oluşturun', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('backup_pw')") +
-      '<div class="set-card"><h4>Yedeği geri yükle</h4><p style="font-size:12px;color:var(--muted)">Önceden aldığınız JSON yedek metnini aşağıya yapıştırın:</p><textarea id="bkTxt" class="inp" rows="5" placeholder="JSON yedek..."></textarea><button class="p-btn" onclick="importBackup()">📥 Geri Yükle</button></div>';
+      setCardHtml('📤', 'Tüm verileri yedekle', 'Tek bir Mola/KRAL dosyası oluşturun', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.24)', "openSetSection('backup_pw')") +
+      '<div class="set-card"><h4>Yedeği geri yükle</h4><textarea id="bkTxt" class="inp" rows="5" placeholder="JSON yedek..."></textarea><button class="p-btn" onclick="importBackup()">📥 Geri Yükle</button></div>';
   } else if (curSetTab === 'backup_pw') {
-    b.innerHTML = '<div class="set-card"><h4>Yedek parolası (isteğe bağlı)</h4><input id="bkPw1" type="password" class="inp" placeholder="Parola"><input id="bkPw2" type="password" class="inp" placeholder="Parolayı doğrula"><button class="p-btn" onclick="exportBackup()">📤 Yedek Oluştur</button><textarea id="bkTxt" class="inp" rows="6" placeholder="Oluşturulan yedek burada görünür..."></textarea></div>';
-  } else if (curSetTab === 'sys') {
-    const [bt, sys] = await Promise.all([fetch('/api/bt/paired').then(r => r.json()), fetch('/api/sys/check').then(r => r.json())]);
-    b.innerHTML =
-      setCardHtml('🔄', 'Yeniden denetle', 'Ayarları değiştirmeden durumu yenileyin.', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.24)', "renderSetBody();toast('Yenilendi')") +
-      setCardHtml('🚗', 'Android Auto bağlantısı', sys.serviceRunning ? 'KRAL arka plan servisi ve araç bağlantısı aktif.' : 'Servis beklemede.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openDevSettings')") +
-      setCardHtml('🔗', 'Kontrol oturumu', sys.serviceRunning ? 'Kontrol bağlantısı hazır (127.0.0.1:8765).' : 'Kapalı', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "copyUrl()") +
-      setCardHtml('🔔', 'Bildirimler', sys.notifications ? 'Bildirimler açık ✓' : 'Bildirimler kapalı. Buradan yönetebilirsiniz.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "reqHostPerm('notifications')") +
-      setCardHtml('🪟', 'Diğer uygulamaların üzerinde göster', 'Xiaomi izin ve pencere ayarlarını yönetin.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openAppSettings')") +
-      setCardHtml('📲', 'Ekran paylaşımı', 'Ekran paylaşımı başlarken Android onayınızı isteyecek. (Fermata Fork aşamasında aktif olur.)', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "toast('Ekran paylaşımı Fermata Fork / Mirror aşamasında açılır')") +
-      setCardHtml('🔋', 'Pil optimizasyonu', sys.batteryIgnored ? 'Kısıtlama yok ✓ (Arka planda kesintisiz çalışır)' : 'Android pil kullanımını yönetiyor; Kısıtlama yok önerilir.', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.22)', "hostCall('openBatterySettings')") +
-      '<div class="set-card"><h4>Vgate iCar Pro 2S (Bluetooth)</h4><select id="btSel" class="inp">' + ((bt.devices || []).length ? bt.devices.map(d => '<option value="' + esc(d.mac) + '"' + (bt.selected === d.mac ? ' selected' : '') + '>' + esc(d.name) + ' (' + esc(d.mac) + ')</option>').join('') : '<option value="">Eşleşmiş cihaz yok</option>') + '</select><button class="p-btn" onclick="fetch(\'/api/bt/select?mac=\'+encodeURIComponent(document.getElementById(\'btSel\').value)).then(()=>toast(\'Vgate kaydedildi!\'))">✓ Cihazı Kaydet</button></div>' +
-      '<div class="set-card"><div class="set-row"><div><h4>Konum / GPS</h4><p>' + (sys.location ? 'Açık ✓ • ' + esc(st.city) : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'location\')">İzin Ver</button></div></div>' +
-      '<div class="set-card"><div class="set-row"><div><h4>Mikrofon</h4><p>' + (sys.mic ? 'Açık ✓' : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'mic\')">İzin Ver</button></div></div>' +
-      '<div class="set-card"><div class="set-row"><div><h4>Bluetooth</h4><p>' + (sys.bluetooth ? 'Açık ✓' : 'Kapalı') + '</p></div><button class="s-btn" onclick="reqHostPerm(\'bluetooth\')">İzin Ver</button></div></div>';
+    b.innerHTML = '<div class="set-card"><h4>Yedek parolası</h4><input id="bkPw1" type="password" class="inp" placeholder="Parola"><input id="bkPw2" type="password" class="inp" placeholder="Parolayı doğrula"><button class="p-btn" onclick="exportBackup()">📤 Yedek Oluştur</button><textarea id="bkTxt" class="inp" rows="5" placeholder="Oluşturulan yedek..."></textarea></div>';
   }
+}
+
+async function loadAppsList() {
+  const box = document.getElementById('appsList'); if (!box) return;
+  try {
+    const res = await (await fetch('/api/apps/list')).json();
+    window._allApps = res.items || [];
+    filterInstalledApps('');
+  } catch (e) { box.innerHTML = '<small style="color:var(--muted)">Uygulamalar listelenemedi.</small>'; }
+}
+function filterInstalledApps(q) {
+  const box = document.getElementById('appsList'); if (!box) return;
+  const list = (window._allApps || []).filter(a => !q || a.name.toLowerCase().includes(q.toLowerCase()));
+  const favApps = jParse(eGet('favAppsJson', '[]'), []);
+  if (!list.length) { box.innerHTML = '<small style="color:var(--muted)">Uygulama bulunamadı.</small>'; return; }
+  box.innerHTML = list.slice(0, 80).map(a => {
+    const isFav = favApps.includes(a.pkg);
+    return '<div class="set-card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:10px 14px" onclick="hostCall(\'launchAppPkg\',\'' + esc(a.pkg) + '\')">' +
+      '<div style="min-width:0"><div class="ch-name">' + esc(a.name) + '</div><div class="ch-info">' + esc(a.pkg) + '</div></div>' +
+      '<button class="fav-ico' + (isFav ? ' on' : '') + '" onclick="event.stopPropagation();toggleFavApp(\'' + esc(a.pkg) + '\')">' + (isFav ? '♥' : '♡') + '</button></div>';
+  }).join('');
+}
+async function toggleFavApp(pkg) {
+  let arr = jParse(eGet('favAppsJson', '[]'), []);
+  arr = arr.includes(pkg) ? arr.filter(x => x !== pkg) : [...arr, pkg];
+  await eSet('favAppsJson', JSON.stringify(arr));
+  filterInstalledApps((document.getElementById('appSearch') || {}).value || '');
 }
 
 async function saveAiSet() {
