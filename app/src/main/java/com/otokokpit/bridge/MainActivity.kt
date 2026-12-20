@@ -2,6 +2,8 @@ package com.otokokpit.bridge
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -21,29 +23,15 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
 
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
-    private val filePickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val uri = result.data?.data
-        filePathCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
-        filePathCallback = null
-    }
-
-    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { perms ->
-        val micGranted = perms[Manifest.permission.RECORD_AUDIO] == true
-        if (micGranted) {
-            startBridgeService()
-        } else {
-            Toast.makeText(this, "KRAL sesli asistan için mikrofon izni gereklidir!", Toast.LENGTH_LONG).show()
-        }
-        webView.postDelayed({ webView.loadUrl("javascript:if(window.onAndroidReady) window.onAndroidReady();") }, 1000)
+    companion object {
+        private const val PERM_REQ_CODE = 1001
+        private const val FILE_CHOOSER_REQ_CODE = 1002
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,20 +75,40 @@ class MainActivity : AppCompatActivity() {
         }
 
         val missing = permissions.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
         }
 
         if (missing.isNotEmpty()) {
-            permissionLauncher.launch(missing.toTypedArray())
+            requestPermissions(missing.toTypedArray(), PERM_REQ_CODE)
         } else {
             startBridgeService()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PERM_REQ_CODE) {
+            val micIdx = permissions.indexOf(Manifest.permission.RECORD_AUDIO)
+            val micGranted = micIdx != -1 && grantResults.getOrNull(micIdx) == PackageManager.PERMISSION_GRANTED
+            if (micGranted) {
+                startBridgeService()
+            } else {
+                Toast.makeText(this, "KRAL sesli asistan için mikrofon izni gereklidir!", Toast.LENGTH_LONG).show()
+            }
+            webView.postDelayed({
+                webView.loadUrl("javascript:if(window.onAndroidReady) window.onAndroidReady();")
+            }, 1000)
         }
     }
 
     @SuppressLint("BatteryLife")
     private fun requestBatteryOptimizationExemption() {
         try {
-            val pm = getSystemService(POWER_SERVICE) as PowerManager
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             if (!pm.isIgnoringBatteryOptimizations(packageName)) {
                 val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                     data = Uri.parse("package:$packageName")
@@ -155,8 +163,13 @@ class MainActivity : AppCompatActivity() {
                     type = "*/*"
                     addCategory(Intent.CATEGORY_OPENABLE)
                 }
-                filePickerLauncher.launch(Intent.createChooser(intent, "Dosya Seç"))
-                return true
+                try {
+                    startActivityForResult(Intent.createChooser(intent, "Dosya Seç"), FILE_CHOOSER_REQ_CODE)
+                    return true
+                } catch (_: Exception) {
+                    this@MainActivity.filePathCallback = null
+                    return false
+                }
             }
         }
 
@@ -169,14 +182,22 @@ class MainActivity : AppCompatActivity() {
                 return try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     true
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     false
                 }
             }
         }
 
-        // Telefonda açıldığını belirten parametreyle başlatılır
         webView.loadUrl("http://127.0.0.1:8765?client=phone")
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == FILE_CHOOSER_REQ_CODE) {
+            val uri = data?.data
+            filePathCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+            filePathCallback = null
+        }
     }
 
     private fun hideSystemUI() {
@@ -197,18 +218,24 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        webView.evaluateJavascript("if(typeof handlePhysicalBack === 'function'){ handlePhysicalBack(); } else { window.history.back(); }", null)
+        webView.evaluateJavascript(
+            "if(typeof handlePhysicalBack === 'function'){ handlePhysicalBack(); } else { window.history.back(); }",
+            null
+        )
     }
 
     inner class AndroidBridge {
         @JavascriptInterface
         fun startVoice() {
-            BridgeService.instance?.mediaWeatherVoice?.startVoiceRecognition(false)
+            val intent = Intent(this@MainActivity, BridgeService::class.java).apply {
+                action = "ACTION_START_VOICE"
+            }
+            try { startService(intent) } catch (_: Exception) {}
         }
 
         @JavascriptInterface
         fun triggerKral() {
-            BridgeService.instance?.mediaWeatherVoice?.startVoiceRecognition(true)
+            startVoice()
         }
 
         @JavascriptInterface
@@ -221,7 +248,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isVoiceActive(): Boolean {
-            return BridgeService.instance?.mediaWeatherVoice?.voiceState == "listening"
+            return false
         }
     }
 }
