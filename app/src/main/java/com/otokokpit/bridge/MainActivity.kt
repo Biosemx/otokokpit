@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -297,6 +298,12 @@ class MainActivity : Activity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
+        try {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(webView, true)
+        } catch (_: Exception) {}
+
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -309,6 +316,10 @@ class MainActivity : Activity() {
             loadWithOverviewMode = true
             cacheMode = WebSettings.LOAD_DEFAULT
             setSupportMultipleWindows(false)
+            // Google Sign-In (YT / YT Müzik) 403 disallowed_useragent engelini aşmak için wv temizliği
+            userAgentString = userAgentString
+                .replace("; wv)", ")")
+                .replace("Version/4.0 ", "")
         }
 
         webView.addJavascriptInterface(AndroidBridge(), "AndroidHost")
@@ -354,7 +365,7 @@ class MainActivity : Activity() {
                 request: WebResourceRequest?
             ): Boolean {
                 val url = request?.url?.toString() ?: return false
-                // http/https sayfalarını (YT Müzik, Google girişi, TOD, Netflix vb.) içeride aç
+                // http/https sayfalarını (YT Müzik, YouTube, Google girişi, Netflix, Prime, TOD vb.) içeride aç
                 if (url.startsWith("http://") || url.startsWith("https://")) {
                     return false
                 }
@@ -368,6 +379,7 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                try { CookieManager.getInstance().flush() } catch (_: Exception) {}
                 if (url != null && url.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
                     pageLoadedOnce = true
                     loadingOverlay.animate()
@@ -400,6 +412,11 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        try { CookieManager.getInstance().flush() } catch (_: Exception) {}
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == FILE_CHOOSER_REQ_CODE) {
@@ -412,14 +429,14 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         val currentUrl = webView.url ?: ""
-        // YT Müzik, TOD, Netflix vb. tam sayfa sitedeyse kokpite temiz dön
+        // YT Müzik, YouTube, TOD, Netflix, Prime Video vb. tam sayfa sitedeyse geri veya kokpite dön
         if (currentUrl.isNotEmpty() && !currentUrl.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
             if (webView.canGoBack()) webView.goBack()
             else webView.loadUrl(HOME_URL)
             return
         }
 
-        // Kokpit içindeyse app.js kokpitBack() çağır (modal / kadran / düzenleme / ayarlar)
+        // Kokpit içindeyse app.js kokpitBack() çağır
         webView.evaluateJavascript(
             "(function(){ if(typeof window.kokpitBack === 'function'){ return window.kokpitBack() ? 'handled' : 'exit'; } return 'fallback'; })()"
         ) { result ->
@@ -437,6 +454,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         isDestroyedFlag = true
         mainHandler.removeCallbacksAndMessages(null)
+        try { CookieManager.getInstance().flush() } catch (_: Exception) {}
         try {
             webView.stopLoading()
             webView.destroy()
@@ -607,7 +625,6 @@ class MainActivity : Activity() {
             safeStart(intent, "Üstte gösterme ayarı açılamadı")
         }
 
-        // Otomatik açılmaz; sadece Ayarlar'daki butona basıldığında açılır
         @SuppressLint("BatteryLife")
         @JavascriptInterface
         fun openBatterySettings() {
