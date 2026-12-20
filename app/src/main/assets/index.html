@@ -72,7 +72,8 @@
 
       <div class="hdr-right">
         <span id="clockTxt">--:--</span>
-        <button class="hdr-ico sp-ico" onclick="openSpeedo()" title="Canlı Kadran">🏎️</button>
+        <!-- Kadran ikonu sadece yatay araç ekranında görünür, telefonda gizlenir -->
+        <button id="btnSpeedoHdr" class="hdr-ico sp-ico" onclick="openSpeedo()" title="Canlı Kadran">🏎️</button>
         <button class="hdr-ico" onclick="openSettings('menu')" title="Ayarlar">⚙️</button>
         <button id="btnMic" class="hdr-ico mic" onclick="triggerVoice()" title="Konuş">🎤</button>
       </div>
@@ -113,7 +114,7 @@
   </main>
 </div>
 
-<!-- CANLI KADRAN KOKPİTİ (MolaDrive & Spor Analog) -->
+<!-- Canlı Kadran Kokpiti (MolaDrive & Spor Analog) -->
 <div id="speedoOverlay">
   <div id="spMapBg" class="sp-map-bg"></div>
 
@@ -130,14 +131,13 @@
     </div>
   </div>
 
-  <!-- Üst Segment Hız Çubuğu (Analog modda açık) -->
   <div id="spSegmentWrap" class="sp-bar-wrap" style="z-index:2">
     <div id="spBarSegs" class="sp-segs"></div>
     <div class="sp-scale"><span>0</span><span>60</span><span>120</span><span>180</span></div>
   </div>
 
   <div class="sp-body" style="z-index:2">
-    <!-- Mod 0: MolaDrive Düzeni (Fotoğraf 2) -->
+    <!-- Mod 0: MolaDrive Düzeni -->
     <div id="spDriveLayout" class="sp-drive-layout" style="display:none">
       <div class="sp-drive-left">
         <div class="sp-arc-meter">
@@ -151,9 +151,7 @@
           </div>
         </div>
       </div>
-      <div class="sp-drive-center">
-        <!-- Boş alan veya canlı harita -->
-      </div>
+      <div class="sp-drive-center"></div>
       <div class="sp-drive-right">
         <div class="sp-trip-card">
           <div class="sp-tc-header">Yolculuk</div>
@@ -173,7 +171,7 @@
       </div>
     </div>
 
-    <!-- Mod 1: Analog Spor Kadran (Fotoğraf 1 & 3) -->
+    <!-- Mod 1: Analog Spor Kadran -->
     <div id="spAnalogLayout" class="sp-analog-layout">
       <div class="sp-side">
         <div class="sp-stat">
@@ -203,13 +201,11 @@
     </div>
   </div>
 
-  <!-- Sayfa / Mod Değiştirme Noktaları (...) -->
   <div class="sp-dots-row" style="z-index:2">
     <span id="spDot0" class="sp-dot" onclick="setSpeedoMode(0)"></span>
     <span id="spDot1" class="sp-dot on" onclick="setSpeedoMode(1)"></span>
   </div>
 
-  <!-- Alt Medya Çubuğu -->
   <div class="sp-media" style="z-index:2">
     <div class="sp-media-left" onclick="closeSpeedo();openChannelsFromDock()">
       <span class="sp-med-live">●</span>
