@@ -150,15 +150,11 @@ class MediaWeatherVoice(
         return try {
             SpeechRecognizer.createSpeechRecognizer(context).apply {
                 setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {
-                        voiceState = "listening"
-                    }
+                    override fun onReadyForSpeech(params: Bundle?) { voiceState = "listening" }
                     override fun onBeginningOfSpeech() {}
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {
-                        voiceState = "processing"
-                    }
+                    override fun onEndOfSpeech() { voiceState = "processing" }
                     override fun onError(error: Int) {
                         captureBusy.set(false)
                         exoPlayer?.volume = 1.0f
@@ -243,6 +239,36 @@ class MediaWeatherVoice(
             lastAiReply = msg; speak(msg); return msg
         }
     }
+
+    fun runOnboardingIntro(): String {
+        val msg = "Merhaba kaptan! Ben KRAL sesli asistanın. Size nasıl hitap etmemi istersiniz ve sürüşte hangi tonda konuşayım?"
+        lastAiReply = msg
+        speak(msg)
+        return msg
+    }
+
+    fun testAiAssistant(): String {
+        if (!aiBrain.hasKey()) return "API anahtarı girilmemiş."
+        pool.execute {
+            lastAiReply = "Asistan test ediliyor..."
+            val res = aiBrain.ask("Kendini tek cümleyle tanıt ve her şeyin hazır olduğunu söyle.", getObdStats().third)
+            if (res != null) { lastAiReply = res.reply; speak(res.reply) }
+            else lastAiReply = "Bağlantı hatası: ${aiBrain.lastError.ifEmpty { "Anahtarı veya interneti kontrol edin." }}"
+        }
+        return "Asistan test ediliyor..."
+    }
+
+    fun downloadVoskModelManual() { setAutoListenMode(true) }
+
+    fun deleteVoskModel(repairHelper: SystemRepairHelper) {
+        setAutoListenMode(false)
+        wakeEngine = null
+        repairHelper.deleteVoskModel()
+        lastAiReply = "Yerel ses paketi silindi."
+    }
+
+    fun onObdDiagComplete(type: String, summary: String) = diagHelper.onObdDiagComplete(type, summary)
+    fun explainWithAi(mode: String) = diagHelper.explainWithAi(mode)
 
     @OptIn(UnstableApi::class)
     private fun ensurePlayer(): ExoPlayer {
@@ -372,6 +398,12 @@ class MediaWeatherVoice(
         }
     }
 
+    fun seekBySeconds(deltaSec: Int) {
+        mainHandler.post {
+            try { exoPlayer?.let { p -> p.seekTo((p.currentPosition + deltaSec * 1000L).coerceAtLeast(0L)) } } catch (_: Exception) {}
+        }
+    }
+
     fun togglePlayPause() {
         mainHandler.post {
             val p = exoPlayer
@@ -480,6 +512,13 @@ class MediaWeatherVoice(
                         catch (_: Exception) {}
                     }
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && providers.isNotEmpty()) {
+                    try {
+                        lm.getCurrentLocation(providers.first(), null, context.mainExecutor) { fresh ->
+                            if (fresh != null) { updateLocation(fresh); onFix?.invoke(fresh.latitude, fresh.longitude) }
+                        }
+                    } catch (_: Exception) {}
+                }
             } catch (_: Exception) {}
         }
     }
@@ -568,8 +607,6 @@ class MediaWeatherVoice(
         lastTranscript = "KRAL dinliyor..."
         lastAiReply = "Sizi dinliyorum..."
         try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55).startTone(ToneGenerator.TONE_PROP_BEEP, 50) } catch (_: Exception) {}
-        
-        // Donanımın boşa çıkmasını bekleyip dinlemeyi başlat
         mainHandler.postDelayed({ startActiveListeningImmediate() }, 80L)
     }
 
