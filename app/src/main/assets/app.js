@@ -1,12 +1,12 @@
 /* ============ KRAL (OTOKOKPİT PRO) • ÇEKİRDEK MOTOR ============ */
 const EQ_FREQ = ['31', '62', '125', '250', '500', '1K', '2K', '4K', '8K', '16K'];
-const DEFAULT_HIDDEN = ['mirror', 'phone_apps'];
+const DEFAULT_HIDDEN = ['mirror', 'phone_apps', 'netflix', 'prime', 'disney', 'tabii', 'exxen', 'gain', 'spotify'];
 
 const DASH_DEFS = [
   { id: 'getz', ico: '🚗', lbl: 'Getz', sub: 'OBD2, VGT Test ve Arıza', tint: 'rgba(16, 85, 62, 0.52)', icoBg: 'rgba(16, 185, 129, 0.25)' },
   { id: 'tv', ico: '📺', lbl: 'TV', sub: 'Canlı TV ve IPTV', tint: 'rgba(110, 82, 28, 0.48)', icoBg: 'rgba(217, 180, 91, 0.24)' },
-  { id: 'yt', ico: '▶️', lbl: 'YouTube', sub: 'Video izle', tint: 'rgba(120, 28, 32, 0.50)', icoBg: 'rgba(239, 68, 68, 0.26)' },
-  { id: 'ytm', ico: '🎵', lbl: 'YT Müzik', sub: 'music.youtube.com', tint: 'rgba(122, 62, 18, 0.50)', icoBg: 'rgba(249, 115, 22, 0.24)' },
+  { id: 'yt', ico: '▶️', lbl: 'YouTube', sub: 'Kişisel m.youtube.com', tint: 'rgba(120, 28, 32, 0.50)', icoBg: 'rgba(239, 68, 68, 0.26)' },
+  { id: 'ytm', ico: '🎵', lbl: 'YT Müzik', sub: 'Kişisel music.youtube.com', tint: 'rgba(122, 62, 18, 0.50)', icoBg: 'rgba(249, 115, 22, 0.24)' },
   { id: 'radio', ico: '📻', lbl: 'Radyo', sub: 'İnternet Radyoları', tint: 'rgba(18, 86, 78, 0.52)', icoBg: 'rgba(20, 184, 166, 0.24)' },
   { id: 'media', ico: '🎬', lbl: 'Medya', sub: 'Telefondaki video ve müzikler', tint: 'rgba(72, 42, 120, 0.50)', icoBg: 'rgba(139, 92, 246, 0.24)' },
   { id: 'web', ico: '🌐', lbl: 'Web', sub: 'Tarayıcı ve Medya', tint: 'rgba(20, 68, 120, 0.50)', icoBg: 'rgba(59, 130, 246, 0.24)' },
@@ -18,8 +18,26 @@ const DASH_DEFS = [
   { id: 'settings', ico: '⚙️', lbl: 'Ayarlar', sub: 'Kokpit & sistem', tint: 'rgba(42, 52, 72, 0.52)', icoBg: 'rgba(148, 163, 184, 0.20)' },
   { id: 'eq', ico: '🎛️', lbl: 'Ekolayzır', sub: '10 bant ses & bas', tint: 'rgba(64, 46, 112, 0.50)', icoBg: 'rgba(168, 85, 247, 0.22)' },
   { id: 'mirror', ico: '🪞', lbl: 'Ekran Yansıtma', sub: 'Mirror Modu', tint: 'rgba(30, 60, 96, 0.48)', icoBg: 'rgba(56, 189, 248, 0.22)' },
-  { id: 'phone_apps', ico: '📱', lbl: 'Telefon Uygulamaları', sub: 'Uygulamalar', tint: 'rgba(45, 65, 85, 0.48)', icoBg: 'rgba(148, 163, 184, 0.22)' }
+  { id: 'phone_apps', ico: '📱', lbl: 'Telefon Uygulamaları', sub: 'Uygulamalar', tint: 'rgba(45, 65, 85, 0.48)', icoBg: 'rgba(148, 163, 184, 0.22)' },
+  { id: 'netflix', ico: '🎞️', lbl: 'Netflix', sub: 'netflix.com', tint: 'rgba(130, 18, 24, 0.55)', icoBg: 'rgba(229, 9, 20, 0.28)' },
+  { id: 'prime', ico: '📦', lbl: 'Prime Video', sub: 'primevideo.com', tint: 'rgba(12, 74, 116, 0.55)', icoBg: 'rgba(0, 168, 225, 0.26)' },
+  { id: 'disney', ico: '✨', lbl: 'Disney+', sub: 'disneyplus.com', tint: 'rgba(18, 46, 110, 0.55)', icoBg: 'rgba(59, 130, 246, 0.26)' },
+  { id: 'tabii', ico: '📡', lbl: 'tabii', sub: 'tabii.com', tint: 'rgba(16, 92, 68, 0.52)', icoBg: 'rgba(16, 185, 129, 0.26)' },
+  { id: 'exxen', ico: '🟡', lbl: 'Exxen', sub: 'exxen.com', tint: 'rgba(116, 86, 16, 0.52)', icoBg: 'rgba(250, 204, 21, 0.24)' },
+  { id: 'gain', ico: '🔺', lbl: 'GAİN', sub: 'gain.tv', tint: 'rgba(98, 24, 48, 0.52)', icoBg: 'rgba(244, 63, 94, 0.25)' },
+  { id: 'spotify', ico: '🎧', lbl: 'Spotify', sub: 'open.spotify.com', tint: 'rgba(18, 96, 48, 0.55)', icoBg: 'rgba(30, 215, 96, 0.25)' }
 ];
+
+const PLATFORM_URLS = {
+  tod: 'https://www.todtv.com.tr',
+  netflix: 'https://www.netflix.com',
+  prime: 'https://www.primevideo.com',
+  disney: 'https://www.disneyplus.com',
+  tabii: 'https://www.tabii.com',
+  exxen: 'https://www.exxen.com',
+  gain: 'https://www.gain.tv',
+  spotify: 'https://open.spotify.com'
+};
 
 var prefs = {};
 var curView = 'home';
@@ -122,11 +140,16 @@ function cfgGet(key, def) { return typeof eGet === 'function' ? eGet(key, def) :
 async function loadPrefs() {
   try {
     prefs = await (await fetch('/api/prefs/get')).json();
-    if (!prefs.dashHidden || prefs.dashHidden === '[]') {
-      prefs.dashHidden = JSON.stringify(['__init__', ...DEFAULT_HIDDEN]);
+    const curHidden = jParse(prefs.dashHidden || '[]', []);
+    if (!Array.isArray(curHidden) || curHidden.length === 0) {
+      prefs.dashHidden = JSON.stringify(['__init__', '__v3_plat__', ...DEFAULT_HIDDEN]);
+    } else if (!curHidden.includes('__v3_plat__')) {
+      const merged = Array.from(new Set([...curHidden, '__init__', '__v3_plat__', ...DEFAULT_HIDDEN]));
+      prefs.dashHidden = JSON.stringify(merged);
+      savePrefs({ dashHidden: prefs.dashHidden });
     }
   } catch (e) {
-    prefs = { dashHidden: JSON.stringify(['__init__', ...DEFAULT_HIDDEN]) };
+    prefs = { dashHidden: JSON.stringify(['__init__', '__v3_plat__', ...DEFAULT_HIDDEN]) };
   }
 }
 
@@ -192,6 +215,14 @@ async function initApp() {
   if (isPhone) document.body.classList.add('is-phone');
 
   await loadPrefs();
+  // YouTube & YT Müzik varsayılan olarak kişisel Web oturumu ile doğrudan açılsın
+  if (typeof getExtra === 'function') {
+    const ext = getExtra();
+    if (ext.ytTurbo === undefined) {
+      ext.ytTurbo = false;
+      localStorage.setItem('kral_ext_cfg', JSON.stringify(ext));
+    }
+  }
   loadGaugeConfigs();
   if (typeof applyRuntimeCfg === 'function') applyRuntimeCfg();
   applyExtraUiToggles();
@@ -487,14 +518,24 @@ async function moveDashCard(id, dir) {
 
 async function toggleDashHidden(id) {
   const { hidden } = getDashLayout();
-  const clean = hidden.filter(x => x !== '__init__');
+  const clean = hidden.filter(x => x !== '__init__' && x !== '__v3_plat__');
   const next = clean.includes(id) ? clean.filter(x => x !== id) : [...clean, id];
-  await savePrefs({ dashHidden: JSON.stringify(['__init__', ...next]) });
+  await savePrefs({ dashHidden: JSON.stringify(['__init__', '__v3_plat__', ...next]) });
   renderHome();
 }
 
 function openDashItem(id) {
-  if (id === 'tod') { openExternalSite('https://www.todtv.com.tr'); return; }
+  if (PLATFORM_URLS[id]) { openExternalSite(PLATFORM_URLS[id]); return; }
+  if (id === 'ytm') {
+    if (!cfgGet('ytTurbo', false)) openExternalSite('https://music.youtube.com');
+    else goView('ytm');
+    return;
+  }
+  if (id === 'yt') {
+    if (!cfgGet('ytTurbo', false)) openExternalSite('https://m.youtube.com');
+    else goView('yt');
+    return;
+  }
   if (id === 'eq') { openSettings('eq'); return; }
   if (id === 'settings') { openSettings('menu'); return; }
   goView(id);
@@ -922,7 +963,7 @@ async function delM3uIdx(i) {
 function renderYtView(audioOnly) {
   const box = document.getElementById('viewBox');
   if (!box) return;
-  if (!cfgGet('ytTurbo', true)) {
+  if (!cfgGet('ytTurbo', false)) {
     openExternalSite(audioOnly ? 'https://music.youtube.com' : 'https://m.youtube.com');
     return;
   }
@@ -930,7 +971,7 @@ function renderYtView(audioOnly) {
     <div class="sub-hdr">
       <button class="back-btn" onclick="goView('home')">←</button>
       <div class="sub-ttl">${audioOnly ? 'YouTube Music' : 'YouTube Turbo'}</div>
-      <button class="s-btn" onclick="openExternalSite('${audioOnly ? 'https://music.youtube.com' : 'https://m.youtube.com'}')">🌐 Web</button>
+      <button class="s-btn" onclick="openExternalSite('${audioOnly ? 'https://music.youtube.com' : 'https://m.youtube.com'}')">🌐 Kişisel Hesap</button>
     </div>
     <div id="ytVideoSlot"></div>
     <div class="row-actions">
@@ -1085,11 +1126,14 @@ function renderWebView() {
   if (!box) return;
   const links = [
     { name: 'Google', url: 'https://www.google.com', ico: '🔍' },
-    { name: 'TOD TV', url: 'https://www.todtv.com.tr', ico: '⚽' },
-    { name: 'Netflix', url: 'https://www.netflix.com', ico: '🎬' },
+    { name: 'YT Müzik', url: 'https://music.youtube.com', ico: '🎵' },
     { name: 'YouTube', url: 'https://m.youtube.com', ico: '▶️' },
-    { name: 'Spotify', url: 'https://open.spotify.com', ico: '🎧' },
-    { name: 'Haberler', url: 'https://www.bundle.app', ico: '📰' }
+    { name: 'Netflix', url: 'https://www.netflix.com', ico: '🎞️' },
+    { name: 'Prime Video', url: 'https://www.primevideo.com', ico: '📦' },
+    { name: 'Disney+', url: 'https://www.disneyplus.com', ico: '✨' },
+    { name: 'TOD TV', url: 'https://www.todtv.com.tr', ico: '⚽' },
+    { name: 'tabii', url: 'https://www.tabii.com', ico: '📡' },
+    { name: 'Spotify', url: 'https://open.spotify.com', ico: '🎧' }
   ];
   box.innerHTML = `
     <div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Web Tarayıcı</div></div>
