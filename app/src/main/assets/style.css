@@ -173,7 +173,6 @@ body.is-phone #btnSpeedoHdr { display:none !important; }
 .ch-name { font-size:13px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .ch-info { font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
-/* Video & Eller Serbest Tam Ekran */
 .video-stage { position:relative; width:100%; border-radius:16px; overflow:hidden; background:#000; border:1px solid var(--border-hi); margin-bottom:10px; }
 .video-stage video { width:100%; max-height:290px; display:block; background:#000; }
 .video-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; background:rgba(10,14,22,0.92); }
@@ -220,21 +219,25 @@ body.is-phone #btnSpeedoHdr { display:none !important; }
 .fp-info { display:flex; flex-direction:column; gap:12px; min-width:260px; max-width:480px; }
 .fp-pills { display:flex; gap:8px; flex-wrap:wrap; }
 
-#speedoOverlay { position:fixed; inset:0; z-index:7000; display:none; flex-direction:column; justify-content:space-between; padding:10px 16px; background:#030509; overflow:hidden; }
+/* ============ 6 MODLU TAM EKRAN DİJİTAL GÖSTERGE KOKPİTİ ============ */
+#speedoOverlay { position:fixed; inset:0; z-index:7000; display:none; flex-direction:column; justify-content:space-between; padding:10px 14px; background:#030509; overflow:hidden; }
 #speedoOverlay.show { display:flex; }
 .sp-map-bg { position:absolute; inset:0; z-index:0; opacity:0; pointer-events:none; background-image:linear-gradient(rgba(34,211,238,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(34,211,238,0.07) 1px,transparent 1px); background-size:48px 48px; }
 .sp-map-bg.on { opacity:1; animation:mapMove 6s linear infinite; }
 @keyframes mapMove { from{background-position:0 0} to{background-position:0 96px} }
-.sp-top { display:flex; align-items:center; justify-content:space-between; gap:8px; z-index:2; flex-shrink:0; }
-.sp-top-left, .sp-top-right { display:flex; align-items:center; gap:7px; }
-.sp-clock { font-size:15px; font-weight:900; }
-.sp-gps { font-size:10.5px; font-weight:800; color:#38BDF8; letter-spacing:0.6px; }
-.sp-center-title { font-size:13px; font-weight:900; letter-spacing:2px; color:var(--accent); text-transform:uppercase; }
-.sp-reset { padding:6px 10px; border-radius:10px; background:rgba(255,255,255,0.09); border:1px solid rgba(255,255,255,0.14); font-size:12px; font-weight:800; }
+
+/* Kadran Üst Barı — Her kadran ve ekran boyutunda sıfır taşma */
+.sp-top { display:flex; align-items:center; justify-content:space-between; gap:8px; z-index:2; flex-shrink:0; width:100%; min-width:0; }
+.sp-top-left { display:flex; align-items:center; gap:7px; flex-shrink:0; min-width:0; }
+.sp-top-right { display:flex; align-items:center; gap:6px; flex-shrink:0; }
+.sp-clock { font-size:15px; font-weight:900; white-space:nowrap; flex-shrink:0; }
+.sp-gps { font-size:10.5px; font-weight:800; color:#38BDF8; letter-spacing:0.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:140px; }
+.sp-center-title { flex:1 1 0; min-width:0; text-align:center; font-size:13px; font-weight:900; letter-spacing:1.6px; color:var(--accent); text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:0 4px; }
+.sp-reset { padding:6px 10px; border-radius:10px; background:rgba(255,255,255,0.09); border:1px solid rgba(255,255,255,0.14); font-size:11.5px; font-weight:800; white-space:nowrap; flex-shrink:0; }
 .sp-test-btn { border-color:rgba(16,185,129,0.5); color:#6EE7B7; }
 .sp-test-btn.active { background:rgba(239,68,68,0.28); border-color:#EF4444; color:#FCA5A5; }
 .sp-cust-btn { border-color:rgba(217,180,91,0.5); color:var(--accent); }
-.sp-pill { padding:5px 10px; border-radius:99px; font-size:11px; font-weight:800; background:rgba(255,255,255,0.08); }
+.sp-pill { padding:5px 9px; border-radius:99px; font-size:10.5px; font-weight:800; background:rgba(255,255,255,0.08); white-space:nowrap; flex-shrink:0; }
 .sp-pill.on { background:rgba(16,185,129,0.22); color:#6EE7B7; border:1px solid rgba(16,185,129,0.45); }
 
 .sp-body { flex:1; min-height:0; width:100%; display:flex; align-items:center; justify-content:center; touch-action:pan-y; overflow:hidden; }
@@ -278,6 +281,36 @@ body.is-phone #btnSpeedoHdr { display:none !important; }
 .sp-cd-foot { display:flex; gap:8px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.08); }
 .sp-cd-foot button { flex:1; }
 
-@media (max-width:960px) { #leftDock{width:204px;padding:10px} .dash-grid{grid-template-columns:repeat(3,minmax(0,1fr))} .obd-grid{grid-template-columns:repeat(2,minmax(0,1fr))} #wWidget .w-meta{display:none} }
-@media (max-width:720px), (max-height:460px) { #leftDock{display:none} #miniBar.has-media{display:flex} .dash-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px} }
-@media (max-width:520px) { .dash-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px} .eq-box{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px} .sp-media-prog{display:none} }
+@media (max-width:960px) {
+  #leftDock { width:204px; padding:10px; }
+  .dash-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .obd-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #wWidget .w-meta { display:none; }
+}
+/* Android Auto Coolwalk Yatay Bölünmüş Ekran — Tek kompakt kadran üst barı */
+@media (min-width:601px) and (max-width:960px) {
+  .sp-gps { display:none; }
+  .sp-center-title { font-size:11.5px; letter-spacing:1px; }
+  .sp-reset { padding:5px 8px; font-size:11px; }
+  .sp-pill { padding:4px 8px; font-size:10px; }
+}
+@media (max-width:720px), (max-height:460px) {
+  #leftDock { display:none; }
+  #miniBar.has-media { display:flex; }
+  .dash-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+}
+/* Dikey Telefon — 3 sabit düzenli satır, her kadranda sıfır taşma */
+@media (max-width:600px) {
+  .sp-top { flex-wrap:wrap; gap:6px; }
+  .sp-top-left { order:1; width:100%; }
+  .sp-gps { max-width:none; flex:1; text-align:right; }
+  .sp-center-title { order:2; flex:0 0 100%; width:100%; text-align:center; font-size:12.5px; letter-spacing:1.4px; padding:5px 10px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); border-radius:10px; }
+  .sp-top-right { order:3; width:100%; justify-content:center; flex-wrap:nowrap; gap:6px; }
+  .sp-reset { padding:6px 9px; font-size:11.5px; }
+  .sp-pill { padding:5px 9px; font-size:10.5px; }
+}
+@media (max-width:520px) {
+  .dash-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  .eq-box { grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+  .sp-media-prog { display:none; }
+}
