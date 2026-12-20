@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Siyah Getz'in öne çıkması için iç kontrast halkası -->
+    <path
+        android:fillColor="#273040"
+        android:pathData="M54,54 m-29.5,0 a29.5,29.5 0 1,0 59,0 a29.5,29.5 0 1,0 -59,0" />
+
+    <!-- Dış altın çerçeve -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#D9B45B"
+        android:strokeWidth="1.8"
+        android:pathData="M54,54 m-31,0 a31,31 0 1,0 62,0 a31,31 0 1,0 -62,0" />
+
+    <!-- Küçük altın KRAL tacı -->
+    <path
+        android:fillColor="#D9B45B"
+        android:pathData="M47,38 L45.5,31.5 L50.5,34.8 L54,30 L57.5,34.8 L62.5,31.5 L61,38 Z" />
+
+    <!-- Siyah Hyundai Getz 5 Kapı Hatchback Gövde -->
+    <path
+        android:fillColor="#07090D"
+        android:strokeColor="#E2E8F0"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round"
+        android:pathData="M28,59 L28,52 L30,45 L29,43.5 L32,43 L49,43 C54,43 58,44.5 64,49.5 L77,51 C79.5,51.4 81,53 81,55.5 L81,59 L76,59 A6.2,6.2 0 0,0 64,59 L44,59 A6.2,6.2 0 0,0 32,59 Z" />
+
+    <!-- Arka Cam -->
+    <path
+        android:fillColor="#334155"
+        android:pathData="M33,45 L46.5,45 L46.5,50 L31.8,50 Z" />
+
+    <!-- Ön Cam -->
+    <path
+        android:fillColor="#334155"
+        android:pathData="M48.5,45 L52,45 C55.2,45 58.2,46.6 62,50 L48.5,50 Z" />
+
+    <!-- Cam Yansıması -->
+    <path
+        android:fillColor="#64748B"
+        android:fillAlpha="0.45"
+        android:pathData="M49.5,45.8 L54.5,45.8 L52,49.2 L49.5,49.2 Z" />
+
+    <!-- Ön Far (Beyaz-Buz) -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M76.2,52.2 L80.2,53.2 L79.8,55.2 L75.8,54.4 Z" />
+
+    <!-- Sis Farı (Altın) -->
+    <path
+        android:fillColor="#D9B45B"
+        android:pathData="M77,56.8 L79.8,56.8 L79.8,58.2 L77,58.2 Z" />
+
+    <!-- Arka Stop Lambası (Kırmızı) -->
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M28.4,50.5 L30.8,50.5 L30.6,54.8 L28.4,54.8 Z" />
+
+    <!-- Arka Tekerlek -->
+    <path
+        android:fillColor="#05070A"
+        android:pathData="M38,59 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#D9B45B"
+        android:strokeWidth="1.2"
+        android:pathData="M38,59 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M38,59 m-1,0 a1,1 0 1,0 2,0 a1,1 0 1,0 -2,0" />
+
+    <!-- Ön Tekerlek -->
+    <path
+        android:fillColor="#05070A"
+        android:pathData="M70,59 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#D9B45B"
+        android:strokeWidth="1.2"
+        android:pathData="M70,59 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M70,59 m-1,0 a1,1 0 1,0 2,0 a1,1 0 1,0 -2,0" />
+
+    <!-- Alt Altın Çizgi -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#D9B45B"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M33,67.5 L75,67.5" />
+</vector>
