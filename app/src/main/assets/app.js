@@ -13,7 +13,7 @@ let mediaTypeTab = 'audio';
 let clearArm = false, clearTmr = null, greetedOnce = false;
 
 // Kadran & Yol Bilgisayarı Durumu
-let spMode = 0; // 0: Dijital, 1: Analog
+let spMode = 0; // 0: MolaDrive Düzeni, 1: Analog Spor Kadran
 let tripDist = 0.0, tripSec = 0, maxSpeedHit = 0, speedSum = 0, speedSamples = 0;
 let lastTripTime = Date.now();
 
@@ -22,6 +22,44 @@ const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz'
 const EQ_FREQ = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
 
 const DEFAULT_HIDDEN = ['netflix', 'disney', 'prime', 'tabii', 'exxen', 'max'];
+
+// Türkiye Popüler Kanallarının Özel Rozet Renkleri
+const TV_BADGES = {
+  'trt 1': { bg: '#E50914', txt: 'TRT 1' },
+  'atv': { bg: '#EA580C', txt: 'atv' },
+  'kanal d': { bg: '#0284C7', txt: 'KANAL D' },
+  'show tv': { bg: 'linear-gradient(135deg, #E11D48, #F59E0B, #10B981)', txt: 'SHOW' },
+  'star tv': { bg: '#DC2626', txt: 'STAR' },
+  'tv8': { bg: '#475569', txt: 'TV8' },
+  'now': { bg: '#F97316', txt: 'NOW' },
+  'fox': { bg: '#F97316', txt: 'NOW' },
+  'habertürk': { bg: '#B91C1C', txt: 'HT' },
+  'ntv': { bg: '#0284C7', txt: 'NTV' },
+  'cnn türk': { bg: '#DC2626', txt: 'CNN' },
+  'trt spor': { bg: '#0D9488', txt: 'TRT SPOR' },
+  'a spor': { bg: '#06B6D4', txt: 'A SPOR' },
+  'halk tv': { bg: '#DC2626', txt: 'HALK' },
+  'sözcü tv': { bg: '#E11D48', txt: 'SZC' }
+};
+
+// YouTube Music Fotoğraf 5 Vitrin Koleksiyonları
+const YTM_COLLAGES = [
+  { id: 'ytm_90s', name: "90'lar Türkçe", q: '90lar Türkçe Pop Karışık', thumbs: ['https://i.ytimg.com/vi/bY9yVvX7W38/mqdefault.jpg', 'https://i.ytimg.com/vi/a6U98g8Q8kM/mqdefault.jpg', 'https://i.ytimg.com/vi/uE5rQxY7z9g/mqdefault.jpg', 'https://i.ytimg.com/vi/6pW6O3vB8Sg/mqdefault.jpg'] },
+  { id: 'ytm_hareketli', name: 'Hareketli Türkçe', q: 'Hareketli Türkçe Pop Şarkılar', thumbs: ['https://i.ytimg.com/vi/5g12_gY8r_Q/mqdefault.jpg', 'https://i.ytimg.com/vi/3y7eY4r5z8A/mqdefault.jpg', 'https://i.ytimg.com/vi/9x8y7r6z5_B/mqdefault.jpg', 'https://i.ytimg.com/vi/1a2b3c4d5e6/mqdefault.jpg'] },
+  { id: 'ytm_turkuler', name: 'Türküler', q: 'En Sevilen Türküler Karışık', thumbs: ['https://i.ytimg.com/vi/7r8y9x0z1_C/mqdefault.jpg', 'https://i.ytimg.com/vi/2b3c4d5e6f7/mqdefault.jpg', 'https://i.ytimg.com/vi/8s9t0u1v2_D/mqdefault.jpg', 'https://i.ytimg.com/vi/4d5e6f7g8h9/mqdefault.jpg'] },
+  { id: 'ytm_arabesk', name: 'Arabesk', q: 'Damar Arabesk Şarkılar', thumbs: ['https://i.ytimg.com/vi/0z1x2y3w4_E/mqdefault.jpg', 'https://i.ytimg.com/vi/5e6f7g8h9i0/mqdefault.jpg', 'https://i.ytimg.com/vi/9y8x7w6v5_F/mqdefault.jpg', 'https://i.ytimg.com/vi/6f7g8h9i0j1/mqdefault.jpg'] },
+  { id: 'ytm_slow', name: 'Slow Türkçe Pop', q: 'En Güzel Slow Türkçe Pop Şarkılar', thumbs: ['https://i.ytimg.com/vi/3w4x5y6z7_G/mqdefault.jpg', 'https://i.ytimg.com/vi/7g8h9i0j1k2/mqdefault.jpg', 'https://i.ytimg.com/vi/8x7w6v5u4_H/mqdefault.jpg', 'https://i.ytimg.com/vi/8h9i0j1k2l3/mqdefault.jpg'] },
+  { id: 'ytm_global', name: 'Global Hits', q: 'Global Hits 2026 Top Pop Songs', thumbs: ['https://i.ytimg.com/vi/1u2v3w4x5_I/mqdefault.jpg', 'https://i.ytimg.com/vi/9i0j1k2l3m4/mqdefault.jpg', 'https://i.ytimg.com/vi/7v6u5t4s3_J/mqdefault.jpg', 'https://i.ytimg.com/vi/0j1k2l3m4n5/mqdefault.jpg'] }
+];
+
+const YTM_MOODS = [
+  { name: 'Rock', q: 'Türkçe Rock Efsaneleri' },
+  { name: 'Yol Şarkıları', q: 'Yol Şarkıları Arabada Dinlenecek' },
+  { name: 'Dance', q: 'Club Dance Remix Hit' },
+  { name: 'Yeni Çıkanlar', q: 'Yeni Çıkan Türkçe Şarkılar 2026' },
+  { name: 'Nostalji', q: '70ler 80ler Nostalji Şarkılar' },
+  { name: 'Rap', q: 'Türkçe Rap Hit Şarkılar' }
+];
 
 const BASE_CARDS = [
   { id: 'getz', ico: '🚗', ttl: 'Getz', sub: 'OBD2, VGT Test ve Arıza', tint: 'rgba(16,185,129,0.22)', badge: 'rgba(16,185,129,0.25)' },
@@ -88,7 +126,6 @@ function updateClock() {
   const dateStr = d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + DAYS[d.getDay()];
   document.getElementById('hdrSub').textContent = dateStr + (st.radioPlaying && st.activeRadioName ? ' • Şimdi: ' + st.activeRadioName : '');
 
-  // Başlıkta karşılama / saat gizleme tercihi
   if (typeof eGet === 'function') {
     const showHdrInfo = eGet('hdrInfo', true);
     document.getElementById('hdrGreetBox').style.visibility = showHdrInfo ? 'visible' : 'hidden';
@@ -164,7 +201,7 @@ function goView(v) {
   else if (v === 'tv') renderTvView();
   else if (v === 'radio') renderRadioView();
   else if (v === 'youtube') renderYtView(false);
-  else if (v === 'ytmusic') renderYtView(true);
+  else if (v === 'ytmusic') renderYtMusicShowcase();
   else if (v === 'media') renderMediaView();
   else if (v === 'web') renderWebView('');
   else if (v === 'favorites') renderFavorites();
@@ -179,7 +216,7 @@ function openSettings(sec) {
   renderSettings(); syncDockUi();
 }
 
-/* ============ LIVE SPEEDOMETER COCKPIT (KADRAN) ============ */
+/* ============ CANLI KADRAN (MolaDrive & Spor Analog) ============ */
 function openSpeedo() {
   buildSpeedoSvg();
   const ov = document.getElementById('speedoOverlay');
@@ -190,12 +227,17 @@ function openSpeedo() {
   if (showMap && st.hasRealGps) {
     mapBg.style.backgroundImage = 'url("https://tile.openstreetmap.org/15/' + lon2tile(st.lon, 15) + '/' + lat2tile(st.lat, 15) + '.png")';
   }
+  setSpeedoMode(spMode);
 }
 function closeSpeedo() { document.getElementById('speedoOverlay').classList.remove('show'); }
+
 function setSpeedoMode(m) {
   spMode = m;
-  document.getElementById('spModeDig').style.display = m === 0 ? 'flex' : 'none';
-  document.getElementById('spModeAna').style.display = m === 1 ? 'flex' : 'none';
+  const isDrive = (m === 0);
+  document.getElementById('spDriveLayout').style.display = isDrive ? 'grid' : 'none';
+  document.getElementById('spAnalogLayout').style.display = isDrive ? 'none' : 'grid';
+  document.getElementById('spSegmentWrap').style.display = isDrive ? 'none' : 'flex';
+  document.getElementById('spTopCenterTitle').style.display = isDrive ? 'block' : 'none';
   document.getElementById('spDot0').className = 'sp-dot' + (m === 0 ? ' on' : '');
   document.getElementById('spDot1').className = 'sp-dot' + (m === 1 ? ' on' : '');
 }
@@ -237,12 +279,22 @@ function updateSpeedoUi() {
   if (!ov || !ov.classList.contains('show')) return;
 
   const spd = st.speed || 0;
-  document.getElementById('spDigVal').textContent = spd;
 
+  // MolaDrive Hız Yay Metresi (Mod 0)
+  document.getElementById('spDriveNum').textContent = spd;
+  const arcProg = document.getElementById('spArcProgress');
+  if (arcProg) {
+    const maxArc = 230; // stroke-dashoffset aralığı
+    const off = 290 - Math.min(200, spd) / 200 * maxArc;
+    arcProg.style.strokeDashoffset = String(off);
+  }
+
+  // Analog Kadran İbre Açısı (Mod 1)
   const ang = -225 + Math.min(260, spd) / 260 * 270;
   const needle = document.getElementById('spNeedle');
   if (needle) needle.setAttribute('transform', 'rotate(' + ang + ' 150 150)');
 
+  // Segment Bar
   const segWrap = document.getElementById('spBarSegs');
   if (segWrap && !segWrap.children.length) {
     let sHtml = '';
@@ -255,21 +307,29 @@ function updateSpeedoUi() {
     if (el) el.className = i < activeSegs ? ('sp-seg ' + (i < 22 ? 'on-low' : (i < 30 ? 'on-mid' : 'on-hi'))) : 'sp-seg';
   }
 
+  // Yolculuk İstatistikleri
   const now = Date.now();
   const dt = (now - lastTripTime) / 1000.0;
   lastTripTime = now;
   if (dt > 0 && dt < 10) {
-    tripDist += (spd / 3600.0) * (dt / 3600.0);
+    tripDist += (spd / 3600.0) * dt;
     tripSec += dt;
   }
   if (spd > maxSpeedHit) maxSpeedHit = spd;
   speedSum += spd; speedSamples++;
   const avgSpd = speedSamples ? Math.round(speedSum / speedSamples) : 0;
 
-  document.getElementById('spDist').innerHTML = (tripDist >= 10 ? tripDist.toFixed(1) : tripDist.toFixed(2)) + ' <small>km</small>';
-  document.getElementById('spDur').innerHTML = Math.round(tripSec / 60) + ' <small>dk</small>';
+  // Her iki modun metinlerini güncelle
+  const distStr = tripDist >= 10 ? tripDist.toFixed(1) : tripDist.toFixed(2);
+  const durStr = Math.round(tripSec / 60) + ' dk';
+  document.getElementById('spDist').innerHTML = distStr + ' <small>km</small>';
+  document.getElementById('spDur').innerHTML = durStr;
   document.getElementById('spAvg').innerHTML = avgSpd + ' <small>km/s</small>';
   document.getElementById('spMax').innerHTML = maxSpeedHit + ' <small>km/s</small>';
+
+  document.getElementById('spDriveDur').textContent = durStr;
+  document.getElementById('spDriveDist').textContent = distStr + ' km';
+  document.getElementById('spDriveAvg').textContent = avgSpd + ' km/s';
 
   const gpsEl = document.getElementById('spGps');
   if (st.hasRealGps) { gpsEl.textContent = 'GPS BAĞLI • ' + st.city; gpsEl.className = 'sp-gps ok'; }
@@ -278,13 +338,13 @@ function updateSpeedoUi() {
   const motorPill = document.getElementById('spMotorPill');
   if (st.obdStatus && st.obdStatus.includes('Bağlı')) motorPill.textContent = st.coolantTemp + '°C • ' + st.voltage + 'V';
   else if (st.demoMode) motorPill.textContent = 'Demo Modu';
-  else motorPill.textContent = 'Motor Kapalı / OBD Yok';
+  else motorPill.textContent = 'Motor Kapalı';
 
   const mediaPlaying = st.radioPlaying && st.activeRadioName && st.activeRadioName !== 'Seçilmedi';
   document.getElementById('spPlayBtn').textContent = st.radioPlaying ? '⏸' : '▶';
   document.getElementById('spMediaTitle').textContent = mediaPlaying ? st.activeRadioName : 'Medya seçilmedi';
   document.getElementById('spMediaSub').textContent = mediaPlaying ? (st.activeMediaSub || 'Canlı akış') : 'Canlı yayın veya müzik';
-  document.getElementById('spWave').classList.toggle('on', !!st.radioPlaying);
+  document.getElementById('spProgBar').style.width = st.radioPlaying ? '72%' : '0%';
 }
 setInterval(updateSpeedoUi, 500);
 
@@ -424,206 +484,111 @@ async function mediaSkip(dir) {
   await fetch('/api/media/skip?dir=' + dir); poll();
 }
 
-/* ============ RADIO-BROWSER ============ */
-function renderRadioView() {
-  if (radioScreen === 'menu') {
-    document.getElementById('viewBox').innerHTML = `
-      <div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Radyo</div>
-        <input id="rbSearch" class="inp" style="max-width:210px" placeholder="Tüm dünyada ara..." onkeydown="if(event.key==='Enter')openRadioCat('search','Arama: '+this.value,this.value)">
-        <button class="p-btn" onclick="openRadioCat('search','Arama',document.getElementById('rbSearch').value)">🔍</button></div>
-      <div class="set-menu-list">
-        <button class="set-menu-card" style="--c-tint:rgba(217,180,91,0.16);--c-badge:rgba(217,180,91,0.22)" onclick="openRadioCat('tr','Türk radyoları')"><span class="smc-ico">📻</span><div class="smc-info"><div class="smc-ttl">Türk radyoları</div><div class="smc-sub">Türkiye'nin canlı çalışan istasyonları</div></div><span class="smc-arr">›</span></button>
-        <button class="set-menu-card" style="--c-tint:rgba(20,184,166,0.14);--c-badge:rgba(20,184,166,0.22)" onclick="openRadioCat('popular','Popüler')"><span class="smc-ico">📈</span><div class="smc-info"><div class="smc-ttl">Popüler</div><div class="smc-sub">En çok dinlenen radyolar</div></div><span class="smc-arr">›</span></button>
-        <button class="set-menu-card" style="--c-tint:rgba(245,158,11,0.14);--c-badge:rgba(245,158,11,0.22)" onclick="openRadioCat('topvote','En çok oy alan')"><span class="smc-ico">★</span><div class="smc-info"><div class="smc-ttl">En çok oy alan</div><div class="smc-sub">Topluluk tarafından beğenilenler</div></div><span class="smc-arr">›</span></button>
-        <button class="set-menu-card" style="--c-tint:rgba(56,189,248,0.14);--c-badge:rgba(56,189,248,0.22)" onclick="openRadioCountries()"><span class="smc-ico">🌍</span><div class="smc-info"><div class="smc-ttl">Ülkeler</div><div class="smc-sub">Ülkeye göre göz at</div></div><span class="smc-arr">›</span></button>
-        <button class="set-menu-card" style="--c-tint:rgba(139,92,246,0.14);--c-badge:rgba(139,92,246,0.22)" onclick="openRadioTags()"><span class="smc-ico">🏷️</span><div class="smc-info"><div class="smc-ttl">Etiketler</div><div class="smc-sub">Pop, rock, arabesk ve diğer türler</div></div><span class="smc-arr">›</span></button>
-        <button class="set-menu-card" style="--c-tint:rgba(16,185,129,0.14);--c-badge:rgba(16,185,129,0.22)" onclick="openBuiltin15()"><span class="smc-ico">⭐</span><div class="smc-info"><div class="smc-ttl">Hızlı 15 Yedekli Liste</div><div class="smc-sub">En popüler Türk radyoları</div></div><span class="smc-arr">›</span></button>
-      </div>`;
-  } else if (radioScreen === 'countries') {
-    document.getElementById('viewBox').innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="radioScreen='menu';renderRadioView()">←</button><div class="sub-ttl">Ülkeler</div><input class="inp" style="max-width:200px" placeholder="Ülke filtrele..." oninput="renderCountriesList(this.value)"></div><div id="rbCatList" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
-    renderCountriesList('');
-  } else if (radioScreen === 'tags') {
-    document.getElementById('viewBox').innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="radioScreen='menu';renderRadioView()">←</button><div class="sub-ttl">Etiketler</div><input class="inp" style="max-width:200px" placeholder="Tür filtrele..." oninput="renderTagsList(this.value)"></div><div id="rbCatList" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
-    renderTagsList('');
-  } else {
-    document.getElementById('viewBox').innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="radioScreen='menu';renderRadioView()">←</button><div class="sub-ttl">${esc(radioListTitle)}</div><input class="inp" style="max-width:190px" value="${esc(radioFilter)}" placeholder="Liste içinde ara..." oninput="radioFilter=this.value;renderRadioStations()"><button class="s-btn" onclick="radioListMode=radioListMode==='grid'?'list':'grid';renderRadioStations()">${radioListMode === 'grid' ? '☰' : '▦'}</button></div><div id="radGrid" class="${radioListMode === 'grid' ? 'ch-grid' : ''}" style="${radioListMode === 'list' ? 'display:flex;flex-direction:column;gap:7px' : ''}"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
-    renderRadioStations();
-  }
-  syncDockUi();
-}
-async function openRadioCat(cat, title, q) {
-  curView = 'radio'; radioScreen = 'list'; radioListTitle = title; radioFilter = ''; radioItems = []; renderRadioView();
-  try { radioItems = (await (await fetch('/api/radio/browse?cat=' + encodeURIComponent(cat) + '&q=' + encodeURIComponent(q || ''))).json()).items || []; } catch (e) { radioItems = []; }
-  renderRadioStations();
-}
-function openBuiltin15() {
-  curView = 'radio'; radioScreen = 'list'; radioListTitle = 'Hızlı 15 (Yedekli)'; radioFilter = '';
-  radioItems = (st.stations || []).map(x => ({ id: x.id, name: x.name, logo: '', info: 'Türkiye • Yedekli Canlı', color: x.color, builtin: true }));
-  renderRadioView();
-}
-async function openRadioCountries() {
-  curView = 'radio'; radioScreen = 'countries'; renderRadioView();
-  if (!radioCountries.length) { try { radioCountries = (await (await fetch('/api/radio/countries')).json()).items || []; } catch (e) {} }
-  renderCountriesList('');
-}
-function renderCountriesList(f) {
-  const box = document.getElementById('rbCatList'); if (!box) return;
-  const q = (f || '').toLowerCase();
-  const list = radioCountries.filter(c => !q || c.name.toLowerCase().includes(q));
-  box.innerHTML = list.length ? list.map(c => '<div class="ch-card" onclick="openRadioCat(\'country\',\'' + esc(c.name) + '\',\'' + esc(c.code) + '\')"><div class="ch-name">🌍 ' + esc(c.name) + '</div><div class="ch-info">' + c.count + ' istasyon</div></div>').join('') : '<small style="color:var(--muted)">Liste alınamadı.</small>';
-}
-async function openRadioTags() {
-  curView = 'radio'; radioScreen = 'tags'; renderRadioView();
-  if (!radioTags.length) { try { radioTags = (await (await fetch('/api/radio/tags')).json()).items || []; } catch (e) {} }
-  renderTagsList('');
-}
-function renderTagsList(f) {
-  const box = document.getElementById('rbCatList'); if (!box) return;
-  const q = (f || '').toLowerCase();
-  const list = radioTags.filter(t => !q || t.name.toLowerCase().includes(q));
-  box.innerHTML = list.length ? list.map(t => '<div class="ch-card" onclick="openRadioCat(\'tag\',\'#' + esc(t.name) + '\',\'' + esc(t.name) + '\')"><div class="ch-name">🏷️ ' + esc(t.name) + '</div><div class="ch-info">' + t.count + ' istasyon</div></div>').join('') : '<small style="color:var(--muted)">Liste alınamadı.</small>';
-}
-function renderRadioStations() {
-  const g = document.getElementById('radGrid'); if (!g) return;
-  g.className = radioListMode === 'grid' ? 'ch-grid' : '';
-  g.style.cssText = radioListMode === 'list' ? 'display:flex;flex-direction:column;gap:7px' : '';
-  const q = radioFilter.trim().toLowerCase();
-  const filtered = radioItems.filter(x => !q || x.name.toLowerCase().includes(q) || (x.info || '').toLowerCase().includes(q));
-  window._radViewList = filtered;
-  if (!filtered.length) { g.innerHTML = '<small style="color:var(--muted)">İstasyon bulunamadı.</small>'; return; }
-  g.innerHTML = filtered.map((x, idx) => {
-    const on = st.radioPlaying && st.activeRadioId === x.id;
-    const f = isFav(x.id);
-    if (radioListMode === 'list') {
-      return '<div class="set-card" style="flex-direction:row;align-items:center;padding:9px;' + (on ? 'border-color:var(--accent)' : '') + '" onclick="playRadViewIdx(' + idx + ')"><div class="ch-logo" style="width:46px;height:46px;flex-shrink:0">' + (x.logo ? '<img src="' + esc(x.logo) + '" onerror="this.remove()">' : '📻') + '</div><div style="flex:1;min-width:0"><div class="ch-name">' + (on ? '▶ ' : '') + esc(x.name) + '</div><div class="ch-info">' + esc(x.info) + '</div></div><button class="fav-ico' + (f ? ' on' : '') + '" onclick="event.stopPropagation();toggleFavRadIdx(' + idx + ')">' + (f ? '♥' : '♡') + '</button></div>';
+/* ============ CANLI TV (GERÇEK UYGULAMA GÖRÜNÜMÜ & LOGO ROZETLERİ) ============ */
+function getTvBadgeHtml(channelName) {
+  const clean = channelName.trim().toLowerCase();
+  for (const [key, b] of Object.entries(TV_BADGES)) {
+    if (clean.includes(key)) {
+      return '<span class="tv-badge-text" style="background:' + b.bg + '">' + esc(b.txt) + '</span>';
     }
-    return '<div class="ch-card' + (on ? ' on' : '') + '" onclick="playRadViewIdx(' + idx + ')">' + (on ? '<span class="ch-tag">ÇALIYOR</span>' : '') + '<button class="ch-fav" onclick="event.stopPropagation();toggleFavRadIdx(' + idx + ')">' + (f ? '♥' : '♡') + '</button><div class="ch-logo">' + (x.logo ? '<img src="' + esc(x.logo) + '" onerror="this.remove()">' : '📻') + '</div><div class="ch-name">' + esc(x.name) + '</div><div class="ch-info">' + esc(x.info || 'Canlı') + '</div></div>';
-  }).join('');
+  }
+  // Dinamik renkli rozet
+  const colors = ['#E11D48', '#2563EB', '#D97706', '#059669', '#7C3AED', '#DC2626'];
+  const hash = Math.abs(channelName.split('').reduce((a, b) => (a << 5) - a + b.charCodeAt(0), 0));
+  const col = colors[hash % colors.length];
+  return '<span class="tv-badge-text" style="background:' + col + '">' + esc(channelName.slice(0, 5).toUpperCase()) + '</span>';
 }
-async function playRadViewIdx(idx) { const x = (window._radViewList || [])[idx]; if (x) await playRadioItemObj(x); }
-async function playRadioItemObj(x) {
-  closeTvVideo();
-  if (x.builtin) await fetch('/api/radio/play?id=' + encodeURIComponent(x.id));
-  else await fetch('/api/radio/playUrl?id=' + encodeURIComponent(x.id) + '&name=' + encodeURIComponent(x.name) + '&url=' + encodeURIComponent(x.url) + '&logo=' + encodeURIComponent(x.logo || '') + '&sub=' + encodeURIComponent(x.info || 'İnternet Radyosu'));
-  poll(); if (curView === 'radio' && radioScreen === 'list') renderRadioStations();
-}
-function toggleFavRadIdx(idx) { const x = (window._radViewList || [])[idx]; if (x) toggleFavItem({ id: x.id, name: x.name, type: 'radio', url: x.url || '', logo: x.logo || '', builtin: !!x.builtin }); }
 
-/* ============ GETZ 1.5 CRDi VGT OBD2 ============ */
-function renderGetz() {
-  document.getElementById('viewBox').innerHTML = `
-    <div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">2006 Hyundai Getz 1.5 CRDi VGT</div>
-      <button class="p-btn" style="background:rgba(56,189,248,0.22);border:1px solid #38BDF8;color:#BAE6FD" onclick="openSpeedo()">🏎️ Kadran Modu</button>
-      <span id="gStat" class="chip on">Bağlanıyor</span></div>
-    <div class="obd-grid">
-      <div id="gCardT" class="obd-card"><div class="obd-lbl">MOTOR SUYU</div><div class="obd-val"><span id="gT">--</span><small style="font-size:13px">°C</small></div><div class="bar-bg"><div id="gBT" class="bar-f"></div></div></div>
-      <div id="gCardS" class="obd-card"><div class="obd-lbl">ARAÇ HIZI</div><div class="obd-val"><span id="gS">--</span><small style="font-size:13px">km/s</small></div><div class="bar-bg"><div id="gBS" class="bar-f"></div></div></div>
-      <div class="obd-card"><div class="obd-lbl">MOTOR DEVRİ</div><div class="obd-val"><span id="gR">--</span><small style="font-size:12px">RPM</small></div><div class="bar-bg"><div id="gBR" class="bar-f"></div></div></div>
-      <div class="obd-card"><div class="obd-lbl">AKÜ / GAZ</div><div class="obd-val"><span id="gV">--</span><small style="font-size:13px">V</small></div><div class="obd-lbl">Gaz: <b id="gTh" style="color:#fff">--</b>%</div></div>
-      <div class="obd-card"><div class="obd-lbl">TURBO MAP</div><div class="obd-val" style="font-size:22px"><span id="gMap">--</span> <small>bar</small></div><div class="obd-lbl" id="gMapK">-- kPa</div></div>
-      <div class="obd-card"><div class="obd-lbl">YAKIT RAYI</div><div class="obd-val" style="font-size:22px"><span id="gRail">--</span> <small>bar</small></div><div class="obd-lbl">Common-Rail</div></div>
-      <div class="obd-card"><div class="obd-lbl">MAF HAVA</div><div class="obd-val" style="font-size:22px"><span id="gMaf">--</span> <small>g/s</small></div><div class="obd-lbl">Hava akışı</div></div>
-      <div class="obd-card"><div class="obd-lbl">EMME HAVASI</div><div class="obd-val" style="font-size:22px"><span id="gIat">--</span> <small>°C</small></div><div class="obd-lbl" id="gMil">🟢 MIL Sönük</div></div>
-    </div>
-    <div class="set-card" style="flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between">
-      <div style="display:flex;align-items:center;gap:6px;font-size:12px">Max Su: <button class="s-btn" onclick="lim('t',-2)">-</button><b id="gLT">102°C</b><button class="s-btn" onclick="lim('t',2)">+</button></div>
-      <div style="display:flex;align-items:center;gap:6px;font-size:12px">Max Hız: <button class="s-btn" onclick="lim('s',-10)">-</button><b id="gLS">120</b><button class="s-btn" onclick="lim('s',10)">+</button></div>
-      <div style="display:flex;gap:6px"><button id="gAl" class="s-btn on" onclick="tAl()">🔊 Uyarı</button><button id="gDm" class="s-btn" onclick="tDm()">🧪 Demo</button></div>
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
-      <button class="p-btn" style="background:#2563EB;color:#fff" onclick="dGo('scan')">🔍 Arıza Tara</button>
-      <button class="p-btn" style="background:#0F766E;color:#fff" onclick="dGo('health')">🩺 VGT Testi</button>
-      <button class="p-btn" style="background:#7C3AED;color:#fff" onclick="dExp('dtc')">🤖 Gemini Açıkla</button>
-      <button id="gClr" class="p-btn" style="background:#991B1B;color:#fff" onclick="dClr()">🗑️ Kodları Sil</button>
-    </div>
-    <div class="set-card"><div class="set-row"><h4 id="gDMsg">Motor ECU Teşhis</h4><small id="gProto" style="color:var(--muted)">Otomatik</small></div>
-    <div id="gDtcs" style="display:flex;flex-direction:column;gap:6px"><small style="color:var(--muted)">Tarama için "Arıza Tara"ya dokunun.</small></div></div>`;
-  updateGetzLive();
+function handleTvLogoError(imgEl, channelName) {
+  const p = imgEl.parentElement;
+  if (!p) return;
+  p.innerHTML = getTvBadgeHtml(channelName);
 }
-function updateGetzLive() {
-  if (curView !== 'getz' || !document.getElementById('gT')) return;
-  document.getElementById('gStat').textContent = st.obdStatus || 'Bekleniyor';
-  document.getElementById('gT').textContent = st.coolantTemp; document.getElementById('gS').textContent = st.speed;
-  document.getElementById('gR').textContent = st.rpm; document.getElementById('gV').textContent = st.voltage;
-  document.getElementById('gTh').textContent = st.throttle; document.getElementById('gMap').textContent = ((st.mapKpa || 0) / 100).toFixed(2);
-  document.getElementById('gMapK').textContent = (st.mapKpa || 0) + ' kPa'; document.getElementById('gRail').textContent = st.railBar || 0;
-  document.getElementById('gMaf').textContent = st.mafGs || '0.0'; document.getElementById('gIat').textContent = st.iatTemp || 0;
-  document.getElementById('gMil').textContent = st.milOn ? '🟠 MIL YANIK' : '🟢 MIL Sönük';
-  document.getElementById('gLT').textContent = st.maxTemp + '°C'; document.getElementById('gLS').textContent = st.maxSpeed + ' km';
-  document.getElementById('gAl').classList.toggle('on', st.voiceAlerts);
-  document.getElementById('gDm').classList.toggle('on', st.demoMode);
-  document.getElementById('gDm').textContent = st.demoMode ? '🧪 Demo: Açık' : '🧪 Demo';
-  document.getElementById('gBT').style.width = Math.min(100, Math.max(0, (st.coolantTemp / 120) * 100)) + '%';
-  document.getElementById('gBS').style.width = Math.min(100, Math.max(0, (st.speed / 200) * 100)) + '%';
-  document.getElementById('gBR').style.width = Math.min(100, Math.max(0, (st.rpm / 6500) * 100)) + '%';
-  document.getElementById('gCardT').classList.toggle('dng', st.coolantTemp >= st.maxTemp && st.coolantTemp > 0);
-  document.getElementById('gCardS').classList.toggle('dng', st.speed >= st.maxSpeed && st.speed > 0);
-  document.getElementById('gDMsg').textContent = st.diagMessage || 'Hazır';
-  document.getElementById('gProto').textContent = st.protocolName || 'Otomatik';
-  const dBox = document.getElementById('gDtcs');
-  if (st.dtcs && st.dtcs.length) dBox.innerHTML = st.dtcs.map(d => '<div class="dtc-row"><b style="color:#FCA5A5">' + esc(d.code) + '</b> ' + (d.pending ? '[Bekleyen] ' : '') + esc(d.desc) + '</div>').join('');
-  else if (st.diagMessage && (st.diagMessage.includes('yok') || st.diagMessage.includes('silindi'))) dBox.innerHTML = '<b style="color:#22C55E">✅ Kayıtlı arıza kodu yok.</b>';
-}
-async function lim(t, d) { await fetch('/api/limits?' + (t === 't' ? 'maxTemp=' + Math.min(130, Math.max(70, (st.maxTemp || 102) + d)) : 'maxSpeed=' + Math.min(240, Math.max(40, (st.maxSpeed || 120) + d)))); poll(); }
-async function tAl() { await fetch('/api/limits?alerts=' + (st.voiceAlerts ? 0 : 1)); poll(); }
-async function tDm() { await fetch('/api/demo?on=' + (st.demoMode ? 0 : 1)); poll(); }
-async function dGo(c) { await fetch('/api/obd/' + c); toast('İşlem başlatıldı...'); poll(); }
-async function dExp(m) { await fetch('/api/obd/explain?mode=' + m); toast('Gemini yorumluyor...'); poll(); }
-async function dClr() {
-  if (st.speed > 0) return toast('Önce aracı durdurun!');
-  const b = document.getElementById('gClr');
-  if (!clearArm) { clearArm = true; b.textContent = '⚠️ Emin misin?'; clearTmr = setTimeout(() => { clearArm = false; if (document.getElementById('gClr')) document.getElementById('gClr').textContent = '🗑️ Kodları Sil'; }, 4000); return; }
-  clearTimeout(clearTmr); clearArm = false; b.textContent = '🗑️ Kodları Sil'; await fetch('/api/obd/clear'); toast('Kodlar siliniyor...'); poll(); }
 
-/* ============ CANLI TV (VİDEO SOLDA, KANALLAR SAĞDA) ============ */
 async function renderTvView() {
   document.getElementById('viewBox').innerHTML = `
-    <div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Türkiye Kanalları</div>
-      <input class="inp" style="max-width:190px" placeholder="Kanal ara..." oninput="tvQuery=this.value;renderTvGrid()">
-      <button class="s-btn" onclick="openM3uModal()">＋ M3U</button><button class="s-btn" onclick="refreshTvList()">🔄</button></div>
-    <div id="tvSplit" class="tv-split${tvPlayingUi ? ' playing' : ''}${tvFull ? ' full' : ''}">
-      <div class="tv-vid-col">
-        <div class="vid-box"><video id="tvVid" controls autoplay playsinline></video></div>
-        <div class="tv-ctrl-bar">
-          <b id="tvNowTitle" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">Canlı TV</b>
-          <div style="display:flex;gap:6px;flex-shrink:0">
-            <button class="s-btn" style="padding:7px 10px;font-size:12px" onclick="tvSwitchAudioOnly()">🔊 Ses</button>
-            <button id="tvFullBtn" class="s-btn" style="padding:7px 10px;font-size:12px" onclick="toggleTvFull()">${tvFull ? '◫ Kanallar' : '⛶ Tam'}</button>
-            <button class="s-btn red" style="padding:7px 10px;font-size:12px" onclick="closeTvVideo()">✖</button>
+    <div class="tv-app-wrap">
+      <div class="tv-toolbar">
+        <button class="back-btn" onclick="goView('home')">←</button>
+        <span style="font-size:16px;font-weight:900;color:var(--text);margin-right:2px">Canlı TV</span>
+        <input class="inp" style="min-width:110px;padding:7px 11px;font-size:13px" placeholder="Kanal ara..." oninput="tvQuery=this.value;renderTvGrid()">
+        <button class="s-btn" style="padding:7px 10px;font-size:12px" onclick="openM3uModal()">＋ M3U</button>
+        <button class="s-btn" style="padding:7px 10px;font-size:12px" onclick="refreshTvList()">🔄</button>
+      </div>
+
+      <div id="tvSplit" class="tv-split${tvPlayingUi ? ' playing' : ''}${tvFull ? ' full' : ''}">
+        <div class="tv-vid-col">
+          <div class="vid-box"><video id="tvVid" controls autoplay playsinline></video></div>
+          <div class="tv-ctrl-bar">
+            <b id="tvNowTitle" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">Canlı TV</b>
+            <div style="display:flex;gap:6px;flex-shrink:0">
+              <button class="s-btn" style="padding:7px 10px;font-size:12px" onclick="tvSwitchAudioOnly()">🔊 Ses</button>
+              <button id="tvFullBtn" class="s-btn" style="padding:7px 10px;font-size:12px" onclick="toggleTvFull()">${tvFull ? '◫ Kanallar' : '⛶ Tam'}</button>
+              <button class="s-btn red" style="padding:7px 10px;font-size:12px" onclick="closeTvVideo()">✖</button>
+            </div>
           </div>
         </div>
-      </div>
-      <div class="tv-ch-col">
-        <div id="tvCats" class="chip-row"></div>
-        <div class="tv-ch-scroll"><div id="tvGrid" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div></div>
+
+        <div class="tv-ch-col">
+          <div id="tvCats" class="tv-cats-bar"></div>
+          <div id="tvGrid" class="tv-channels-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>
+        </div>
       </div>
     </div>`;
+
   if (!tvChannels.length) await loadTvList(false);
   renderTvCats(); renderTvGrid(); syncDockUi();
 }
+
 function toggleTvFull() {
   tvFull = !tvFull;
   const sp = document.getElementById('tvSplit'); if (sp) sp.classList.toggle('full', tvFull);
   const fb = document.getElementById('tvFullBtn'); if (fb) fb.textContent = tvFull ? '◫ Kanallar' : '⛶ Tam';
 }
-async function loadTvList(force) { try { const res = await (await fetch(force ? '/api/tv/refresh' : '/api/tv/list')).json(); tvChannels = res.channels || []; if (res.customM3u) customM3u = res.customM3u; } catch (e) {} }
-async function refreshTvList() { toast('TV listesi güncelleniyor...'); await loadTvList(true); renderTvCats(); renderTvGrid(); }
-function renderTvCats() {
-  const cats = ['Tümü', 'ULUSAL', 'HABER', 'SİNEMA', 'SPOR', 'ÇOCUK', 'DİZİ', 'MÜZİK', 'Diğer'];
-  const el = document.getElementById('tvCats'); if (!el) return;
-  el.innerHTML = cats.map(g => '<button class="chip' + (tvGroup === g ? ' on' : '') + '" onclick="tvGroup=\'' + g + '\';renderTvCats();renderTvGrid()">' + g + ' (' + (g === 'Tümü' ? tvChannels.length : tvChannels.filter(c => c.group === g).length) + ')</button>').join('');
+async function loadTvList(force) {
+  try {
+    const res = await (await fetch(force ? '/api/tv/refresh' : '/api/tv/list')).json();
+    tvChannels = res.channels || [];
+    if (res.customM3u) customM3u = res.customM3u;
+  } catch (e) {}
 }
+async function refreshTvList() { toast('TV listesi güncelleniyor...'); await loadTvList(true); renderTvCats(); renderTvGrid(); }
+
+function renderTvCats() {
+  const cats = [
+    ['Tümü', '📺'], ['ULUSAL', '🇹🇷'], ['HABER', '📰'], ['SİNEMA', '🎬'],
+    ['SPOR', '⚽'], ['ÇOCUK', '👶'], ['DİZİ', '🎭'], ['MÜZİK', '🎵'], ['Diğer', '⋯']
+  ];
+  const el = document.getElementById('tvCats'); if (!el) return;
+  el.innerHTML = cats.map(([g, ic]) => {
+    const cnt = g === 'Tümü' ? tvChannels.length : tvChannels.filter(c => c.group === g).length;
+    return '<button class="tv-cat-btn' + (tvGroup === g ? ' on' : '') + '" onclick="tvGroup=\'' + g + '\';renderTvCats();renderTvGrid()">' + ic + ' ' + g + ' <small>(' + cnt + ')</small></button>';
+  }).join('');
+}
+
 function renderTvGrid() {
   const grid = document.getElementById('tvGrid'); if (!grid) return;
   const q = tvQuery.trim().toLowerCase();
   const list = tvChannels.filter(c => (tvGroup === 'Tümü' || c.group === tvGroup) && (!q || c.name.toLowerCase().includes(q))).slice(0, 120);
-  if (!list.length) { grid.innerHTML = '<small style="color:var(--muted)">Kanal bulunamadı.</small>'; return; }
+  if (!list.length) { grid.innerHTML = '<small style="color:var(--muted);padding:14px">Aranan kanal bulunamadı.</small>'; return; }
+
   grid.innerHTML = list.map(c => {
     const on = st.activeMediaType === 'tv' && st.activeRadioId === c.id;
     const f = isFav(c.id);
-    return '<div class="ch-card' + (on ? ' on' : '') + '" onclick="playTvChannel(\'' + esc(c.id) + '\')">' + (on ? '<span class="ch-tag">ÇALIYOR</span>' : '') + '<button class="ch-fav" onclick="event.stopPropagation();toggleFavById(\'tv\',\'' + esc(c.id) + '\')">' + (f ? '♥' : '♡') + '</button><div class="ch-logo">' + (c.logo ? '<img src="' + esc(c.logo) + '" onerror="this.remove()">' : esc(c.name.slice(0, 3))) + '</div><div class="ch-name">' + esc(c.name) + '</div><div class="ch-info">' + esc(c.group) + (c.urls && c.urls.length > 1 ? ' • ' + c.urls.length + ' kaynak' : '') + '</div></div>';
+    const emblemInner = c.logo
+      ? '<img src="' + esc(c.logo) + '" onerror="handleTvLogoError(this,\'' + esc(c.name).replace(/'/g, "\\'") + '\')">'
+      : getTvBadgeHtml(c.name);
+
+    return '<div class="tv-card-pro' + (on ? ' playing' : '') + '" onclick="playTvChannel(\'' + esc(c.id) + '\')">' +
+      (on ? '<span class="tv-live-tag">CANLI</span>' : '') +
+      '<button class="ch-fav" onclick="event.stopPropagation();toggleFavById(\'tv\',\'' + esc(c.id) + '\')">' + (f ? '♥' : '♡') + '</button>' +
+      '<div class="tv-emblem">' + emblemInner + '</div>' +
+      '<div class="tv-pro-name">' + esc(c.name) + '</div>' +
+      '<div class="tv-pro-sub"><span>' + esc(c.group) + '</span><small style="color:var(--muted)">' + (c.urls && c.urls.length > 1 ? c.urls.length + ' kaynak' : 'HD') + '</small></div>' +
+      '</div>';
   }).join('');
 }
+
 function toggleFavById(t, id) { const c = tvChannels.find(x => x.id === id); if (c) toggleFavItem({ id: c.id, name: c.name, type: 'tv', url: c.url, logo: c.logo || '' }); }
 function destroyTvHls() { if (tvHls) { tvHls.destroy(); tvHls = null; } }
 function closeTvVideo() {
@@ -674,9 +639,116 @@ async function tvSwitchAudioOnly() {
   toast('TV arka planda ses olarak çalıyor'); poll();
 }
 
-/* ============ YOUTUBE / MEDYA / WEB / FAVORİLER ============ */
+/* ============ YOUTUBE MUSIC (Fotoğraf 5 Vitrin Tasarımı) ============ */
+function renderYtMusicShowcase() {
+  document.getElementById('viewBox').innerHTML = `
+    <div class="sub-hdr">
+      <button class="back-btn" onclick="goView('home')">←</button>
+      <input id="ytmSearchIn" class="inp" placeholder="Şarkı veya sanatçı ara..." onkeydown="if(event.key==='Enter')ytmSearchDirect(this.value)">
+      <button class="s-btn" onclick="triggerVoice()">🎤</button>
+      <button class="s-btn" onclick="openBrandUrl('https://music.youtube.com')">Siteyi aç</button>
+    </div>
+
+    <div class="chip-row">
+      <button class="chip on" onclick="ytmSearchDirect('Türkçe Pop')">Önerilenler</button>
+      <button class="chip" onclick="ytmSearchDirect('Senin İçin Özel Karışık')">Senin için</button>
+      <button class="chip" onclick="ytmSearchDirect('En Çok Dinlenenler')">Abonelikler</button>
+      <button class="chip" onclick="ytmSearchDirect('Oynatma Listeleri')">Oynatma listeleri</button>
+    </div>
+
+    <div id="ytmSearchResults" style="display:none;flex-direction:column;gap:8px"></div>
+
+    <div id="ytmCuratedBody" class="ytm-showcase">
+      <div class="ytm-grid-2x3">
+        ${YTM_COLLAGES.map(c => `
+          <div class="ytm-card" onclick="ytmSearchDirect('${esc(c.q)}')">
+            <div class="ytm-collage">
+              <img src="${c.thumbs[0]}" alt="">
+              <img src="${c.thumbs[1]}" alt="">
+              <img src="${c.thumbs[2]}" alt="">
+              <img src="${c.thumbs[3]}" alt="">
+            </div>
+            <span class="ytm-name">${esc(c.name)}</span>
+            <span class="ytm-arr">›</span>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="ytm-sec-title">Ruh haline göre</div>
+      <div class="ytm-mood-grid">
+        ${YTM_MOODS.map(m => `
+          <div class="ytm-mood-card" onclick="ytmSearchDirect('${esc(m.q)}')">
+            <span class="ytm-mood-name">${esc(m.name)}</span>
+            <span class="ytm-arr">›</span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="ytm-footer-bar">
+      <div class="ytm-foot-status">
+        <span class="ytm-foot-dot"></span>
+        <span>Araç: ${st.obdStatus && st.obdStatus.includes('Bağlı') ? 'Bağlı' : 'Bekleniyor'}</span>
+      </div>
+      <div class="ytm-foot-send">
+        <span>Arabaya Gönder</span>
+        <button class="tog on" onclick="this.classList.toggle('on')"></button>
+      </div>
+    </div>`;
+}
+
+async function ytmSearchDirect(query) {
+  const q = (query || '').trim();
+  if (!q) return;
+  const resBox = document.getElementById('ytmSearchResults');
+  const curBody = document.getElementById('ytmCuratedBody');
+  if (!resBox) return;
+
+  curBody.style.display = 'none';
+  resBox.style.display = 'flex';
+  resBox.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0">
+      <b>"${esc(q)}" Sonuçları</b>
+      <button class="s-btn" onclick="document.getElementById('ytmCuratedBody').style.display='flex';document.getElementById('ytmSearchResults').style.display='none'">← Koleksiyonlar</button>
+    </div>
+    <small style="color:var(--muted)">Yükleniyor...</small>`;
+
+  try {
+    const res = await (await fetch('/api/yt/search?q=' + encodeURIComponent(q))).json();
+    if (!res.ok || !res.items || !res.items.length) {
+      resBox.innerHTML += '<p style="color:var(--muted)">Sonuç bulunamadı.</p>';
+      return;
+    }
+    window._ytRes = res.items;
+    resBox.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0">
+        <b>"${esc(q)}" Sonuçları (${res.items.length})</b>
+        <button class="s-btn" onclick="document.getElementById('ytmCuratedBody').style.display='flex';document.getElementById('ytmSearchResults').style.display='none'">← Koleksiyonlar</button>
+      </div>` +
+      res.items.map((it, i) =>
+        '<div class="set-card" style="flex-direction:row;align-items:center;padding:8px" onclick="ytPlayIdx(' + i + ',\'audio\')">' +
+        '<img src="' + esc(it.thumb) + '" style="width:78px;height:48px;object-fit:cover;border-radius:10px;background:#000;flex-shrink:0">' +
+        '<div style="flex:1;min-width:0"><div class="ch-name">' + esc(it.title) + '</div><div class="ch-info">' + esc(it.channel) + '</div></div>' +
+        '<button class="p-btn" style="background:#059669;color:#fff;padding:8px 12px">🎵 Çal</button></div>'
+      ).join('');
+  } catch (e) {
+    resBox.innerHTML += '<p style="color:var(--muted)">Bağlantı hatası.</p>';
+  }
+}
+
+/* ============ YOUTUBE NORMAL ============ */
 function renderYtView(isMusic) {
-  document.getElementById('viewBox').innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><input id="ytQ" class="inp" placeholder="${isMusic ? 'Şarkı veya sanatçı ara...' : 'Ne izlemek istersin?'}" onkeydown="if(event.key==='Enter')ytSearch(${isMusic})"><button class="p-btn" onclick="ytSearch(${isMusic})">🔍 Ara</button><button class="s-btn" onclick="triggerVoice()">🎤</button></div><div class="chip-row"><button class="chip on" onclick="ytSearch(${isMusic},'${isMusic ? 'Türkçe Pop Hit' : 'Belgesel Türkçe'}')">${isMusic ? 'Önerilenler' : 'Belgesel'}</button><button class="chip" onclick="ytSearch(${isMusic},'90lar Türkçe Pop')">90lar</button><button class="chip" onclick="ytSearch(${isMusic},'Arabesk Damar')">Arabesk</button><button class="chip" onclick="ytSearch(${isMusic},'Lofi Drive')">Sürüş Lo-Fi</button></div><div id="ytWrap" style="display:none;flex-direction:column;gap:6px"><div class="set-row"><b id="ytTitle">Video</b><button class="s-btn red" onclick="ytClose()">✖ Kapat</button></div><div id="ytBox" class="vid-box"></div></div><div id="ytList" style="display:flex;flex-direction:column;gap:8px"><small style="color:var(--muted)">Arama yapın veya üstten bir kategori seçin.</small></div>`;
+  if (isMusic) return renderYtMusicShowcase();
+  document.getElementById('viewBox').innerHTML = `
+    <div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><input id="ytQ" class="inp" placeholder="Ne izlemek istersin?" onkeydown="if(event.key==='Enter')ytSearch(false)">
+      <button class="p-btn" onclick="ytSearch(false)">🔍 Ara</button><button class="s-btn" onclick="triggerVoice()">🎤</button></div>
+    <div class="chip-row">
+      <button class="chip on" onclick="ytSearch(false,'Belgesel Türkçe')">Belgesel</button>
+      <button class="chip" onclick="ytSearch(false,'Komik Videolar')">Eğlence</button>
+      <button class="chip" onclick="ytSearch(false,'Araba İncelemeleri')">Otomobil</button>
+      <button class="chip" onclick="ytSearch(false,'Hyundai Getz 1.5')">Getz</button></div>
+    <div id="ytWrap" style="display:none;flex-direction:column;gap:6px"><div class="set-row"><b id="ytTitle">Video</b><button class="s-btn red" onclick="ytClose()">✖ Kapat</button></div><div id="ytBox" class="vid-box"></div></div>
+    <div id="ytList" style="display:flex;flex-direction:column;gap:8px"><small style="color:var(--muted)">Arama yapın veya üstten bir kategori seçin.</small></div>`;
 }
 async function ytSearch(isMusic, preset) {
   const inp = document.getElementById('ytQ'); if (preset && inp) inp.value = preset;
@@ -686,7 +758,7 @@ async function ytSearch(isMusic, preset) {
     const res = await (await fetch('/api/yt/search?q=' + encodeURIComponent(q))).json();
     if (!res.ok || !res.items || !res.items.length) { box.innerHTML = '<small>Sonuç bulunamadı.</small>'; return; }
     window._ytRes = res.items;
-    box.innerHTML = res.items.map((it, i) => '<div class="set-card" style="flex-direction:row;align-items:center;padding:8px"><img src="' + esc(it.thumb) + '" style="width:92px;height:54px;object-fit:cover;border-radius:9px;background:#000;flex-shrink:0"><div style="flex:1;min-width:0"><div class="ch-name">' + esc(it.title) + '</div><div class="ch-info">' + esc(it.channel) + '</div></div><div style="display:flex;gap:6px;flex-shrink:0"><button class="p-btn" style="background:#059669;color:#fff" onclick="ytPlayIdx(' + i + ',\'audio\')">🎵 Dinle</button>' + (isMusic ? '' : '<button class="p-btn" style="background:#DC2626;color:#fff" onclick="ytPlayIdx(' + i + ',\'video\')">🎬 İzle</button>') + '</div></div>').join('');
+    box.innerHTML = res.items.map((it, i) => '<div class="set-card" style="flex-direction:row;align-items:center;padding:8px"><img src="' + esc(it.thumb) + '" style="width:92px;height:54px;object-fit:cover;border-radius:9px;background:#000;flex-shrink:0"><div style="flex:1;min-width:0"><div class="ch-name">' + esc(it.title) + '</div><div class="ch-info">' + esc(it.channel) + '</div></div><div style="display:flex;gap:6px;flex-shrink:0"><button class="p-btn" style="background:#059669;color:#fff" onclick="ytPlayIdx(' + i + ',\'audio\')">🎵 Dinle</button><button class="p-btn" style="background:#DC2626;color:#fff" onclick="ytPlayIdx(' + i + ',\'video\')">🎬 İzle</button></div></div>').join('');
   } catch (e) { box.innerHTML = '<small>Bağlantı hatası.</small>'; }
 }
 async function ytPlayIdx(i, type) {
@@ -830,7 +902,6 @@ async function poll() {
     document.getElementById('btnMic').classList.toggle('ls', ls);
     document.getElementById('railMic').classList.toggle('ls', ls);
 
-    // Başlıkta Ses Animasyonu
     const showWave = (typeof eGet === 'function') ? eGet('hdrWave', true) : true;
     document.getElementById('hdrAudioWave').classList.toggle('on', !!st.radioPlaying && showWave);
 
@@ -861,7 +932,6 @@ async function poll() {
 (async function init() {
   await loadPrefs();
 
-  // Giriş Animasyonu
   const introEl = document.getElementById('introAnim');
   const runIntro = (typeof eGet === 'function') ? eGet('introAnim', true) : true;
   if (runIntro && introEl) {
