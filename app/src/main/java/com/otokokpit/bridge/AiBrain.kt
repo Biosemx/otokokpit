@@ -25,6 +25,7 @@ class AiBrain(private val prefs: SharedPreferences) {
     private val history = CopyOnWriteArrayList<Pair<String, String>>()
     @Volatile var isNaturalSpeaking = false
     @Volatile var lastError = ""
+    @Volatile var lastTtsStatus = ""
     @Volatile private var cachedTtsModel: String? = null
 
     private fun isGeminiKey(key: String): Boolean =
@@ -54,7 +55,7 @@ class AiBrain(private val prefs: SharedPreferences) {
         val systemPrompt = """
 Sen KRAL araç içi Türkçe sesli asistanı ve 2006 Hyundai Getz 1.5 CRDi VGT (D4FA dizel) uzmanısın.
 ${if (userName.isNotEmpty()) "Sürücünün adı: $userName." else ""}
-Sürücü mecazlı, argo, duygusal veya dolaylı konuşabilir. Her zaman asıl niyeti çöz. Cevapların kısa, doğal, samimi ve sesli okunmaya uygun olsun (en fazla 3 kısa cümle).
+Sürücü mecazlı, argo, duygusal veya dolaylı konuşabilir. Her zaman asıl niyeti çöz. Cevapların kısa, doğal, sıcak ve günlük konuşma Türkçesiyle sesli okunmaya uygun olsun (en fazla 3 kısa cümle, markdown kullanma).
 
 Önceki kısa sohbet hafızası:
 $memBlock
@@ -153,7 +154,7 @@ SADECE şu JSON formatında yanıt ver:
         val candidates = LinkedHashSet<String>()
         if (customModel.isNotEmpty()) candidates.add(customModel.removePrefix("models/"))
         if (saved.isNotEmpty()) candidates.add(saved)
-        candidates.addAll(listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"))
+        candidates.addAll(listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"))
 
         fun tryModel(model: String): String? {
             return try {
@@ -178,17 +179,11 @@ SADECE şu JSON formatında yanıt ver:
             }
         }
 
-        for (model in candidates) {
-            tryModel(model)?.let { return it }
-        }
-
-        // Anahtarin erisebildigi modelleri canli kesfet ve tekrar dene
+        for (model in candidates) tryModel(model)?.let { return it }
         for (model in discoverGeminiModels(key, false).take(6)) {
             if (model in candidates) continue
             tryModel(model)?.let { return it }
         }
-
-        // Son yedek: Google OpenAI uyumlu uc nokta
         for (model in listOf("gemini-3.5-flash-lite", "gemini-2.5-flash")) {
             try {
                 return callOpenAiStyle("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", key, model, systemPrompt, userText)
@@ -210,8 +205,9 @@ SADECE şu JSON formatında yanıt ver:
         val voiceName = prefs.getString("ai_voice_name", "Kore") ?: "Kore"
         val ttsModels = LinkedHashSet<String>()
         cachedTtsModel?.let { ttsModels.add(it) }
-        ttsModels.add("gemini-2.5-flash-preview-tts")
-        ttsModels.addAll(discoverGeminiModels(key, true).take(3))
+        ttsModels.add("gemini-3.8-flash-tts")
+        ttsModels.add("gemini-3.8-flash-lite-tts")
+        ttsModels.addAll(discoverGeminiModels(key, true).take(4))
 
         for (model in ttsModels) {
             try {
@@ -230,24 +226,73 @@ SADECE şu JSON formatında yanıt ver:
                         })
                     })
                 }
-                val resp = postJson(url, body.toString(), null, 15000)
-                val part = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
-                val b64 = part.getJSONObject("inlineData").getString("data")
-                val pcm = Base64.decode(b64, Base64.DEFAULT)
+                val resp = postJson(url, body.toString(), null, 18000)
+                val parts = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts")
+                var b64 = ""
+                var mime = ""
+                for (i in 0 until parts.length()) {
+                    val p = parts.getJSONObject(i)
+                    val inl = p.optJSONObject("inlineData") ?: p.optJSONObject("inline_data")
+                    if (inl != null && inl.optString("data", "").isNotEmpty()) {
+                        b64 = inl.getString("data")
+                        mime = inl.optString("mimeType", inl.optString("mime_type", ""))
+                        break
+                    }
+                }
+                if (b64.isEmpty()) continue
+                val rawBytes = Base64.decode(b64, Base64.DEFAULT)
+                val (pcm, sampleRate) = extractPcm(rawBytes, mime)
+                if (pcm.size < 100) continue
                 cachedTtsModel = model
-                playPcm24k(pcm)
+                lastTtsStatus = "Gemini Doğal ($model)"
+                playPcm(pcm, sampleRate)
                 return true
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                lastTtsStatus = "TTS Hata ($model): ${e.message ?: "Hata"}"
+            }
         }
         return false
     }
 
-    private fun playPcm24k(pcm: ByteArray) {
+    private fun leInt32(b: ByteArray, off: Int): Int =
+        (b[off].toInt() and 0xFF) or
+            ((b[off + 1].toInt() and 0xFF) shl 8) or
+            ((b[off + 2].toInt() and 0xFF) shl 16) or
+            ((b[off + 3].toInt() and 0xFF) shl 24)
+
+    // Gemini 3.8 TTS WAV (RIFF) veya ham L16 PCM verisini parazitsiz ayristirir
+    private fun extractPcm(bytes: ByteArray, mime: String): Pair<ByteArray, Int> {
+        var sampleRate = Regex("rate=(\\d+)").find(mime)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24000
+        if (bytes.size >= 44 &&
+            bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte()
+        ) {
+            var pos = 12
+            while (pos + 8 <= bytes.size) {
+                val id = String(bytes, pos, 4, Charsets.US_ASCII)
+                val sz = leInt32(bytes, pos + 4)
+                val dataStart = pos + 8
+                if (sz < 0) break
+                if (id == "fmt " && dataStart + 8 <= bytes.size) {
+                    val sr = leInt32(bytes, dataStart + 4)
+                    if (sr in 8000..48000) sampleRate = sr
+                } else if (id == "data") {
+                    val end = (dataStart + sz).coerceAtMost(bytes.size)
+                    return Pair(bytes.copyOfRange(dataStart, end), sampleRate)
+                }
+                pos = dataStart + sz + (sz and 1)
+            }
+            return Pair(bytes.copyOfRange(44, bytes.size), sampleRate)
+        }
+        return Pair(bytes, sampleRate)
+    }
+
+    private fun playPcm(pcm: ByteArray, sampleRate: Int) {
         isNaturalSpeaking = true
         var track: AudioTrack? = null
         try {
-            val minBuf = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(8192)
+            val minBuf = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(8192)
             track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -258,7 +303,7 @@ SADECE şu JSON formatında yanıt ver:
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(24000)
+                        .setSampleRate(sampleRate)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build()
                 )
@@ -267,6 +312,12 @@ SADECE şu JSON formatında yanıt ver:
                 .build()
             track.play()
             track.write(pcm, 0, pcm.size)
+            val totalFrames = pcm.size / 2
+            var waited = 0
+            while (track.playbackHeadPosition < totalFrames && waited < 25000) {
+                Thread.sleep(40)
+                waited += 40
+            }
             track.stop()
         } finally {
             try { track?.release() } catch (_: Exception) {}
