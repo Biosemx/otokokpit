@@ -516,7 +516,8 @@ class MediaWeatherVoice(
                     context = context,
                     isMuted = { isAnySpeaking() || captureBusy.get() || voiceState == "listening" || voiceState == "processing" },
                     onStatus = { lastAiReply = it },
-                    onWakeDetected = { mainHandler.post { onKralWakeTriggered() } }
+                    onWakeDetected = { mainHandler.post { onKralWakeTriggered() } },
+                    onFullCommand = { cmd -> mainHandler.post { onKralFullCommand(cmd) } }
                 )
             }
             wakeEngine?.start()
@@ -529,6 +530,15 @@ class MediaWeatherVoice(
                 voiceState = "idle"
             }
         }
+    }
+
+    // Tek nefeste "Kral radyoyu ac" -> beklemeden, Google STT acmadan aninda uygular!
+    private fun onKralFullCommand(cmd: String) {
+        mainHandler.removeCallbacks(resumeRunnable)
+        lastTranscript = "Kral $cmd"
+        lastAiReply = "İşleniyor..."
+        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45).startTone(ToneGenerator.TONE_PROP_ACK, 60) } catch (_: Exception) {}
+        diagHelper.handleSpoken(cmd, prefs.getBoolean("ai_followup", false))
     }
 
     private fun onKralWakeTriggered() {
