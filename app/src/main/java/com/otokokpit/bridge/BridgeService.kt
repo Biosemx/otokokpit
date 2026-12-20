@@ -475,6 +475,7 @@ class BridgeService : Service() {
                     "/settings.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("settings.js").readBytes())
                     "/app.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("app.js").readBytes())
                     "/api/state" -> { syncStats(); writeJson(out, buildStateJson()) }
+                    "/api/action/ack" -> { mwv.clearPendingActions(); writeJsonOk(out) }
                     "/api/prefs/get" -> writeJson(out, buildPrefsJson())
                     "/api/prefs/set" -> { applyPrefsJson(bodyStr); writeJsonOk(out) }
                     "/api/backup/export" -> writeJson(out, buildPrefsJson())
