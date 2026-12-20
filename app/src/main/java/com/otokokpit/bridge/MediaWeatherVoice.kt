@@ -36,6 +36,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
@@ -55,6 +56,10 @@ class MediaWeatherVoice(
 
     private val prefs = context.getSharedPreferences("otokokpit", Context.MODE_PRIVATE)
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val speakExecutor = Executors.newSingleThreadExecutor()
+    private val speakingActive = AtomicBoolean(false)
+    @Volatile private var autoGreetedThisRun = false
+    @Volatile private var speechToken = 0L
 
     @Volatile var activeMediaType = "none"
     @Volatile var activeRadioId = ""
@@ -122,7 +127,7 @@ class MediaWeatherVoice(
     }
 
     private val resumeRunnable = Runnable {
-        if (isAnySpeaking() || captureBusy.get() || voiceState == "listening" || voiceState == "processing") {
+        if (isAnySpeaking() || speakingActive.get() || captureBusy.get() || voiceState == "listening" || voiceState == "processing") {
             scheduleWakeResume(600L)
         } else {
             restoreMediaAudio()
@@ -157,6 +162,15 @@ class MediaWeatherVoice(
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) { tts?.language = Locale("tr", "TR"); ttsReady = true }
+    }
+
+    fun clearPendingActions() {
+        pendingTab = 0
+        pendingUrl = ""
+        pendingActionId = 0L
+        ytPlayActionId = 0L
+        ytCloseActionId = 0L
+        tvPlayActionId = 0L
     }
 
     private fun duckMediaAudio() {
@@ -244,14 +258,33 @@ class MediaWeatherVoice(
 
     fun speak(text: String) {
         if (text.isBlank()) return
-        pool.execute {
-            wakeEngine?.pauseAndWait()
-            duckMediaAudio()
-            val usedNatural = aiBrain.speakWithGeminiNatural(text)
-            if (!usedNatural && ttsReady) {
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "oto_${System.currentTimeMillis()}")
+        val myToken = System.nanoTime()
+        speechToken = myToken
+        try { tts?.stop() } catch (_: Exception) {}
+        speakExecutor.execute {
+            if (speechToken != myToken) return@execute
+            speakingActive.set(true)
+            mainHandler.removeCallbacks(resumeRunnable)
+            try {
+                wakeEngine?.pauseAndWait()
+                duckMediaAudio()
+                val usedNatural = aiBrain.speakWithGeminiNatural(text)
+                if (!usedNatural && ttsReady && speechToken == myToken) {
+                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "oto_$myToken")
+                }
+                // Konuşma tamamen bitene kadar bekle, mikrofon erken açılıp kendi sesini duymasın
+                Thread.sleep(280)
+                val deadline = System.currentTimeMillis() + 14_000L
+                while (isAnySpeaking() && System.currentTimeMillis() < deadline && speechToken == myToken) {
+                    Thread.sleep(150)
+                }
+            } catch (_: Exception) {
+            } finally {
+                if (speechToken == myToken) {
+                    speakingActive.set(false)
+                    scheduleWakeResume(1000L)
+                }
             }
-            scheduleWakeResume(if (usedNatural) 800L else 2000L)
         }
     }
 
@@ -260,9 +293,13 @@ class MediaWeatherVoice(
     fun speakGreeting(forceTest: Boolean): String {
         val ext = prefs.getString("extra_cfg", "{}") ?: "{}"
         if (!forceTest && ext.contains("\"greetEnabled\":false")) return "Karşılama kapalı"
+        if (!forceTest && ext.contains("\"greetOff\":true")) return "Karşılama kapalı"
+        if (!forceTest && autoGreetedThisRun) return "Bu oturumda karşılama zaten yapıldı"
         val oncePerDay = prefs.getBoolean("greet_once_day", false)
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         if (!forceTest && oncePerDay && prefs.getString("greet_last_date", "") == todayKey) return "Bugün zaten karşılama yapıldı"
+
+        if (!forceTest) autoGreetedThisRun = true
 
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val selam = when (hour) {
@@ -628,7 +665,7 @@ class MediaWeatherVoice(
             if (wakeEngine == null) {
                 wakeEngine = WakeWordEngine(
                     context = context,
-                    isMuted = { isAnySpeaking() || captureBusy.get() || voiceState == "listening" || voiceState == "processing" },
+                    isMuted = { isAnySpeaking() || speakingActive.get() || captureBusy.get() || voiceState == "listening" || voiceState == "processing" },
                     onStatus = { lastAiReply = it },
                     onWakeDetected = { mainHandler.post { onKralWakeDetected() } },
                     onFullCommand = { cmd -> mainHandler.post { onKralFullCommand(cmd) } }
@@ -654,10 +691,11 @@ class MediaWeatherVoice(
         lastAiReply = "İşleniyor..."
         try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45).startTone(ToneGenerator.TONE_PROP_ACK, 35) } catch (_: Exception) {}
         diagHelper.handleSpoken(cmd, prefs.getBoolean("ai_followup", false))
-        scheduleWakeResume(1500L)
+        scheduleWakeResume(2800L)
     }
 
     private fun onKralWakeDetected() {
+        if (isAnySpeaking() || speakingActive.get()) return
         if (!captureBusy.compareAndSet(false, true)) return
         mainHandler.removeCallbacks(resumeRunnable)
         duckMediaAudio()
@@ -668,6 +706,9 @@ class MediaWeatherVoice(
     }
 
     fun startVoiceRecognition(fromAuto: Boolean = false) {
+        speechToken++
+        speakingActive.set(false)
+        try { tts?.stop() } catch (_: Exception) {}
         if (!captureBusy.compareAndSet(false, true)) {
             mainHandler.post {
                 mainHandler.removeCallbacks(listenTimeoutRunnable)
@@ -689,7 +730,7 @@ class MediaWeatherVoice(
 
     private fun triggerFollowUpCapture() {
         mainHandler.postDelayed({
-            if (isAnySpeaking()) triggerFollowUpCapture() else startVoiceRecognition(false)
+            if (isAnySpeaking() || speakingActive.get()) triggerFollowUpCapture() else startVoiceRecognition(false)
         }, 500L)
     }
 
@@ -730,10 +771,13 @@ class MediaWeatherVoice(
 
     fun destroy() {
         autoListen = false
+        speechToken++
+        speakingActive.set(false)
         mainHandler.removeCallbacks(resumeRunnable)
         mainHandler.removeCallbacks(listenTimeoutRunnable)
         wakeEngine?.stop()
         restoreMediaAudio()
+        try { speakExecutor.shutdownNow() } catch (_: Exception) {}
         try { exoPlayer?.release() } catch (_: Exception) {}
         exoPlayer = null
         try { (context.getSystemService(Context.LOCATION_SERVICE) as LocationManager).removeUpdates(locationListener) } catch (_: Exception) {}
