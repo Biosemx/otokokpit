@@ -42,6 +42,9 @@ var st = {};
 var hlsInst = null;
 var pollTimer = null;
 
+var aiDismissedKey = '';
+var lastAiKey = '';
+
 var lastPendingActionId = 0, lastYtActionId = 0, lastYtCloseId = 0, lastTvActionId = 0;
 var tvChannelsCache = [], tvCustomM3uCache = [], tvGroupsCache = [], activeTvGroup = null;
 var radioItemsCache = [], activeRadioCat = 'tr';
@@ -236,16 +239,23 @@ async function pollState() {
 }
 
 function calcInstantConsumption(s) {
-  const spd = Number(s.speed || 0);
-  const rpm = Number(s.rpm || 0);
-  const maf = Number(s.mafGs || 0);
-  const rail = Number(s.railBar || 0);
+  const spd = Number(s.speed || 0), rpm = Number(s.rpm || 0), maf = Number(s.mafGs || 0), rail = Number(s.railBar || 0);
   if (rpm < 250) return 0;
-  // 1.5 CRDi D4FA tahmini yakıt debisi (L/sa): MAF ve Ray basıncı tabanlı
   const loadFactor = Math.min(1.0, Math.max(0.12, (rail - 220) / 1100));
   const lph = maf > 1 ? Math.max(0.5, (maf * 0.042 * (0.55 + loadFactor))) : (0.6 + (rpm / 4500) * 4.5);
-  if (spd < 5) return Number(lph.toFixed(1)); // L/saat
+  if (spd < 5) return Number(lph.toFixed(1));
   return Number(Math.min(18.0, Math.max(2.6, (lph * 100) / spd)).toFixed(1));
+}
+
+function isAiErrorMsg(s) {
+  if (s.voiceState === 'error') return true;
+  const txt = ((s.lastAiReply || '') + ' ' + (s.lastTranscript || '')).toLowerCase();
+  return /hata|izin yok|izni bekleniyor|indirilemedi|yüklenemedi|açılamadı|girilmemiş|kontrol edin|bağlanamadı|bulunamadı|başarısız|sorun/.test(txt);
+}
+
+function dismissAiBar() {
+  aiDismissedKey = lastAiKey || '__manual__';
+  document.getElementById('aiBar')?.classList.remove('show');
 }
 
 function applyLiveState(s) {
@@ -258,13 +268,27 @@ function applyLiveState(s) {
 
   const aiBar = document.getElementById('aiBar');
   if (aiBar) {
-    const reply = s.lastAiReply || '';
-    const showAi = listening || (reply && reply !== 'KRAL dinlemede');
-    if (showAi) {
-      const txt = listening ? (s.lastTranscript || 'KRAL dinliyor...') : `${s.lastTranscript ? '🗣️ ' + s.lastTranscript + ' • ' : ''}${reply}`;
-      aiBar.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(txt)}</span><button class="s-btn" style="padding:3px 8px;font-size:11px" onclick="document.getElementById('aiBar').classList.remove('show')">✕</button>`;
+    aiBar.onclick = dismissAiBar;
+    aiBar.style.cursor = 'pointer';
+    const err = isAiErrorMsg(s);
+    const curKey = `${listening ? 'L' : err ? 'E' : 'I'}|${s.lastTranscript || ''}|${s.lastAiReply || ''}`;
+    if (curKey !== lastAiKey) {
+      lastAiKey = curKey;
+      if (listening || err) aiDismissedKey = '';
+    }
+    const shouldShow = (listening || err) && aiDismissedKey !== curKey;
+    if (shouldShow) {
+      const txt = listening
+        ? `🎤 ${s.lastTranscript && s.lastTranscript !== 'KRAL dinliyor...' ? s.lastTranscript : 'KRAL komut dinliyor...'}`
+        : `⚠️ ${s.lastAiReply || s.lastTranscript || 'Sesli asistan hatası'}`;
+      aiBar.style.borderColor = err && !listening ? '#EF4444' : '';
+      aiBar.style.background = err && !listening ? 'rgba(220, 38, 38, 0.22)' : '';
+      aiBar.style.color = err && !listening ? '#FECACA' : '';
+      aiBar.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(txt)}</span><span style="font-size:12px;opacity:0.75;flex-shrink:0">✕</span>`;
       aiBar.classList.add('show');
-    } else aiBar.classList.remove('show');
+    } else {
+      aiBar.classList.remove('show');
+    }
   }
 
   const ab = document.getElementById('alertBar');
@@ -859,8 +883,7 @@ function setSpeedoMode(m) {
 function updateSpeedoLive(s) { if (spOpen) renderGaugeFrame(s); }
 
 function getDemoSample() {
-  const p = (spDemoTick % 140) / 140;
-  const wave = Math.sin(p * Math.PI);
+  const p = (spDemoTick % 140) / 140, wave = Math.sin(p * Math.PI);
   const speed = Math.round(wave * 188);
   const rpm = Math.round(820 + ((speed % 36) / 36) * 2900 + wave * 1100);
   return {
@@ -881,16 +904,8 @@ function toggleGaugeDemo() {
   else { clearInterval(spDemoTimer); spDemoTimer = null; renderGaugeFrame(st); }
 }
 
-function polar(cx, cy, r, deg) {
-  const rad = (deg - 90) * Math.PI / 180;
-  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-}
-function arcPath(cx, cy, r, a1, a2) {
-  const p1 = polar(cx, cy, r, a1), p2 = polar(cx, cy, r, a2);
-  const large = Math.abs(a2 - a1) > 180 ? 1 : 0;
-  const sweep = a2 >= a1 ? 1 : 0;
-  return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${r} ${r} 0 ${large} ${sweep} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-}
+function polar(cx, cy, r, deg) { const rad = (deg - 90) * Math.PI / 180; return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) }; }
+function arcPath(cx, cy, r, a1, a2) { const p1 = polar(cx, cy, r, a1), p2 = polar(cx, cy, r, a2); return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} A ${r} ${r} 0 ${Math.abs(a2 - a1) > 180 ? 1 : 0} ${a2 >= a1 ? 1 : 0} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`; }
 
 function buildFaceBg(cfg) {
   if (cfg.face === 'carbon') return `<pattern id="clCarbon" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#07090F"/><path d="M0 0h4v4H0zM4 4h4v4H4z" fill="#131824"/></pattern>`;
@@ -903,73 +918,49 @@ function renderGaugeFrame(s) {
   const stage = document.getElementById('spClusterStage'); if (!stage) return;
   const cfg = gaugeCfgs[spMode] || GAUGE_DEFAULTS[spMode];
 
-  const spd = Math.max(0, Number(s.speed || 0));
-  const rpm = Math.max(0, Number(s.rpm || 0));
-  const temp = Number(s.coolantTemp || 0);
-  const mapKpa = Number(s.mapKpa || 100);
-  const railBar = Number(s.railBar || 0);
-  const iatTemp = Number(s.iatTemp || 0);
-  const volt = parseFloat(s.voltage || '0') || 0;
-  const milOn = !!s.milOn;
+  const spd = Math.max(0, Number(s.speed || 0)), rpm = Math.max(0, Number(s.rpm || 0));
+  const temp = Number(s.coolantTemp || 0), mapKpa = Number(s.mapKpa || 100);
+  const railBar = Number(s.railBar || 0), iatTemp = Number(s.iatTemp || 0);
+  const volt = parseFloat(s.voltage || '0') || 0, milOn = !!s.milOn;
   const outTemp = s.weatherTemp && s.weatherTemp !== '--' ? s.weatherTemp : '--';
   const maxSpd = cfg.maxSpd || 240;
 
-  const boostBar = Math.max(0, (mapKpa - 101) / 100);
-  const boostPsi = Math.max(0, (mapKpa - 101) * 0.145038);
+  const boostBar = Math.max(0, (mapKpa - 101) / 100), boostPsi = Math.max(0, (mapKpa - 101) * 0.145038);
   const instCons = calcInstantConsumption(s);
   const avgCons = tripStats.distKm > 0.05 ? Number(((tripStats.fuelL / tripStats.distKm) * 100).toFixed(1)) : (instCons || 4.9);
   const estTorque = rpm < 400 ? 0 : Math.round(Math.min(245, (rpm >= 1700 && rpm <= 2800 ? 115 : 85) + boostBar * 105));
 
   const motorOn = rpm > 300 || spd > 0;
-  const mp = document.getElementById('spMotorPill');
-  if (mp) { mp.textContent = motorOn ? `${rpm} RPM` : 'Motor Kapalı'; mp.classList.toggle('on', motorOn); }
+  const mp = document.getElementById('spMotorPill'); if (mp) { mp.textContent = motorOn ? `${rpm} RPM` : 'Motor Kapalı'; mp.classList.toggle('on', motorOn); }
   setTxt('spGps', s.hasRealGps ? (s.city || 'GPS AKTİF').toUpperCase() : 'KONUM BEKLENİYOR');
 
   const gear = spd === 0 ? 'N' : spd < 32 ? '1' : spd < 64 ? '2' : spd < 102 ? '3' : spd < 145 ? '4' : '5';
-  const durMin = Math.floor(tripStats.sec / 60);
-  const durStr = `${Math.floor(durMin / 60)}:${String(durMin % 60).padStart(2, '0')} h`;
-  const distStr = tripStats.distKm.toFixed(1);
+  const durMin = Math.floor(tripStats.sec / 60), durStr = `${Math.floor(durMin / 60)}:${String(durMin % 60).padStart(2, '0')} h`, distStr = tripStats.distKm.toFixed(1);
   const fnt = cfg.font === 'italic' ? 'font-style:italic;font-weight:900;' : cfg.font === 'tech' ? 'letter-spacing:1.5px;font-weight:900;' : 'font-weight:900;';
   const faceDefs = buildFaceBg(cfg);
+  const highTemp = temp >= (s.maxTemp || 102), lowVolt = volt > 0.5 && volt < 11.7, overSpd = spd >= (s.maxSpeed || 120);
 
-  const highTemp = temp >= (s.maxTemp || 102);
-  const lowVolt = volt > 0.5 && volt < 11.7;
-  const overSpd = spd >= (s.maxSpeed || 120);
-
-  /* === MOD 0: HYUNDAI DİJİTAL CYAN (İKİLİ HALO + ORTA SÜRÜŞ BİLGİSİ) === */
   if (spMode === 0) {
     const lx = 195, ly = 175, rx = 685, ry = 175, R = 136;
-    const spdAng = -135 + Math.min(1, spd / maxSpd) * 235;
-    const rpmAng = -135 + Math.min(1, rpm / 6000) * 235;
+    const spdAng = -135 + Math.min(1, spd / maxSpd) * 235, rpmAng = -135 + Math.min(1, rpm / 6000) * 235;
     let spdTicks = '', rpmTicks = '';
-    const steps = 8;
     for (let i = 0; i <= 40; i++) {
       const a = -135 + (i / 40) * 235, major = i % 5 === 0;
       const p1 = polar(lx, ly, R - (major ? 14 : 8), a), p2 = polar(lx, ly, R - 2, a);
       spdTicks += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${major ? '#E2E8F0' : '#64748B'}" stroke-width="${major ? 2.4 : 1.2}"/>`;
-      if (major) {
-        const val = Math.round((i / 40) * maxSpd), tp = polar(lx, ly, R - 30, a);
-        spdTicks += `<text x="${tp.x.toFixed(1)}" y="${(tp.y + 5).toFixed(1)}" fill="#F8FAFC" font-size="14" text-anchor="middle" style="${fnt}">${val}</text>`;
-      }
+      if (major) { const val = Math.round((i / 40) * maxSpd), tp = polar(lx, ly, R - 30, a); spdTicks += `<text x="${tp.x.toFixed(1)}" y="${(tp.y + 5).toFixed(1)}" fill="#F8FAFC" font-size="14" text-anchor="middle" style="${fnt}">${val}</text>`; }
     }
     for (let i = 0; i <= 30; i++) {
       const a = -135 + (i / 30) * 235, major = i % 5 === 0, v = i / 5;
       const p1 = polar(rx, ry, R - (major ? 14 : 8), a), p2 = polar(rx, ry, R - 2, a);
       rpmTicks += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${v >= 4.5 ? '#EF4444' : major ? '#E2E8F0' : '#64748B'}" stroke-width="${major ? 2.4 : 1.2}"/>`;
-      if (major) {
-        const tp = polar(rx, ry, R - 30, a);
-        rpmTicks += `<text x="${tp.x.toFixed(1)}" y="${(tp.y + 5).toFixed(1)}" fill="${v >= 4.5 ? '#EF4444' : '#F8FAFC'}" font-size="15" text-anchor="middle" style="${fnt}">${v}</text>`;
-      }
+      if (major) { const tp = polar(rx, ry, R - 30, a); rpmTicks += `<text x="${tp.x.toFixed(1)}" y="${(tp.y + 5).toFixed(1)}" fill="${v >= 4.5 ? '#EF4444' : '#F8FAFC'}" font-size="15" text-anchor="middle" style="${fnt}">${v}</text>`; }
     }
-    const railRatio = Math.min(1, Math.max(0, railBar / 1600));
-    const tempRatio = Math.min(1, Math.max(0, (temp - 50) / 80));
-    const consRatio = Math.min(1, instCons / 18);
-
+    const railRatio = Math.min(1, Math.max(0, railBar / 1600)), tempRatio = Math.min(1, Math.max(0, (temp - 50) / 80)), consRatio = Math.min(1, instCons / 18);
     stage.innerHTML = `
       <svg viewBox="0 0 880 370">
         <defs>${faceDefs}<filter id="hyGlow"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
         <rect width="880" height="370" rx="22" fill="url(#clCarbon)"/>
-        <!-- Sol Hız Halkası -->
         <circle cx="${lx}" cy="${ly}" r="${R + 6}" fill="none" stroke="${cfg.accent}" stroke-width="4" opacity="0.7" filter="url(#hyGlow)"/>
         <circle cx="${lx}" cy="${ly}" r="58" fill="#070B14" stroke="${cfg.accent}" stroke-width="2" opacity="0.85" filter="url(#hyGlow)"/>
         ${spdTicks}
@@ -979,8 +970,6 @@ function renderGaugeFrame(s) {
         <text x="${lx}" y="${ly + 40}" fill="${cfg.accent}" font-size="12" font-weight="800" text-anchor="middle">km/h</text>
         <g transform="rotate(${spdAng.toFixed(1)} ${lx} ${ly})"><polygon points="${lx - 4},${ly + 14} ${lx + 4},${ly + 14} ${lx + 1.5},${ly - 122} ${lx - 1.5},${ly - 122}" fill="${cfg.needle}" filter="url(#hyGlow)"/></g>
         <circle cx="${lx}" cy="${ly}" r="10" fill="#0F172A" stroke="${cfg.accent}" stroke-width="2.5"/>
-
-        <!-- Sağ Devir Halkası -->
         <circle cx="${rx}" cy="${ry}" r="${R + 6}" fill="none" stroke="${cfg.accent}" stroke-width="4" opacity="0.7" filter="url(#hyGlow)"/>
         <circle cx="${rx}" cy="${ry}" r="58" fill="#070B14" stroke="${cfg.accent}" stroke-width="2" opacity="0.85" filter="url(#hyGlow)"/>
         ${rpmTicks}
@@ -990,8 +979,6 @@ function renderGaugeFrame(s) {
         <text x="${rx}" y="${ry + 40}" fill="${cfg.accent}" font-size="11" font-weight="800" text-anchor="middle">x1000rpm</text>
         <g transform="rotate(${rpmAng.toFixed(1)} ${rx} ${ry})"><polygon points="${rx - 4},${ry + 14} ${rx + 4},${ry + 14} ${rx + 1.5},${ry - 122} ${rx - 1.5},${ry - 122}" fill="${cfg.needle}" filter="url(#hyGlow)"/></g>
         <circle cx="${rx}" cy="${ry}" r="10" fill="#0F172A" stroke="${cfg.accent}" stroke-width="2.5"/>
-
-        <!-- Orta Sürüş Bilgisi Paneli -->
         ${cfg.showGear ? `<text x="366" y="76" fill="#F8FAFC" font-size="34" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
         <circle cx="366" cy="110" r="15" fill="#F8FAFC" stroke="${overSpd ? '#EF4444' : '#DC2626'}" stroke-width="3.5"/>
         <text x="366" y="115" fill="#0F172A" font-size="12" font-weight="900" text-anchor="middle">${s.maxSpeed || 120}</text>
@@ -1012,11 +999,9 @@ function renderGaugeFrame(s) {
     return;
   }
 
-  /* === MOD 1: KLASİK KIRMIZI HALO + GERÇEK UYARI İKONLARI === */
   if (spMode === 1) {
     const lx = 268, ly = 185, rx = 612, ry = 185, R = 126;
-    const rpmAng = -135 + Math.min(1, rpm / 6000) * 270;
-    const spdAng = -135 + Math.min(1, spd / maxSpd) * 270;
+    const rpmAng = -135 + Math.min(1, rpm / 6000) * 270, spdAng = -135 + Math.min(1, spd / maxSpd) * 270;
     let rpmT = '', spdT = '';
     for (let i = 0; i <= 30; i++) {
       const a = -135 + (i / 30) * 270, maj = i % 5 === 0, v = i / 5;
@@ -1030,34 +1015,20 @@ function renderGaugeFrame(s) {
       spdT += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="#E2E8F0" stroke-width="${maj ? 2.4 : 1.1}"/>`;
       if (maj) { const val = Math.round((i / 40) * maxSpd), tp = polar(rx, ry, R - 28, a); spdT += `<text x="${tp.x.toFixed(1)}" y="${(tp.y + 5).toFixed(1)}" fill="#F8FAFC" font-size="13" text-anchor="middle" style="${fnt}">${val}</text>`; }
     }
-    const tempAng = -140 + Math.min(1, Math.max(0, (temp - 40) / 90)) * 120;
-    const railAng = 140 - Math.min(1, Math.max(0, railBar / 1600)) * 120;
-
+    const tempAng = -140 + Math.min(1, Math.max(0, (temp - 40) / 90)) * 120, railAng = 140 - Math.min(1, Math.max(0, railBar / 1600)) * 120;
     stage.innerHTML = `
       <svg viewBox="0 0 880 370">
         <defs>${faceDefs}<filter id="rdGlow"><feGaussianBlur stdDeviation="5.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
         <rect width="880" height="370" rx="22" fill="url(#clCarbon)"/>
-        ${cfg.showShift ? `
-          <g font-size="13" font-weight="800" text-anchor="middle">
-            <text x="270" y="34" fill="${motorOn ? '#38BDF8' : '#1E293B'}">💡 FAR</text>
-            <text x="355" y="34" fill="${lowVolt ? '#EF4444' : '#1E293B'}">🔋 AKÜ</text>
-            <text x="440" y="34" fill="${railBar > 200 ? '#10B981' : '#EF4444'}">⛽ RAY</text>
-            <text x="525" y="34" fill="${highTemp ? '#EF4444' : '#1E293B'}">🌡️ HARARET</text>
-            <text x="610" y="34" fill="${milOn ? '#FACC15' : '#1E293B'}">⚠️ MIL</text>
-          </g>` : ''}
-        <!-- Sol Küçük Su Sıcaklığı -->
+        ${cfg.showShift ? `<g font-size="13" font-weight="800" text-anchor="middle"><text x="270" y="34" fill="${motorOn ? '#38BDF8' : '#1E293B'}">💡 FAR</text><text x="355" y="34" fill="${lowVolt ? '#EF4444' : '#1E293B'}">🔋 AKÜ</text><text x="440" y="34" fill="${railBar > 200 ? '#10B981' : '#EF4444'}">⛽ RAY</text><text x="525" y="34" fill="${highTemp ? '#EF4444' : '#1E293B'}">🌡️ HARARET</text><text x="610" y="34" fill="${milOn ? '#FACC15' : '#1E293B'}">⚠️ MIL</text></g>` : ''}
         <path d="${arcPath(88, 250, 56, -140, -20)}" fill="none" stroke="#94A3B8" stroke-width="2" stroke-dasharray="3 4"/>
         <text x="88" y="182" fill="#94A3B8" font-size="11" font-weight="800" text-anchor="middle">H  🌡️  C</text>
         <g transform="rotate(${tempAng.toFixed(1)} 88 250)"><line x1="88" y1="256" x2="88" y2="200" stroke="${cfg.needle}" stroke-width="3" stroke-linecap="round"/></g>
         <text x="88" y="325" fill="${highTemp ? '#EF4444' : '#E2E8F0'}" font-size="12" font-weight="800" text-anchor="middle">${temp}°C</text>
-
-        <!-- Sağ Küçük Ray Basıncı -->
         <path d="${arcPath(792, 250, 56, 20, 140)}" fill="none" stroke="#94A3B8" stroke-width="2" stroke-dasharray="3 4"/>
         <text x="792" y="182" fill="#94A3B8" font-size="11" font-weight="800" text-anchor="middle">E  RAY  F</text>
         <g transform="rotate(${railAng.toFixed(1)} 792 250)"><line x1="792" y1="256" x2="792" y2="200" stroke="${cfg.needle}" stroke-width="3" stroke-linecap="round"/></g>
         <text x="792" y="325" fill="#E2E8F0" font-size="12" font-weight="800" text-anchor="middle">${railBar} bar</text>
-
-        <!-- Sol Devir Halo -->
         <circle cx="${lx}" cy="${ly}" r="${R + 5}" fill="none" stroke="${cfg.accent}" stroke-width="6" opacity="0.85" filter="url(#rdGlow)"/>
         ${rpmT}
         <text x="${lx}" y="${ly - 52}" fill="#94A3B8" font-size="10" font-weight="700" text-anchor="middle">x1000r/min</text>
@@ -1066,8 +1037,6 @@ function renderGaugeFrame(s) {
         <text x="${lx}" y="${ly + 67}" fill="#BFDBFE" font-size="10" font-weight="700" text-anchor="middle">VİTES ${gear} • ${volt.toFixed(1)}V</text>
         <g transform="rotate(${rpmAng.toFixed(1)} ${lx} ${ly})"><line x1="${lx}" y1="${ly + 16}" x2="${lx}" y2="${ly - 110}" stroke="${cfg.needle}" stroke-width="4" stroke-linecap="round"/></g>
         <circle cx="${lx}" cy="${ly}" r="11" fill="#090B10" stroke="${cfg.accent}" stroke-width="2.5"/>
-
-        <!-- Sağ Hız Halo -->
         <circle cx="${rx}" cy="${ry}" r="${R + 5}" fill="none" stroke="${cfg.accent}" stroke-width="6" opacity="0.85" filter="url(#rdGlow)"/>
         ${spdT}
         <text x="${rx}" y="${ry - 52}" fill="#94A3B8" font-size="11" font-weight="700" text-anchor="middle">km/h</text>
@@ -1075,8 +1044,6 @@ function renderGaugeFrame(s) {
         <text x="${rx}" y="${ry + 80}" fill="#94A3B8" font-size="10" font-weight="800" text-anchor="middle">TURBO ${boostBar.toFixed(2)} bar</text>
         <g transform="rotate(${spdAng.toFixed(1)} ${rx} ${ry})"><line x1="${rx}" y1="${ry + 16}" x2="${rx}" y2="${ry - 110}" stroke="${cfg.needle}" stroke-width="4" stroke-linecap="round"/></g>
         <circle cx="${rx}" cy="${ry}" r="11" fill="#090B10" stroke="${cfg.accent}" stroke-width="2.5"/>
-
-        <!-- Orta Vites / Uyarı -->
         ${cfg.showGear ? `<text x="440" y="136" fill="#E2E8F0" font-size="26" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
         <text x="440" y="162" fill="#94A3B8" font-size="11" font-weight="800" text-anchor="middle">GETZ VGT</text>
         <text x="440" y="295" fill="${overSpd ? '#EF4444' : '#FACC15'}" font-size="12" font-weight="800" text-anchor="middle">${overSpd ? '⚠️ HIZ LİMİTİ' : `${instCons} L/100`}</text>
@@ -1084,23 +1051,14 @@ function renderGaugeFrame(s) {
     return;
   }
 
-  /* === MOD 2 & 3: BMW LIVE COCKPIT (AMBER & MAGENTA) === */
   if (spMode === 2 || spMode === 3) {
-    const spdRatio = Math.min(1, spd / maxSpd);
-    const rpmRatio = Math.min(1, rpm / 6000);
-    const spdCurve = `M 95 292 L 42 225 L 44 135 L 122 65 L 285 45`;
-    const rpmCurve = `M 785 292 L 838 225 L 836 135 L 758 65 L 595 45`;
+    const spdRatio = Math.min(1, spd / maxSpd), rpmRatio = Math.min(1, rpm / 6000);
+    const spdCurve = `M 95 292 L 42 225 L 44 135 L 122 65 L 285 45`, rpmCurve = `M 785 292 L 838 225 L 836 135 L 758 65 L 595 45`;
     const spdLit = Math.round(spdRatio * 340), rpmLit = Math.round(rpmRatio * 340);
-
     stage.innerHTML = `
       <svg viewBox="0 0 880 370">
-        <defs>
-          ${faceDefs}
-          <linearGradient id="bmwL" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="${cfg.accent}" stop-opacity="0.15"/><stop offset="100%" stop-color="${cfg.accent}" stop-opacity="0.75"/></linearGradient>
-          <filter id="bmGlow"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-        </defs>
+        <defs>${faceDefs}<filter id="bmGlow"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
         <rect width="880" height="370" rx="22" fill="url(#clCarbon)"/>
-        <!-- Sol BMW Hız Parantezi -->
         <path d="${spdCurve}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="14" stroke-linejoin="round" stroke-linecap="round"/>
         <path d="${spdCurve}" fill="none" stroke="${cfg.accent}" stroke-width="10" stroke-dasharray="${spdLit} 400" stroke-linejoin="round" stroke-linecap="round" filter="url(#bmGlow)"/>
         <path d="${spdCurve}" fill="none" stroke="#E2E8F0" stroke-width="2" stroke-linejoin="round"/>
@@ -1111,8 +1069,6 @@ function renderGaugeFrame(s) {
         <text x="276" y="64" fill="#E2E8F0" font-size="14" font-weight="800">${maxSpd}</text>
         <text x="210" y="192" fill="#F8FAFC" font-size="48" text-anchor="middle" style="${fnt}">${spd}</text>
         <text x="268" y="192" fill="#94A3B8" font-size="13" font-weight="700">km/h</text>
-
-        <!-- Sağ BMW Devir Parantezi -->
         <path d="${rpmCurve}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="14" stroke-linejoin="round" stroke-linecap="round"/>
         <path d="${rpmCurve}" fill="none" stroke="${rpm > 4400 ? '#EF4444' : cfg.accent}" stroke-width="10" stroke-dasharray="${rpmLit} 400" stroke-linejoin="round" stroke-linecap="round" filter="url(#bmGlow)"/>
         <path d="${rpmCurve}" fill="none" stroke="#E2E8F0" stroke-width="2" stroke-linejoin="round"/>
@@ -1123,20 +1079,10 @@ function renderGaugeFrame(s) {
         <text x="604" y="64" fill="#EF4444" font-size="14" font-weight="800">6</text>
         <text x="670" y="192" fill="#F8FAFC" font-size="44" text-anchor="middle" style="${fnt}">${(rpm / 1000).toFixed(1)}</text>
         <text x="670" y="214" fill="#94A3B8" font-size="12" font-weight="700" text-anchor="middle">x1000r/min</text>
-
-        <!-- Orta Araç & Getz Telemetri -->
         <rect x="330" y="42" width="220" height="24" rx="12" fill="rgba(255,255,255,0.06)"/>
         <text x="440" y="59" fill="#E2E8F0" font-size="11.5" font-weight="800" text-anchor="middle">HYUNDAI GETZ 1.5 VGT</text>
-        <g transform="translate(362,126)" opacity="0.9">
-          <path d="M18 48 L36 22 Q78 14 118 22 L140 46 L146 66 L10 66 Z" fill="#1E293B" stroke="${cfg.accent}" stroke-width="2"/>
-          <circle cx="38" cy="68" r="14" fill="#090B10" stroke="#94A3B8" stroke-width="3"/>
-          <circle cx="120" cy="68" r="14" fill="#090B10" stroke="#94A3B8" stroke-width="3"/>
-          <path d="M44 26 L74 22 L74 44 L28 44 Z" fill="${cfg.accent}" opacity="0.28"/>
-          <path d="M80 22 L112 25 L128 44 L80 44 Z" fill="${cfg.accent}" opacity="0.28"/>
-        </g>
-        ${cfg.showBars ? `
-          <text x="670" y="248" fill="#E2E8F0" font-size="12" font-weight="800" text-anchor="middle">TURBO ${boostBar.toFixed(2)} bar • MAF ${s.mafGs || '0.0'}</text>
-          <text x="440" y="264" fill="#94A3B8" font-size="12" font-weight="800" text-anchor="middle">TRIP ${distStr} km • ${avgCons} L/100 • ${volt.toFixed(1)}V</text>` : ''}
+        <g transform="translate(362,126)" opacity="0.9"><path d="M18 48 L36 22 Q78 14 118 22 L140 46 L146 66 L10 66 Z" fill="#1E293B" stroke="${cfg.accent}" stroke-width="2"/><circle cx="38" cy="68" r="14" fill="#090B10" stroke="#94A3B8" stroke-width="3"/><circle cx="120" cy="68" r="14" fill="#090B10" stroke="#94A3B8" stroke-width="3"/><path d="M44 26 L74 22 L74 44 L28 44 Z" fill="${cfg.accent}" opacity="0.28"/><path d="M80 22 L112 25 L128 44 L80 44 Z" fill="${cfg.accent}" opacity="0.28"/></g>
+        ${cfg.showBars ? `<text x="670" y="248" fill="#E2E8F0" font-size="12" font-weight="800" text-anchor="middle">TURBO ${boostBar.toFixed(2)} bar • MAF ${s.mafGs || '0.0'}</text><text x="440" y="264" fill="#94A3B8" font-size="12" font-weight="800" text-anchor="middle">TRIP ${distStr} km • ${avgCons} L/100 • ${volt.toFixed(1)}V</text>` : ''}
         ${cfg.showGear ? `<text x="620" y="338" fill="#F8FAFC" font-size="24" text-anchor="middle" style="${fnt}">D${gear}</text>` : ''}
         <text x="690" y="338" fill="${highTemp ? '#EF4444' : '#E2E8F0'}" font-size="16" font-weight="800">${temp}°C</text>
         <text x="190" y="338" fill="#94A3B8" font-size="13" font-weight="800">RAY ${railBar} bar • ${outTemp}°C</text>
@@ -1144,10 +1090,8 @@ function renderGaugeFrame(s) {
     return;
   }
 
-  /* === MOD 4: SUPERCAR KARBON (TEK BÜYÜK DEVİR + 4 KÖŞE BAR) === */
   if (spMode === 4) {
-    const cx = 440, cy = 185, R = 148;
-    const rpmAng = -180 + Math.min(1, rpm / 6000) * 300;
+    const cx = 440, cy = 185, R = 148, rpmAng = -180 + Math.min(1, rpm / 6000) * 300;
     let ticks = '';
     for (let i = 0; i <= 30; i++) {
       const a = -180 + (i / 30) * 300, maj = i % 5 === 0, v = i / 5;
@@ -1155,57 +1099,40 @@ function renderGaugeFrame(s) {
       ticks += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${v >= 4.5 ? '#EF4444' : '#F8FAFC'}" stroke-width="${maj ? 2.6 : 1.2}"/>`;
       if (maj) { const tp = polar(cx, cy, R - 34, a); ticks += `<text x="${tp.x.toFixed(1)}" y="${(tp.y + 7).toFixed(1)}" fill="${v >= 4.5 ? '#EF4444' : '#F8FAFC'}" font-size="22" text-anchor="middle" style="${fnt}">${v}</text>`; }
     }
-    const railR = Math.min(1, railBar / 1600), tempR = Math.min(1, Math.max(0, (temp - 50) / 80));
-    const boostR = Math.min(1, boostBar / 1.6), voltR = Math.min(1, Math.max(0, (volt - 10) / 5));
-
+    const railR = Math.min(1, railBar / 1600), tempR = Math.min(1, Math.max(0, (temp - 50) / 80)), boostR = Math.min(1, boostBar / 1.6), voltR = Math.min(1, Math.max(0, (volt - 10) / 5));
     stage.innerHTML = `
       <svg viewBox="0 0 880 370">
         <defs>${faceDefs}<pattern id="scRim" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#1E2430"/><path d="M0 0h4v4H0zM4 4h4v4H4z" fill="#0D1017"/></pattern></defs>
         <rect width="880" height="370" rx="22" fill="url(#clCarbon)"/>
         ${cfg.showBars ? `
-          <!-- 4 Köşe Kavisli Barlar -->
           <text x="155" y="42" fill="#94A3B8" font-size="11" font-weight="800">YAKIT RAYI</text>
-          <path d="${arcPath(260, 175, 196, -128, -96)}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="10"/>
-          <path d="${arcPath(260, 175, 196, -128, -128 + railR * 32)}" fill="none" stroke="${cfg.accent}" stroke-width="10"/>
+          <path d="${arcPath(260, 175, 196, -128, -96)}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="10"/><path d="${arcPath(260, 175, 196, -128, -128 + railR * 32)}" fill="none" stroke="${cfg.accent}" stroke-width="10"/>
           <text x="115" y="128" fill="#F8FAFC" font-size="13" font-weight="800">${railBar} bar</text>
-
           <text x="155" y="338" fill="#94A3B8" font-size="11" font-weight="800">MOTOR SUYU</text>
-          <path d="${arcPath(260, 195, 196, -84, -52)}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="10"/>
-          <path d="${arcPath(260, 195, 196, -84, -84 + tempR * 32)}" fill="none" stroke="${highTemp ? '#EF4444' : cfg.accent}" stroke-width="10"/>
+          <path d="${arcPath(260, 195, 196, -84, -52)}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="10"/><path d="${arcPath(260, 195, 196, -84, -84 + tempR * 32)}" fill="none" stroke="${highTemp ? '#EF4444' : cfg.accent}" stroke-width="10"/>
           <text x="115" y="254" fill="#F8FAFC" font-size="13" font-weight="800">${temp}°C</text>
-
           <text x="645" y="42" fill="#94A3B8" font-size="11" font-weight="800">TURBO BOOST</text>
-          <path d="${arcPath(620, 175, 196, 96, 128)}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="10"/>
-          <path d="${arcPath(620, 175, 196, 96, 96 + boostR * 32)}" fill="none" stroke="#38BDF8" stroke-width="10"/>
+          <path d="${arcPath(620, 175, 196, 96, 128)}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="10"/><path d="${arcPath(620, 175, 196, 96, 96 + boostR * 32)}" fill="none" stroke="#38BDF8" stroke-width="10"/>
           <text x="720" y="128" fill="#F8FAFC" font-size="13" font-weight="800">${boostBar.toFixed(2)} b</text>
-
           <text x="645" y="338" fill="#94A3B8" font-size="11" font-weight="800">AKÜ VOLTAJ</text>
-          <path d="${arcPath(620, 195, 196, 52, 84)}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="10"/>
-          <path d="${arcPath(620, 195, 196, 52, 52 + voltR * 32)}" fill="none" stroke="${lowVolt ? '#EF4444' : '#34D399'}" stroke-width="10"/>
+          <path d="${arcPath(620, 195, 196, 52, 84)}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="10"/><path d="${arcPath(620, 195, 196, 52, 52 + voltR * 32)}" fill="none" stroke="${lowVolt ? '#EF4444' : '#34D399'}" stroke-width="10"/>
           <text x="720" y="254" fill="#F8FAFC" font-size="13" font-weight="800">${volt.toFixed(1)} V</text>` : ''}
-
-        <!-- Büyük Karbon Devir Kadranı -->
         <circle cx="${cx}" cy="${cy}" r="${R + 12}" fill="url(#scRim)" stroke="#334155" stroke-width="3"/>
         <circle cx="${cx}" cy="${cy}" r="${R}" fill="#05070B" stroke="#E2E8F0" stroke-width="2"/>
         <circle cx="${cx}" cy="${cy}" r="74" fill="none" stroke="${cfg.accent}" stroke-width="1.5" opacity="0.7"/>
         ${ticks}
         <text x="${cx}" y="${cy - 34}" fill="#94A3B8" font-size="11" font-weight="700" text-anchor="middle">x 1000 RPM</text>
-        <!-- Beyaz Dijital Hız Kutusu -->
         <rect x="${cx + 34}" y="${cy + 14}" width="84" height="36" rx="4" fill="#F8FAFC"/>
         <text x="${cx + 76}" y="${cy + 40}" fill="#090B10" font-size="28" text-anchor="middle" style="${fnt}">${spd}</text>
         <text x="${cx + 76}" y="${cy + 62}" fill="#94A3B8" font-size="11" font-weight="800" text-anchor="middle">km/h</text>
-        <!-- Vites Şeridi -->
-        ${cfg.showGear ? `<text x="${cx + 32}" y="${cy + 94}" fill="${cfg.accent}" font-size="22" font-weight="900" text-anchor="middle">VİTES ${gear}</text>
-          <text x="${cx + 32}" y="${cy + 114}" fill="#FACC15" font-size="12" font-weight="900" letter-spacing="2" text-anchor="middle">GETZ VGT</text>` : ''}
+        ${cfg.showGear ? `<text x="${cx + 32}" y="${cy + 94}" fill="${cfg.accent}" font-size="22" font-weight="900" text-anchor="middle">VİTES ${gear}</text><text x="${cx + 32}" y="${cy + 114}" fill="#FACC15" font-size="12" font-weight="900" letter-spacing="2" text-anchor="middle">GETZ VGT</text>` : ''}
         <g transform="rotate(${rpmAng.toFixed(1)} ${cx} ${cy})"><polygon points="${cx - 4},${cy + 16} ${cx + 4},${cy + 16} ${cx + 1.5},${cy - 134} ${cx - 1.5},${cy - 134}" fill="${cfg.needle}"/></g>
         <circle cx="${cx}" cy="${cy}" r="14" fill="#1E293B" stroke="#E2E8F0" stroke-width="2.5"/>
       </svg>`;
     return;
   }
 
-  /* === MOD 5: HYUNDAI N-PERFORMANCE === */
-  const cx = 440, cy = 180, R = 132;
-  const rpmAng = -135 + Math.min(1, rpm / 6000) * 270;
+  const cx = 440, cy = 180, R = 132, rpmAng = -135 + Math.min(1, rpm / 6000) * 270;
   let nTicks = '';
   for (let i = 0; i <= 30; i++) {
     const a = -135 + (i / 30) * 270, maj = i % 5 === 0, v = i / 5;
@@ -1214,20 +1141,16 @@ function renderGaugeFrame(s) {
     if (maj) { const tp = polar(cx, cy, R - 30, a); nTicks += `<text x="${tp.x.toFixed(1)}" y="${(tp.y + 6).toFixed(1)}" fill="${v >= 4.5 ? '#EF4444' : '#F8FAFC'}" font-size="16" text-anchor="middle" style="${fnt}">${v}</text>`; }
   }
   const nTempR = Math.min(1, Math.max(0, (temp - 50) / 80));
-
   stage.innerHTML = `
     <svg viewBox="0 0 880 370">
       <defs>${faceDefs}<filter id="nGlow"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
       <rect width="880" height="370" rx="22" fill="url(#clCarbon)"/>
       ${cfg.showBars ? `
-        <!-- Sol Motor Sıcaklıkları -->
         <text x="155" y="102" fill="#94A3B8" font-size="13" font-weight="700" text-anchor="middle">Emme sıcaklığı</text>
         <text x="155" y="148" fill="#F8FAFC" font-size="42" text-anchor="middle" style="${fnt}">${iatTemp}<tspan font-size="16" fill="#94A3B8"> °C</tspan></text>
         <text x="155" y="210" fill="#94A3B8" font-size="13" font-weight="700" text-anchor="middle">Motor sıcaklığı</text>
         <text x="155" y="256" fill="${highTemp ? '#EF4444' : '#F8FAFC'}" font-size="42" text-anchor="middle" style="${fnt}">${temp}<tspan font-size="16" fill="#94A3B8"> °C</tspan></text>
         <text x="155" y="324" fill="#94A3B8" font-size="12" font-weight="800" text-anchor="middle">⚡ ${volt.toFixed(1)} V • RAY ${railBar} bar</text>
-
-        <!-- Sağ Turbo PSI & Tork Nm -->
         <text x="725" y="102" fill="#94A3B8" font-size="13" font-weight="700" text-anchor="middle">Turbo</text>
         <text x="725" y="148" fill="#F8FAFC" font-size="44" text-anchor="middle" style="${fnt}">${boostPsi.toFixed(1)}<tspan font-size="16" fill="#94A3B8"> psi</tspan></text>
         <text x="725" y="210" fill="#94A3B8" font-size="13" font-weight="700" text-anchor="middle">Tork</text>
@@ -1236,8 +1159,6 @@ function renderGaugeFrame(s) {
         <rect x="665" y="310" width="110" height="8" rx="4" fill="rgba(255,255,255,0.12)"/>
         <rect x="665" y="310" width="${(110 * nTempR).toFixed(1)}" height="8" rx="4" fill="${highTemp ? '#EF4444' : '#38BDF8'}"/>
         <text x="782" y="318" fill="#94A3B8" font-size="11" font-weight="800">130</text>` : ''}
-
-      <!-- Orta Devir Halkası -->
       <path d="${arcPath(cx, cy, R + 12, -135, 135)}" fill="none" stroke="${cfg.accent}" stroke-width="6" filter="url(#nGlow)"/>
       <circle cx="${cx}" cy="${cy}" r="74" fill="none" stroke="#38BDF8" stroke-width="4" opacity="0.7" filter="url(#nGlow)"/>
       <circle cx="${cx}" cy="${cy}" r="62" fill="#06090F" stroke="rgba(255,255,255,0.2)" stroke-width="1.5"/>
