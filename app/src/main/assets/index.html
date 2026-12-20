@@ -9,7 +9,7 @@
 </head>
 <body data-pattern="gold">
 
-<!-- Giriş Animasyonu (Ayarlardan kapatılabilir) -->
+<!-- Giriş Animasyonu -->
 <div id="introAnim">
   <div class="ia-crest">
     <div class="ia-ring"></div>
@@ -19,13 +19,11 @@
 </div>
 
 <div id="shell">
-  <!-- Sol Hızlı Çubuk (Geniş Ekran Alt Görünümler) -->
   <div id="rail">
     <button id="railMic" class="rail-btn gold" onclick="triggerVoice()" title="Konuş">🎤</button>
     <button class="rail-btn" onclick="goView('home')" title="Ana Ekran">🏠</button>
   </div>
 
-  <!-- Sol Sabit Medya Kartı (Torima Yatay Ekran) -->
   <aside id="leftDock">
     <div>
       <div class="ld-top">
@@ -52,7 +50,6 @@
     </div>
   </aside>
 
-  <!-- Sağ Ana Panel -->
   <main id="rightPane">
     <header id="hdr">
       <div id="hdrGreetBox" class="hdr-left">
@@ -60,12 +57,10 @@
         <div id="hdrSub" class="hdr-sub">Yükleniyor...</div>
       </div>
 
-      <!-- Başlıkta Ses Animasyonu (Ayar açık & müzik çalarken görünür) -->
       <div id="hdrAudioWave" class="hdr-wave">
         <span></span><span></span><span></span><span></span><span></span>
       </div>
 
-      <!-- Ortadaki Canlı Hava Durumu Widget'ı -->
       <div id="wWidget" onclick="refreshWeather()">
         <span id="wIco">⛅</span>
         <span id="wTemp">--°</span>
@@ -86,10 +81,8 @@
     <div id="alertBar"></div>
     <div id="aiBar"></div>
 
-    <!-- Dinamik Görünüm Alanı -->
     <section id="viewBox"></section>
 
-    <!-- Telefon Dikey Mini Oynatıcı -->
     <div id="miniBar">
       <button id="mbPlay" class="mb-play" onclick="mediaToggle()">▶</button>
       <div class="mb-info" onclick="openFullPlayer()">
@@ -102,7 +95,6 @@
       </div>
     </div>
 
-    <!-- 5'li Hızlı Adres Kısayolları (Mola Tarzı) -->
     <div id="poiBar">
       <button class="poi-btn" onclick="poiClick('home')"><span class="poi-ico">🏠</span>Ev</button>
       <button class="poi-btn" onclick="poiClick('work')"><span class="poi-ico">💼</span>İş</button>
@@ -121,9 +113,8 @@
   </main>
 </div>
 
-<!-- Canlı Kadran Kokpiti (Dijital ↔ Analog Kaydırılabilir) -->
+<!-- CANLI KADRAN KOKPİTİ (MolaDrive & Spor Analog) -->
 <div id="speedoOverlay">
-  <!-- Kadran Arka Plan Canlı Haritası (İsteğe bağlı ayar) -->
   <div id="spMapBg" class="sp-map-bg"></div>
 
   <div class="sp-top">
@@ -132,70 +123,109 @@
       <span id="spClock" class="sp-clock">--:--</span>
       <span id="spGps" class="sp-gps">KONUM BEKLENİYOR</span>
     </div>
+    <div id="spTopCenterTitle" class="sp-center-title" style="display:none">KRALDrive</div>
     <div style="display:flex;align-items:center;gap:8px;z-index:2">
       <button class="sp-reset" onclick="resetTripStats()">🔄 Sıfırla</button>
       <span id="spMotorPill" class="sp-pill">Motor Kapalı</span>
     </div>
   </div>
 
-  <div class="sp-bar-wrap" style="z-index:2">
+  <!-- Üst Segment Hız Çubuğu (Analog modda açık) -->
+  <div id="spSegmentWrap" class="sp-bar-wrap" style="z-index:2">
     <div id="spBarSegs" class="sp-segs"></div>
     <div class="sp-scale"><span>0</span><span>60</span><span>120</span><span>180</span></div>
   </div>
 
   <div class="sp-body" style="z-index:2">
-    <div class="sp-side">
-      <div class="sp-stat">
-        <span class="sp-sl">MESAFE</span>
-        <b id="spDist" class="sp-sv">0,0 <small>km</small></b>
+    <!-- Mod 0: MolaDrive Düzeni (Fotoğraf 2) -->
+    <div id="spDriveLayout" class="sp-drive-layout" style="display:none">
+      <div class="sp-drive-left">
+        <div class="sp-arc-meter">
+          <svg viewBox="0 0 160 160">
+            <circle cx="80" cy="80" r="66" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="8" stroke-dasharray="290" stroke-dashoffset="60" stroke-linecap="round"/>
+            <circle id="spArcProgress" cx="80" cy="80" r="66" fill="none" stroke="#38BDF8" stroke-width="8" stroke-dasharray="290" stroke-dashoffset="290" stroke-linecap="round"/>
+          </svg>
+          <div class="sp-arc-center">
+            <span id="spDriveNum" class="sp-arc-val">--</span>
+            <small>km/s</small>
+          </div>
+        </div>
       </div>
-      <div class="sp-stat">
-        <span class="sp-sl">SÜRE</span>
-        <b id="spDur" class="sp-sv">0 <small>dk</small></b>
+      <div class="sp-drive-center">
+        <!-- Boş alan veya canlı harita -->
+      </div>
+      <div class="sp-drive-right">
+        <div class="sp-trip-card">
+          <div class="sp-tc-header">Yolculuk</div>
+          <div class="sp-tc-row">
+            <span class="sp-tc-ico">⏱</span>
+            <div class="sp-tc-txt"><small>Süre</small><b id="spDriveDur">--</b></div>
+          </div>
+          <div class="sp-tc-row">
+            <span class="sp-tc-ico">📍</span>
+            <div class="sp-tc-txt"><small>Mesafe</small><b id="spDriveDist">- km</b></div>
+          </div>
+          <div class="sp-tc-row">
+            <span class="sp-tc-ico">🏎️</span>
+            <div class="sp-tc-txt"><small>Ortalama hız</small><b id="spDriveAvg">- km/s</b></div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div id="spStage" class="sp-stage">
-      <button class="sp-arrow left" onclick="setSpeedoMode(0)">‹</button>
-
-      <div id="spModeDig" class="sp-mode">
-        <div id="spDigVal" class="sp-dig-num">--</div>
-        <div class="sp-dig-unit">km/s</div>
-        <div class="sp-brand">KRAL • GETZ 1.5 VGT</div>
+    <!-- Mod 1: Analog Spor Kadran (Fotoğraf 1 & 3) -->
+    <div id="spAnalogLayout" class="sp-analog-layout">
+      <div class="sp-side">
+        <div class="sp-stat">
+          <span class="sp-sl">MESAFE</span>
+          <b id="spDist" class="sp-sv">0,0 <small>km</small></b>
+        </div>
+        <div class="sp-stat">
+          <span class="sp-sl">SÜRE</span>
+          <b id="spDur" class="sp-sv">0 <small>dk</small></b>
+        </div>
       </div>
 
-      <div id="spModeAna" class="sp-mode" style="display:none">
+      <div class="sp-stage">
         <div id="spAnalogWrap" class="sp-ana-wrap"></div>
       </div>
 
-      <button class="sp-arrow right" onclick="setSpeedoMode(1)">›</button>
-
-      <div class="sp-dots">
-        <span id="spDot0" class="sp-dot on" onclick="setSpeedoMode(0)"></span>
-        <span id="spDot1" class="sp-dot" onclick="setSpeedoMode(1)"></span>
-      </div>
-    </div>
-
-    <div class="sp-side">
-      <div class="sp-stat">
-        <span class="sp-sl">ORTALAMA</span>
-        <b id="spAvg" class="sp-sv">--</b>
-      </div>
-      <div class="sp-stat">
-        <span class="sp-sl">EN YÜKSEK</span>
-        <b id="spMax" class="sp-sv">--</b>
+      <div class="sp-side">
+        <div class="sp-stat">
+          <span class="sp-sl">ORTALAMA</span>
+          <b id="spAvg" class="sp-sv">--</b>
+        </div>
+        <div class="sp-stat">
+          <span class="sp-sl">EN YÜKSEK</span>
+          <b id="spMax" class="sp-sv">--</b>
+        </div>
       </div>
     </div>
   </div>
 
+  <!-- Sayfa / Mod Değiştirme Noktaları (...) -->
+  <div class="sp-dots-row" style="z-index:2">
+    <span id="spDot0" class="sp-dot" onclick="setSpeedoMode(0)"></span>
+    <span id="spDot1" class="sp-dot on" onclick="setSpeedoMode(1)"></span>
+  </div>
+
+  <!-- Alt Medya Çubuğu -->
   <div class="sp-media" style="z-index:2">
-    <button id="spPlayBtn" class="sp-mbtn" onclick="mediaToggle()">▶</button>
-    <div class="sp-minfo" onclick="closeSpeedo();openChannelsFromDock()">
-      <b id="spMediaTitle">Medya seçilmedi</b>
-      <small id="spMediaSub">Canlı yayın veya müzik</small>
+    <div class="sp-media-left" onclick="closeSpeedo();openChannelsFromDock()">
+      <span class="sp-med-live">●</span>
+      <div class="sp-minfo">
+        <b id="spMediaTitle">Medya seçilmedi</b>
+        <small id="spMediaSub">Canlı yayın veya müzik</small>
+      </div>
     </div>
-    <div id="spWave" class="sp-wave"></div>
-    <button class="sp-mbtn" onclick="mediaSkip(1)">⏭</button>
+    <div class="sp-media-ctrls">
+      <button class="sp-mbtn" onclick="mediaSkip(-1)">⏮</button>
+      <button id="spPlayBtn" class="sp-mbtn big" onclick="mediaToggle()">▶</button>
+      <button class="sp-mbtn" onclick="mediaSkip(1)">⏭</button>
+    </div>
+    <div class="sp-media-prog">
+      <div class="sp-prog-bg"><div id="spProgBar" class="sp-prog-fill"></div></div>
+    </div>
   </div>
 </div>
 
@@ -231,7 +261,6 @@
   <div></div>
 </div>
 
-<!-- Modal ve Bildirimler -->
 <div id="modalBg" onclick="if(event.target.id==='modalBg')closeModal()">
   <div id="modalBox"></div>
 </div>
