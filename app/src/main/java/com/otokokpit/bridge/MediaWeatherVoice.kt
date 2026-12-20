@@ -161,6 +161,8 @@ class MediaWeatherVoice(
     private fun isAnySpeaking(): Boolean = aiBrain.isNaturalSpeaking || (tts?.isSpeaking == true)
 
     fun speakGreeting(forceTest: Boolean): String {
+        val ext = prefs.getString("extra_cfg", "{}") ?: "{}"
+        if (!forceTest && ext.contains("\"greetEnabled\":false")) return "Karşılama kapalı"
         val oncePerDay = prefs.getBoolean("greet_once_day", false)
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         if (!forceTest && oncePerDay && prefs.getString("greet_last_date", "") == todayKey) return "Bugün zaten karşılama yapıldı"
@@ -182,6 +184,12 @@ class MediaWeatherVoice(
         }
         if (isBday) msg += " Doğum günün kutlu olsun!"
 
+        val greetWeather = !ext.contains("\"greetWeather\":false")
+        if (greetWeather && hasRealGps && weatherTemp != "--") {
+            msg += " $cityName $weatherTemp derece, $weatherDesc."
+            if (weatherCode >= 51) msg += " Yollar kaygan olabilir, dikkatli sürün."
+        }
+
         if (prefs.getBoolean("greet_smart_ai", true) && aiBrain.hasKey()) {
             pool.execute {
                 val aiRes = aiBrain.ask("Sürücüyü tek kısa cümleyle samimi karşıla. Bilgi: $msg", getObdStats().third)
@@ -196,6 +204,13 @@ class MediaWeatherVoice(
         }
     }
 
+    fun runOnboardingIntro(): String {
+        val msg = "Merhaba kaptan! Ben KRAL sesli asistanın. Size nasıl hitap etmemi istersiniz ve sürüşte hangi tonda konuşayım?"
+        lastAiReply = msg
+        speak(msg)
+        return msg
+    }
+
     fun testAiAssistant(): String {
         if (!aiBrain.hasKey()) return "API anahtarı girilmemiş."
         pool.execute {
@@ -205,6 +220,17 @@ class MediaWeatherVoice(
             else lastAiReply = "Bağlantı hatası: ${aiBrain.lastError.ifEmpty { "Anahtarı veya interneti kontrol edin." }}"
         }
         return "Asistan test ediliyor..."
+    }
+
+    fun downloadVoskModelManual() {
+        setAutoListenMode(true)
+    }
+
+    fun deleteVoskModel(repairHelper: SystemRepairHelper) {
+        setAutoListenMode(false)
+        wakeEngine = null
+        repairHelper.deleteVoskModel()
+        lastAiReply = "Yerel ses paketi silindi."
     }
 
     fun onObdDiagComplete(type: String, summary: String) = diagHelper.onObdDiagComplete(type, summary)
@@ -532,7 +558,6 @@ class MediaWeatherVoice(
         }
     }
 
-    // Tek nefeste "Kral radyoyu ac" -> beklemeden, Google STT acmadan aninda uygular!
     private fun onKralFullCommand(cmd: String) {
         mainHandler.removeCallbacks(resumeRunnable)
         lastTranscript = "Kral $cmd"
