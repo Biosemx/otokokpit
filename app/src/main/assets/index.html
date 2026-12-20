@@ -9,12 +9,23 @@
 </head>
 <body data-pattern="gold">
 
+<!-- Giriş Animasyonu (Ayarlardan kapatılabilir) -->
+<div id="introAnim">
+  <div class="ia-crest">
+    <div class="ia-ring"></div>
+    <div class="ia-core">KRAL</div>
+  </div>
+  <div class="ia-sub">GETZ 1.5 VGT • KOKPİT</div>
+</div>
+
 <div id="shell">
+  <!-- Sol Hızlı Çubuk (Geniş Ekran Alt Görünümler) -->
   <div id="rail">
-    <button id="railMic" class="rail-btn gold" onclick="triggerVoice()">🎤</button>
-    <button class="rail-btn" onclick="goView('home')">🏠</button>
+    <button id="railMic" class="rail-btn gold" onclick="triggerVoice()" title="Konuş">🎤</button>
+    <button class="rail-btn" onclick="goView('home')" title="Ana Ekran">🏠</button>
   </div>
 
+  <!-- Sol Sabit Medya Kartı (Torima Yatay Ekran) -->
   <aside id="leftDock">
     <div>
       <div class="ld-top">
@@ -41,13 +52,20 @@
     </div>
   </aside>
 
+  <!-- Sağ Ana Panel -->
   <main id="rightPane">
     <header id="hdr">
-      <div class="hdr-left">
-        <div id="greetTxt">İyi akşamlar</div>
+      <div id="hdrGreetBox" class="hdr-left">
+        <div id="greetTxt">İyi günler</div>
         <div id="hdrSub" class="hdr-sub">Yükleniyor...</div>
       </div>
 
+      <!-- Başlıkta Ses Animasyonu (Ayar açık & müzik çalarken görünür) -->
+      <div id="hdrAudioWave" class="hdr-wave">
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+
+      <!-- Ortadaki Canlı Hava Durumu Widget'ı -->
       <div id="wWidget" onclick="refreshWeather()">
         <span id="wIco">⛅</span>
         <span id="wTemp">--°</span>
@@ -68,8 +86,10 @@
     <div id="alertBar"></div>
     <div id="aiBar"></div>
 
+    <!-- Dinamik Görünüm Alanı -->
     <section id="viewBox"></section>
 
+    <!-- Telefon Dikey Mini Oynatıcı -->
     <div id="miniBar">
       <button id="mbPlay" class="mb-play" onclick="mediaToggle()">▶</button>
       <div class="mb-info" onclick="openFullPlayer()">
@@ -82,11 +102,13 @@
       </div>
     </div>
 
+    <!-- 5'li Hızlı Adres Kısayolları (Mola Tarzı) -->
     <div id="poiBar">
       <button class="poi-btn" onclick="poiClick('home')"><span class="poi-ico">🏠</span>Ev</button>
       <button class="poi-btn" onclick="poiClick('work')"><span class="poi-ico">💼</span>İş</button>
       <button class="poi-btn" onclick="navGo('benzinlik')"><span class="poi-ico">⛽</span>Benzinlik</button>
       <button class="poi-btn" onclick="navGo('otopark')"><span class="poi-ico">🅿️</span>Otopark</button>
+      <button class="poi-btn" onclick="navGo('sarj')"><span class="poi-ico">⚡</span>Şarj/Mola</button>
     </div>
 
     <div id="botBar">
@@ -99,26 +121,29 @@
   </main>
 </div>
 
-<!-- Full-Screen Live Speedometer Cockpit (Swipe: Digital <-> Analog) -->
+<!-- Canlı Kadran Kokpiti (Dijital ↔ Analog Kaydırılabilir) -->
 <div id="speedoOverlay">
+  <!-- Kadran Arka Plan Canlı Haritası (İsteğe bağlı ayar) -->
+  <div id="spMapBg" class="sp-map-bg"></div>
+
   <div class="sp-top">
-    <div style="display:flex;align-items:center;gap:10px;min-width:0">
+    <div style="display:flex;align-items:center;gap:10px;min-width:0;z-index:2">
       <button class="back-btn" onclick="closeSpeedo()">←</button>
       <span id="spClock" class="sp-clock">--:--</span>
       <span id="spGps" class="sp-gps">KONUM BEKLENİYOR</span>
     </div>
-    <div style="display:flex;align-items:center;gap:8px">
+    <div style="display:flex;align-items:center;gap:8px;z-index:2">
       <button class="sp-reset" onclick="resetTripStats()">🔄 Sıfırla</button>
       <span id="spMotorPill" class="sp-pill">Motor Kapalı</span>
     </div>
   </div>
 
-  <div class="sp-bar-wrap">
+  <div class="sp-bar-wrap" style="z-index:2">
     <div id="spBarSegs" class="sp-segs"></div>
     <div class="sp-scale"><span>0</span><span>60</span><span>120</span><span>180</span></div>
   </div>
 
-  <div class="sp-body">
+  <div class="sp-body" style="z-index:2">
     <div class="sp-side">
       <div class="sp-stat">
         <span class="sp-sl">MESAFE</span>
@@ -163,7 +188,7 @@
     </div>
   </div>
 
-  <div class="sp-media">
+  <div class="sp-media" style="z-index:2">
     <button id="spPlayBtn" class="sp-mbtn" onclick="mediaToggle()">▶</button>
     <div class="sp-minfo" onclick="closeSpeedo();openChannelsFromDock()">
       <b id="spMediaTitle">Medya seçilmedi</b>
@@ -174,7 +199,7 @@
   </div>
 </div>
 
-<!-- Full-Screen Big Player -->
+<!-- Tam Ekran Oynatıcı -->
 <div id="fullPlayer">
   <div class="fp-top">
     <div style="display:flex;align-items:center;gap:12px">
@@ -206,11 +231,13 @@
   <div></div>
 </div>
 
+<!-- Modal ve Bildirimler -->
 <div id="modalBg" onclick="if(event.target.id==='modalBg')closeModal()">
   <div id="modalBox"></div>
 </div>
 
 <div id="toast"></div>
+
 <script src="/settings.js"></script>
 <script src="/app.js"></script>
 </body>
