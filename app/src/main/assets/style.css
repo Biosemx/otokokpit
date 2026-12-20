@@ -99,28 +99,7 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 #greetTxt { font-size: 22px; font-weight: 800; letter-spacing: -0.3px; }
 .hdr-sub { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
 
-/* Üst Sağ Şık Medya Çubuğu */
-.hdr-media-bar {
-  display: none; align-items: center; gap: 7px; padding: 5px 10px;
-  background: rgba(20, 24, 33, 0.92); border: 1px solid var(--accent);
-  border-radius: 20px; box-shadow: 0 0 14px var(--accent-soft);
-  max-width: 290px;
-}
-.hdr-media-bar.show { display: inline-flex; }
-.hm-name {
-  font-size: 12px; font-weight: 800; color: #F8FAFC; max-width: 110px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
-}
-.hm-btn {
-  width: 28px; height: 28px; border-radius: 50%; background: var(--surface2);
-  border: 1px solid var(--border); font-size: 12px; display: flex; align-items: center; justify-content: center;
-  transition: transform 0.12s;
-}
-.hm-btn:active { transform: scale(0.92); }
-.hm-btn.play { background: var(--accent); color: #111; font-weight: 900; }
-.hm-btn.stop { background: rgba(220, 38, 38, 0.25); border-color: #EF4444; color: #FCA5A5; }
-
-.hdr-wave { display: none; align-items: flex-end; gap: 3px; height: 16px; padding: 0 4px; cursor: pointer; }
+.hdr-wave { display: none; align-items: flex-end; gap: 3px; height: 18px; padding: 0 4px; }
 .hdr-wave.on { display: flex; }
 .hdr-wave span { width: 3px; background: var(--accent); border-radius: 3px; animation: waveBar 0.9s ease-in-out infinite alternate; }
 .hdr-wave span:nth-child(1) { height: 30%; animation-delay: 0.1s; }
@@ -181,7 +160,7 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 .brand-max { font-size: 28px; color: #A78BFA; letter-spacing: 3px; }
 .brand-sub { font-size: 11px; color: var(--muted); z-index: 2; }
 
-/* Ortak Kanal Kartları */
+/* Ortak Kanal Kartları (Radyo & Favoriler) */
 .ch-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding-bottom: 8px; }
 .ch-card { position: relative; border-radius: 16px; padding: 12px; background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; cursor: pointer; transition: transform 0.12s, border-color 0.15s; }
 .ch-card:active { transform: scale(0.97); }
@@ -192,7 +171,7 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 .ch-info { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-fav { position: absolute; top: 7px; right: 7px; z-index: 4; width: 28px; height: 28px; border-radius: 50%; background: rgba(11,13,18,0.82); border: 1px solid var(--border); color: var(--accent); font-size: 14px; display: flex; align-items: center; justify-content: center; }
 
-/* TV Kanalları */
+/* ============ TV KANALLARI ============ */
 .tv-app-wrap { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
 .tv-toolbar { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 7px 10px; }
 .tv-cats-bar { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0; flex-shrink: 0; }
@@ -223,7 +202,7 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 .tv-split.playing.full .tv-ch-col { display: none; }
 .tv-split.playing.full .tv-vid-col { flex: 1; }
 
-/* ============ CANLI KADRAN (NFS UNDERGROUND) ============ */
+/* ============ CANLI KADRAN (NFS UNDERGROUND & ÖZELLEŞTİRME) ============ */
 #speedoOverlay {
   display: none; position: fixed; inset: 0; z-index: 75;
   background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--nfs-accent) 16%, #0C1220) 0%, #070A12 62%, #030408 100%);
@@ -317,7 +296,7 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 .sp-prog-bg { width: 100%; height: 5px; border-radius: 5px; background: rgba(255,255,255,0.1); overflow: hidden; }
 .sp-prog-fill { height: 100%; width: 0%; background: var(--nfs-accent); transition: width 0.3s; }
 
-/* Özelleştirme Çekmecesi */
+/* Özelleştirme Çekmecesi (Sağdan açılır, solda kadran canlı güncellenir) */
 #spCustomDrawer {
   display: none; position: fixed; inset: 0; z-index: 90;
   background: rgba(2, 4, 10, 0.45); backdrop-filter: blur(3px);
@@ -471,14 +450,11 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
   #rail.show { display: none !important; }
   #rightPane { padding: 6px 10px; gap: 6px; }
 
+  /* Üst bar tek satırda kompakt kalsın, yüksekliği yemesin */
   #hdr { flex-wrap: nowrap; gap: 6px; }
   .hdr-left { min-width: 0; }
   #greetTxt { font-size: 16px; white-space: nowrap; }
   .hdr-sub { display: none; }
-  .hdr-media-bar { padding: 3px 7px; gap: 4px; max-width: 220px; }
-  .hm-name { max-width: 75px; font-size: 11px; }
-  .hm-btn { width: 24px; height: 24px; font-size: 10px; }
-
   #wWidget { order: 0; flex: 1; min-width: 0; max-width: 240px; width: auto; padding: 5px 10px; gap: 6px; justify-content: center; }
   #wIco { font-size: 20px; }
   #wTemp { font-size: 17px; }
@@ -487,6 +463,7 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
   .hdr-ico { width: 34px; height: 34px; font-size: 15px; }
   .hdr-ico.sp-ico, .hdr-ico.mic { width: 38px; height: 38px; }
 
+  /* Ana ekran 3 sütunlu kompakt kartlar, tüm butonlara rahat erişim */
   .card-grid { grid-template-columns: repeat(3, 1fr); grid-auto-rows: 88px; gap: 7px; }
   .k-card { padding: 9px 10px; border-radius: 14px; }
   .kc-ico { width: 30px; height: 30px; font-size: 15px; border-radius: 9px; }
@@ -498,6 +475,7 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
   .obd-card { padding: 8px 9px; }
   .obd-val { font-size: 19px; }
 
+  /* Alt çubuklar tek ince satır */
   #poiBar { gap: 5px; }
   .poi-btn { flex-direction: row; padding: 6px 4px; font-size: 11px; gap: 4px; border-radius: 11px; }
   .poi-ico { width: 20px; height: 20px; font-size: 11px; }
@@ -507,11 +485,13 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
   #miniBar.show { padding: 6px 10px; }
   .mb-play { width: 32px; height: 32px; font-size: 14px; }
 
+  /* TV yarım ekranda yan yana */
   .tv-split.playing { flex-direction: row; }
   .tv-split.playing .tv-vid-col { flex: 1.35; }
   .tv-split.playing .tv-vid-col .vid-box { height: auto; flex: 1; min-height: 150px; }
   .tv-split.playing .tv-ch-col { flex: 0.95; border-left: 1px solid var(--border); padding-left: 8px; }
 
+  /* Kadran sol kartta 3 sütunlu (fotoğraftaki gibi yan yana!) */
   #speedoOverlay { padding: 8px 12px; gap: 5px; }
   .sp-top { flex-wrap: nowrap; gap: 6px; }
   .sp-clock { font-size: 17px; }
@@ -544,6 +524,7 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
   .sp-mbtn { width: 28px; height: 28px; font-size: 12px; }
   .sp-mbtn.big { width: 32px; height: 32px; font-size: 14px; }
 
+  /* Özelleştirme paneli sağdan açılsın, soldaki kadran canlı izlensin */
   #spCustomDrawer { align-items: stretch; justify-content: flex-end; }
   .sp-cd-panel { width: min(300px, 52vw); max-height: 100%; border-left: 1.5px solid var(--nfs-accent); border-top: none; border-radius: 0; padding: 10px 12px; gap: 8px; }
   #modalBox { max-height: 92vh; padding: 14px; gap: 8px; }
