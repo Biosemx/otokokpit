@@ -12,50 +12,128 @@ let radioCountries = [], radioTags = [];
 let mediaTypeTab = 'audio';
 let clearArm = false, clearTmr = null, greetedOnce = false;
 
-// Telefon / Android Auto Ayrımı
-function isPhoneClient() {
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('client') === 'phone') return true;
-  if (params.get('client') === 'car' || params.get('client') === 'auto') return false;
-  try {
-    if (window.AndroidHost && typeof window.AndroidHost.isPhoneApp === 'function') {
-      return !!window.AndroidHost.isPhoneApp();
-    }
-  } catch (e) {}
-  return false;
-}
-if (isPhoneClient()) {
-  document.body.classList.add('client-phone');
+// Telefon vs Android Auto tespiti (Üst köşe spor kadranı telefonda gizler)
+function applyClientMode() {
+  const isPhone = new URLSearchParams(location.search).get('client') === 'phone' ||
+    !!(window.AndroidHost && typeof window.AndroidHost.isPhoneApp === 'function' && window.AndroidHost.isPhoneApp());
+  document.body.classList.toggle('client-phone', isPhone);
 }
 
-// Kadran & Yol Bilgisayarı (Android Auto'da varsayılan 1: Analog Spor Kadran)
-let spMode = isPhoneClient() ? 0 : 1;
+// ============ KADRAN & NFS UNDERGROUND ÖZELLEŞTİRME ============
+const GAUGE_META = [
+  { id: 0, name: 'MolaDrive', title: 'KRALDrive' },
+  { id: 1, name: 'NFS Underground', title: 'UNDERGROUND' },
+  { id: 2, name: 'Pro Street Carbon', title: 'PRO STREET' },
+  { id: 3, name: 'JDM Drift', title: 'JDM DRIFT' },
+  { id: 4, name: 'Analog VGT 1.5', title: 'KRAL VGT 1.5' }
+];
+
+const GAUGE_DEFAULTS = {
+  0: { accent: '#38BDF8', needle: '#38BDF8', face: 'stealth', maxScale: 200, italic: false, showGear: false, showShift: false, showBars: false },
+  1: { accent: '#00E5FF', needle: '#FF2424', face: 'glass',   maxScale: 260, italic: true,  showGear: true,  showShift: true,  showBars: true },
+  2: { accent: '#FF7A00', needle: '#FF4500', face: 'carbon',  maxScale: 240, italic: true,  showGear: true,  showShift: true,  showBars: true },
+  3: { accent: '#39FF14', needle: '#FF2E93', face: 'stealth', maxScale: 260, italic: true,  showGear: true,  showShift: true,  showBars: true },
+  4: { accent: '#D9B45B', needle: '#EF4444', face: 'brushed', maxScale: 260, italic: false, showGear: false, showShift: false, showBars: false }
+};
+
+const GC_ACCENTS = [
+  ['#00E5FF', 'Cyan'], ['#FF7A00', 'Turuncu'], ['#39FF14', 'Neon Yeşil'],
+  ['#FF2E93', 'Pembe'], ['#FF2424', 'Kırmızı'], ['#FFD700', 'Altın']
+];
+const GC_NEEDLES = [
+  ['#FF2424', 'Kırmızı'], ['#FF7A00', 'Turuncu'], ['#FFFFFF', 'Beyaz'],
+  ['#00E5FF', 'Cyan'], ['#39FF14', 'Yeşil'], ['#FF2E93', 'Pembe']
+];
+const GC_FACES = [['carbon', 'Karbon'], ['brushed', 'Metal'], ['glass', 'Cam'], ['stealth', 'Stealth']];
+const GC_MAX_SCALES = [180, 220, 260];
+
+let gaugeStore = loadGaugeStore();
+let spMode = gaugeStore.defaultMode !== undefined ? gaugeStore.defaultMode : 1;
 let tripDist = 0.0, tripSec = 0, maxSpeedHit = 0, speedSum = 0, speedSamples = 0;
 let lastTripTime = Date.now();
+let gaugeDemoActive = false, gaugeDemoRaf = null, gaugeDemoStart = 0, gaugeDemoSpeed = 0;
+let spSwipeBound = false;
+
+function loadGaugeStore() {
+  try {
+    const raw = localStorage.getItem('kral_gauge_cfg');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (e) {}
+  return { defaultMode: 1, modes: {} };
+}
+function saveGaugeStore() {
+  const s = JSON.stringify(gaugeStore);
+  try { localStorage.setItem('kral_gauge_cfg', s); } catch (e) {}
+  if (typeof savePrefs === 'function') savePrefs({ gaugeCfg: s }).catch(() => {});
+}
+function syncGaugeStoreFromPrefs() {
+  const p = jParse(prefs.gaugeCfg, null);
+  if (p && typeof p === 'object') {
+    gaugeStore = Object.assign({ defaultMode: 1, modes: {} }, p);
+    try { localStorage.setItem('kral_gauge_cfg', JSON.stringify(gaugeStore)); } catch (e) {}
+    if (typeof gaugeStore.defaultMode === 'number') spMode = gaugeStore.defaultMode;
+  }
+}
+function getGaugeCfg(m) {
+  const def = GAUGE_DEFAULTS[m] || GAUGE_DEFAULTS[1];
+  const ov = (gaugeStore.modes && gaugeStore.modes[m]) || {};
+  return Object.assign({}, def, ov);
+}
+function setGaugeOpt(k, v) {
+  if (!gaugeStore.modes) gaugeStore.modes = {};
+  if (!gaugeStore.modes[spMode]) gaugeStore.modes[spMode] = {};
+  gaugeStore.modes[spMode][k] = v;
+  saveGaugeStore();
+  applyGaugeThemeVars(getGaugeCfg(spMode));
+  if (spMode >= 1 && spMode <= 3) buildNfsSvg(spMode, true);
+  renderGaugeCustomDrawer();
+  updateSpeedoUi();
+}
+function toggleGaugeOpt(k) {
+  const c = getGaugeCfg(spMode);
+  setGaugeOpt(k, !c[k]);
+}
+function resetCurrentGaugeCfg() {
+  if (gaugeStore.modes) delete gaugeStore.modes[spMode];
+  saveGaugeStore();
+  applyGaugeThemeVars(getGaugeCfg(spMode));
+  if (spMode >= 1 && spMode <= 3) buildNfsSvg(spMode, true);
+  renderGaugeCustomDrawer();
+  updateSpeedoUi();
+  toast('Kadran varsayılanına sıfırlandı');
+}
+function saveGaugeAsDefault() {
+  gaugeStore.defaultMode = spMode;
+  saveGaugeStore();
+  toast('⭐ ' + (GAUGE_META[spMode]?.name || 'Kadran') + ' varsayılan yapıldı');
+}
+function hexToRgba(hex, a) {
+  const h = (hex || '#00E5FF').replace('#', '');
+  const r = parseInt(h.slice(0, 2), 16) || 0;
+  const g = parseInt(h.slice(2, 4), 16) || 229;
+  const b = parseInt(h.slice(4, 6), 16) || 255;
+  return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+}
+function applyGaugeThemeVars(cfg) {
+  const ov = document.getElementById('speedoOverlay');
+  if (!ov) return;
+  ov.style.setProperty('--nfs-accent', cfg.accent);
+  ov.style.setProperty('--nfs-glow', hexToRgba(cfg.accent, 0.48));
+  const sc = document.getElementById('spBarScale');
+  if (sc) {
+    const mx = cfg.maxScale || 260;
+    sc.innerHTML = '<span>0</span><span>' + Math.round(mx / 3) + '</span><span>' + Math.round((mx * 2) / 3) + '</span><span>' + mx + '</span>';
+  }
+}
 
 const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const EQ_FREQ = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
 
 const DEFAULT_HIDDEN = ['netflix', 'disney', 'prime', 'tabii', 'exxen', 'max'];
-
-const FALLBACK_RADIOS = [
-  { id: 'powerturk', name: 'PowerTürk', sub: 'Türkçe Pop', builtin: true },
-  { id: 'powerfm', name: 'Power FM', sub: 'Yabancı Hit', builtin: true },
-  { id: 'kralfm', name: 'Kral FM', sub: 'Arabesk & Fantezi', builtin: true },
-  { id: 'kralpop', name: 'Kral Pop', sub: 'Türkçe Pop', builtin: true },
-  { id: 'superfm', name: 'Süper FM', sub: 'Pop', builtin: true },
-  { id: 'metrofm', name: 'Metro FM', sub: 'Yabancı Hit', builtin: true },
-  { id: 'joyturk', name: 'JoyTürk', sub: 'Türkçe Slow', builtin: true },
-  { id: 'joyfm', name: 'Joy FM', sub: 'Soft & Lounge', builtin: true },
-  { id: 'showradyo', name: 'Show Radyo', sub: 'Türkçe Pop', builtin: true },
-  { id: 'fenomen', name: 'Radyo Fenomen', sub: 'Hit & Dance', builtin: true },
-  { id: 'bestfm', name: 'Best FM', sub: 'Türkçe Pop', builtin: true },
-  { id: 'alemfm', name: 'Alem FM', sub: 'Eğlence & Pop', builtin: true },
-  { id: 'trtfm', name: 'TRT FM', sub: 'Ulusal & Karma', builtin: true },
-  { id: 'trtturku', name: 'TRT Türkü', sub: 'Türkü', builtin: true },
-  { id: 'virgin', name: 'Virgin Radio', sub: 'Yabancı Pop', builtin: true }
-];
 
 const TV_BADGES = {
   'trt 1': { bg: '#E50914', txt: 'TRT 1' },
@@ -100,7 +178,6 @@ const BASE_CARDS = [
 
 function toast(msg) {
   const t = document.getElementById('toast');
-  if (!t) return;
   t.textContent = msg; t.style.display = 'block';
   clearTimeout(window._tt);
   window._tt = setTimeout(() => { t.style.display = 'none'; }, 2600);
@@ -133,27 +210,25 @@ function getHiddenIds() {
 function updateClock() {
   const d = new Date();
   const t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-  const ct = document.getElementById('clockTxt'); if (ct) ct.textContent = t;
-  const sc = document.getElementById('spClock'); if (sc) sc.textContent = t;
-  const fc = document.getElementById('fpClock'); if (fc) fc.textContent = t;
+  document.getElementById('clockTxt').textContent = t;
+  document.getElementById('spClock').textContent = t;
+  document.getElementById('fpClock').textContent = t;
   const h = d.getHours();
-  const gt = document.getElementById('greetTxt');
-  if (gt) gt.textContent = h >= 5 && h < 12 ? 'Günaydın' : h >= 12 && h < 18 ? 'İyi günler' : h >= 18 && h < 23 ? 'İyi akşamlar' : 'İyi geceler';
+  document.getElementById('greetTxt').textContent = h >= 5 && h < 12 ? 'Günaydın' : h >= 12 && h < 18 ? 'İyi günler' : h >= 18 && h < 23 ? 'İyi akşamlar' : 'İyi geceler';
   const dateStr = d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + DAYS[d.getDay()];
-  const hs = document.getElementById('hdrSub');
-  if (hs) hs.textContent = dateStr + (st.radioPlaying && st.activeRadioName ? ' • Şimdi: ' + st.activeRadioName : '');
+  document.getElementById('hdrSub').textContent = dateStr + (st.radioPlaying && st.activeRadioName ? ' • Şimdi: ' + st.activeRadioName : '');
 
   if (typeof eGet === 'function') {
     const showHdrInfo = eGet('hdrInfo', true);
-    const hg = document.getElementById('hdrGreetBox');
-    if (hg) hg.style.visibility = showHdrInfo ? 'visible' : 'hidden';
-    if (ct) ct.style.visibility = showHdrInfo ? 'visible' : 'hidden';
+    document.getElementById('hdrGreetBox').style.visibility = showHdrInfo ? 'visible' : 'hidden';
+    document.getElementById('clockTxt').style.visibility = showHdrInfo ? 'visible' : 'hidden';
   }
 }
 
 async function loadPrefs() {
   try {
     prefs = await (await fetch('/api/prefs/get')).json();
+    syncGaugeStoreFromPrefs();
     window._extCfg = null;
     if (typeof applyRuntimeCfg === 'function') applyRuntimeCfg();
     else document.body.setAttribute('data-pattern', prefs.pattern || 'gold');
@@ -183,8 +258,10 @@ function toggleCurrentFav() {
 }
 function getShortcuts() { return jParse(prefs.shortcuts, []); }
 
-// Geri tuşu mantığı: Düzenleme modundaysa uygulamayı kapatmaz!
+// Geri tuşu: Özelleştirme paneli -> Kadran -> Modal -> Tam oynatıcı -> TV tam -> Ayarlar -> Radyo -> Düzenleme -> Ana ekran
 window.kokpitBack = function () {
+  const drw = document.getElementById('spCustomDrawer');
+  if (drw && drw.classList.contains('show')) { closeGaugeCustom(); return true; }
   if (document.getElementById('speedoOverlay').classList.contains('show')) { closeSpeedo(); return true; }
   if (document.getElementById('modalBg').classList.contains('show')) { closeModal(); return true; }
   if (document.getElementById('fullPlayer').classList.contains('show')) { closeFullPlayer(); return true; }
@@ -218,9 +295,9 @@ function goView(v) {
   document.getElementById('botTitle').textContent = titles[v] || 'KRAL';
 
   if (v === 'home') renderHome();
-  else if (v === 'getz') renderGetz();
+  else if (v === 'getz') { if (typeof renderGetz === 'function') renderGetz(); else toast('Getz modülü yüklenemedi'); }
   else if (v === 'tv') renderTvView();
-  else if (v === 'radio') renderRadioView();
+  else if (v === 'radio') { if (typeof renderRadioView === 'function') renderRadioView(); else toast('Radyo modülü yüklenemedi'); }
   else if (v === 'youtube') renderYtView(false);
   else if (v === 'media') renderMediaView();
   else if (v === 'web') renderWebView('');
@@ -230,249 +307,17 @@ function goView(v) {
 function openSettings(sec) {
   tvPlayingUi = false; tvFull = false; destroyTvHls();
   curView = 'settings';
-  curSetTab = (!sec || sec === 'menu' || sec === 'ui') ? 'menu' : sec;
+  curSetTab = (!sec || sec === 'ui') ? 'menu' : sec;
   document.getElementById('rail').classList.add('show');
   document.getElementById('poiBar').style.display = 'none';
-  renderSettings(); syncDockUi();
+  if (typeof renderSettings === 'function') renderSettings();
+  syncDockUi();
 }
 
-/* ============ GETZ 1.5 CRDi VGT • OBD2 EKRANI ============ */
-function renderGetz() {
-  const vb = document.getElementById('viewBox');
-  vb.innerHTML = `
-    <div class="sub-hdr">
-      <button class="back-btn" onclick="goView('home')">←</button>
-      <div class="sub-ttl">Getz 1.5 CRDi VGT</div>
-      <button class="p-btn" onclick="openSpeedo(1)">🏎️ Kadran</button>
-      <button class="s-btn" onclick="obdReconnect()">🔌 Bağlan</button>
-      <button class="s-btn" onclick="obdScan()">🔍 Tara</button>
-    </div>
-
-    <div class="set-card" style="padding:10px 14px;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-      <div>
-        <span style="font-size:12px;color:var(--muted)">OBD2 Durumu:</span>
-        <b id="gzStatus" style="margin-left:6px;font-size:13px">--</b>
-      </div>
-      <div style="display:flex;gap:6px">
-        <button class="s-btn" style="padding:6px 10px;font-size:11px" onclick="openSettings('sys_conn')">Bluetooth Seç</button>
-        <button class="s-btn" style="padding:6px 10px;font-size:11px" onclick="fetch('/api/ai/explain?mode=live').then(()=>toast('AI motoru yorumluyor...'))">🤖 AI Yorumla</button>
-      </div>
-    </div>
-
-    <div class="obd-grid">
-      <div class="obd-card"><span class="obd-lbl">HIZ</span><div class="obd-val" id="gzSpeed">0 <small>km/s</small></div><div class="bar-bg"><div class="bar-f" id="gzSpeedBar"></div></div></div>
-      <div class="obd-card"><span class="obd-lbl">DEVİR</span><div class="obd-val" id="gzRpm">0 <small>RPM</small></div><div class="bar-bg"><div class="bar-f" id="gzRpmBar"></div></div></div>
-      <div class="obd-card" id="gzTempCard"><span class="obd-lbl">MOTOR SUYU</span><div class="obd-val" id="gzTemp">-- <small>°C</small></div><div class="bar-bg"><div class="bar-f" id="gzTempBar"></div></div></div>
-      <div class="obd-card"><span class="obd-lbl">AKÜ VOLTAJI</span><div class="obd-val" id="gzVolt">-- <small>V</small></div><div class="bar-bg"><div class="bar-f" id="gzVoltBar"></div></div></div>
-      <div class="obd-card"><span class="obd-lbl">TURBO MAP</span><div class="obd-val" id="gzMap">-- <small>bar</small></div><div class="bar-bg"><div class="bar-f" id="gzMapBar"></div></div></div>
-      <div class="obd-card"><span class="obd-lbl">YAKIT RAYI</span><div class="obd-val" id="gzRail">-- <small>bar</small></div><div class="bar-bg"><div class="bar-f" id="gzRailBar"></div></div></div>
-      <div class="obd-card"><span class="obd-lbl">HAVA AKIŞ (MAF)</span><div class="obd-val" id="gzMaf">-- <small>g/s</small></div><div class="bar-bg"><div class="bar-f" id="gzMafBar"></div></div></div>
-      <div class="obd-card"><span class="obd-lbl">MOTOR YÜKÜ</span><div class="obd-val" id="gzLoad">-- <small>%</small></div><div class="bar-bg"><div class="bar-f" id="gzLoadBar"></div></div></div>
-    </div>
-
-    <div class="set-card">
-      <div class="set-row">
-        <h4>Arıza Kodları (DTC)</h4>
-        <div style="display:flex;gap:6px">
-          <button class="s-btn" style="padding:6px 10px;font-size:12px" onclick="obdScan()">Tara</button>
-          <button class="s-btn" style="padding:6px 10px;font-size:12px" onclick="fetch('/api/ai/explain?mode=dtc').then(()=>toast('Arızalar AI ile yorumlanıyor...'))">🤖 Açıkla</button>
-          <button id="gzClearBtn" class="s-btn red" style="padding:6px 10px;font-size:12px" onclick="obdClearDtc()">Arızaları Sil</button>
-        </div>
-      </div>
-      <div id="gzDtcList" style="display:flex;flex-direction:column;gap:6px"><small style="color:var(--muted)">Tarama yapmak için "Tara" butonuna basın.</small></div>
-    </div>`;
-  updateGetzLive();
-}
-
-function updateGetzLive() {
-  const sEl = document.getElementById('gzStatus');
-  if (!sEl) return;
-  const conn = st.obdStatus && st.obdStatus.includes('Bağlı');
-  sEl.textContent = st.obdStatus || (st.demoMode ? 'Demo Modu' : 'Bağlı değil');
-  sEl.style.color = conn ? '#34D399' : (st.demoMode ? '#FACC15' : '#F87171');
-
-  const spd = Number(st.speed || 0);
-  const rpm = Number(st.rpm ?? st.engineRpm ?? 0);
-  const tmp = st.coolantTemp;
-  const vlt = st.voltage;
-  const mapVal = st.mapBar ?? st.turboBar ?? st.map;
-  const railVal = st.railBar ?? st.fuelRail ?? st.rail;
-  const mafVal = st.maf ?? st.mafRate;
-  const loadVal = st.engineLoad ?? st.load ?? st.throttle;
-
-  const setVal = (id, html, barId, pct, col) => {
-    const el = document.getElementById(id); if (el) el.innerHTML = html;
-    const bf = document.getElementById(barId);
-    if (bf) { bf.style.width = Math.max(0, Math.min(100, pct)) + '%'; if (col) bf.style.background = col; }
-  };
-
-  setVal('gzSpeed', spd + ' <small>km/s</small>', 'gzSpeedBar', (spd / 200) * 100, spd > 120 ? '#EF4444' : '#38BDF8');
-  setVal('gzRpm', rpm + ' <small>RPM</small>', 'gzRpmBar', (rpm / 5000) * 100, rpm > 3800 ? '#EF4444' : (rpm > 2800 ? '#FACC15' : '#22C55E'));
-  const tNum = Number(tmp);
-  setVal('gzTemp', (tmp !== undefined && tmp !== null ? tmp : '--') + ' <small>°C</small>', 'gzTempBar', isNaN(tNum) ? 0 : (tNum / 120) * 100, tNum >= (st.maxTemp || 102) ? '#EF4444' : '#22C55E');
-  const tc = document.getElementById('gzTempCard');
-  if (tc) tc.classList.toggle('dng', !isNaN(tNum) && tNum >= (st.maxTemp || 102));
-
-  const vNum = Number(vlt);
-  setVal('gzVolt', (vlt !== undefined && vlt !== null ? vlt : '--') + ' <small>V</small>', 'gzVoltBar', isNaN(vNum) ? 0 : ((vNum - 10) / 5.5) * 100, vNum > 0 && vNum < 12.1 ? '#EF4444' : '#38BDF8');
-  setVal('gzMap', (mapVal !== undefined && mapVal !== null ? mapVal : '--') + ' <small>bar</small>', 'gzMapBar', isNaN(Number(mapVal)) ? 0 : (Number(mapVal) / 2.6) * 100, '#D9B45B');
-  setVal('gzRail', (railVal !== undefined && railVal !== null ? railVal : '--') + ' <small>bar</small>', 'gzRailBar', isNaN(Number(railVal)) ? 0 : (Number(railVal) / 1600) * 100, '#F59E0B');
-  setVal('gzMaf', (mafVal !== undefined && mafVal !== null ? mafVal : '--') + ' <small>g/s</small>', 'gzMafBar', isNaN(Number(mafVal)) ? 0 : (Number(mafVal) / 140) * 100, '#14B8A6');
-  setVal('gzLoad', (loadVal !== undefined && loadVal !== null ? loadVal : '--') + ' <small>%</small>', 'gzLoadBar', isNaN(Number(loadVal)) ? 0 : Number(loadVal), '#8B5CF6');
-
-  const dtcBox = document.getElementById('gzDtcList');
-  if (dtcBox) {
-    const dtcs = st.dtcList || st.dtcs || [];
-    if (Array.isArray(dtcs) && dtcs.length) {
-      dtcBox.innerHTML = dtcs.map(d => '<div class="dtc-row">' + esc(typeof d === 'string' ? d : ((d.code || '') + ' — ' + (d.desc || d.message || ''))) + '</div>').join('');
-    } else if (conn) {
-      dtcBox.innerHTML = '<small style="color:#34D399;font-weight:700">✓ Kayıtlı arıza kodu görünmüyor.</small>';
-    }
-  }
-}
-
-async function obdReconnect() { toast('Vgate yeniden bağlanıyor...'); try { await fetch('/api/obd/reconnect'); } catch (e) {} setTimeout(poll, 700); }
-async function obdScan() { toast('Arıza taraması gönderildi...'); try { await fetch('/api/obd/scan'); } catch (e) {} setTimeout(poll, 900); }
-async function obdClearDtc() {
-  const btn = document.getElementById('gzClearBtn');
-  if (!clearArm) {
-    clearArm = true;
-    if (btn) btn.textContent = 'Emin misin? Tekrar bas';
-    clearTimeout(clearTmr);
-    clearTmr = setTimeout(() => { clearArm = false; if (btn) btn.textContent = 'Arızaları Sil'; }, 4000);
-    return;
-  }
-  clearArm = false; clearTimeout(clearTmr);
-  if (btn) btn.textContent = 'Arızaları Sil';
-  try { await fetch('/api/obd/clear'); toast('Arıza silme komutu gönderildi ✓'); } catch (e) { toast('Bağlantı hatası'); }
-  setTimeout(poll, 800);
-}
-
-/* ============ RADYO EKRANI ============ */
-function renderRadioView() {
-  const vb = document.getElementById('viewBox');
-  if (radioScreen === 'menu') {
-    vb.innerHTML = `
-      <div class="sub-hdr">
-        <button class="back-btn" onclick="goView('home')">←</button>
-        <div class="sub-ttl">Radyo</div>
-        <button class="s-btn" onclick="refreshRadios()">🔄 Yenile</button>
-      </div>
-      <div class="card-grid">
-        <div class="k-card" style="--c-tint:rgba(20,184,166,0.22);--c-badge:rgba(20,184,166,0.28)" onclick="openRadioCat('tr','Türk radyoları')">
-          <div class="kc-top"><span class="kc-ico">🇹🇷</span><span class="kc-arr">›</span></div>
-          <div class="kc-bot"><div class="kc-ttl">Türk radyoları</div><div class="kc-sub">Popüler ulusal kanallar</div></div>
-        </div>
-        <div class="k-card" style="--c-tint:rgba(234,88,12,0.20);--c-badge:rgba(234,88,12,0.26)" onclick="openRadioCat('pop','Pop Radyoları')">
-          <div class="kc-top"><span class="kc-ico">🎵</span><span class="kc-arr">›</span></div>
-          <div class="kc-bot"><div class="kc-ttl">Pop</div><div class="kc-sub">Türkçe & Yabancı Hit</div></div>
-        </div>
-        <div class="k-card" style="--c-tint:rgba(59,130,246,0.20);--c-badge:rgba(59,130,246,0.26)" onclick="openRadioCat('slow','Slow & Nostalji')">
-          <div class="kc-top"><span class="kc-ico">💙</span><span class="kc-arr">›</span></div>
-          <div class="kc-bot"><div class="kc-ttl">Slow & Nostalji</div><div class="kc-sub">Yolculuk için sakin</div></div>
-        </div>
-        <div class="k-card" style="--c-tint:rgba(217,180,91,0.20);--c-badge:rgba(217,180,91,0.26)" onclick="openRadioCat('arabesk','Arabesk & Türkü')">
-          <div class="kc-top"><span class="kc-ico">🎶</span><span class="kc-arr">›</span></div>
-          <div class="kc-bot"><div class="kc-ttl">Arabesk & Türkü</div><div class="kc-sub">Kral FM, TRT Türkü vb.</div></div>
-        </div>
-        <div class="k-card" style="--c-tint:rgba(239,68,68,0.18);--c-badge:rgba(239,68,68,0.24)" onclick="openRadioCat('haber','Haber & Spor')">
-          <div class="kc-top"><span class="kc-ico">📰</span><span class="kc-arr">›</span></div>
-          <div class="kc-bot"><div class="kc-ttl">Haber & Spor</div><div class="kc-sub">Canlı haber ve maç</div></div>
-        </div>
-        <div class="k-card" style="--c-tint:rgba(139,92,246,0.18);--c-badge:rgba(139,92,246,0.24)" onclick="goView('favorites')">
-          <div class="kc-top"><span class="kc-ico">♥</span><span class="kc-arr">›</span></div>
-          <div class="kc-bot"><div class="kc-ttl">Favoriler</div><div class="kc-sub">Kayıtlı istasyonlar</div></div>
-        </div>
-      </div>`;
-    return;
-  }
-
-  vb.innerHTML = `
-    <div class="sub-hdr">
-      <button class="back-btn" onclick="radioScreen='menu';renderRadioView()">←</button>
-      <div class="sub-ttl">${esc(radioListTitle)}</div>
-      <input class="inp" style="min-width:120px" placeholder="Kanal ara..." value="${esc(radioFilter)}" oninput="radioFilter=this.value;renderRadioStations()">
-      <button class="s-btn" onclick="refreshRadios()">🔄</button>
-    </div>
-    <div id="radioListBox" class="ch-grid"></div>`;
-  renderRadioStations();
-}
-
-async function openRadioCat(cat, title) {
-  radioScreen = 'list';
-  radioListTitle = title || 'Türk radyoları';
-  radioFilter = '';
-  radioItems = FALLBACK_RADIOS.slice();
-  renderRadioView();
-
-  try {
-    const urls = ['/api/radio/list?cat=' + encodeURIComponent(cat), '/api/radio/stations?cat=' + encodeURIComponent(cat), '/api/radio/list'];
-    for (const u of urls) {
-      const r = await fetch(u);
-      if (r.ok) {
-        const j = await r.json();
-        const arr = j.stations || j.items || (Array.isArray(j) ? j : []);
-        if (arr && arr.length) {
-          radioItems = arr.map(x => ({
-            id: x.id || x.stationuuid || x.name,
-            name: x.name || 'Radyo',
-            sub: x.sub || x.genre || x.tags || 'Canlı Radyo',
-            url: x.url || '',
-            logo: x.logo || x.favicon || '',
-            builtin: x.builtin !== undefined ? !!x.builtin : !x.url
-          }));
-          renderRadioStations();
-          break;
-        }
-      }
-    }
-  } catch (e) {}
-}
-
-function renderRadioStations() {
-  const box = document.getElementById('radioListBox');
-  if (!box) return;
-  const q = radioFilter.trim().toLowerCase();
-  const list = (radioItems.length ? radioItems : FALLBACK_RADIOS).filter(x => !q || (x.name || '').toLowerCase().includes(q) || (x.sub || '').toLowerCase().includes(q));
-  if (!list.length) { box.innerHTML = '<small style="color:var(--muted);padding:12px">İstasyon bulunamadı.</small>'; return; }
-
-  window._radViewList = list;
-  box.innerHTML = list.map((it, i) => {
-    const on = st.activeMediaType === 'radio' && st.activeRadioId === it.id;
-    const f = isFav(it.id);
-    return '<div class="ch-card' + (on ? ' playing' : '') + '" onclick="playRadioIdx(' + i + ')">' +
-      '<button class="ch-fav" onclick="event.stopPropagation();toggleRadioFavIdx(' + i + ')">' + (f ? '♥' : '♡') + '</button>' +
-      '<div class="ch-logo">' + (it.logo ? '<img src="' + esc(it.logo) + '" onerror="this.remove()">' : '📻') + '</div>' +
-      '<div class="ch-name">' + esc(it.name) + '</div>' +
-      '<div class="ch-info">' + esc(it.sub || 'Canlı Radyo') + '</div></div>';
-  }).join('');
-}
-
-function playRadioIdx(i) { const it = (window._radViewList || [])[i]; if (it) playRadioItemObj(it); }
-function toggleRadioFavIdx(i) {
-  const it = (window._radViewList || [])[i]; if (!it) return;
-  toggleFavItem({ id: it.id, name: it.name, type: 'radio', url: it.url || '', logo: it.logo || '', builtin: !!it.builtin });
-}
-async function playRadioItemObj(it) {
-  toast(it.name + ' açılıyor...');
-  try {
-    if (it.builtin || !it.url) {
-      await fetch('/api/radio/play?id=' + encodeURIComponent(it.id));
-    } else {
-      await fetch('/api/radio/playUrl?id=' + encodeURIComponent(it.id) + '&name=' + encodeURIComponent(it.name) + '&url=' + encodeURIComponent(it.url) + '&logo=' + encodeURIComponent(it.logo || ''));
-    }
-  } catch (e) {}
-  setTimeout(poll, 400);
-}
-async function refreshRadios() {
-  toast('Radyo kanalları güncelleniyor...');
-  try { await fetch('/api/radio/refresh'); } catch (e) {}
-  if (radioScreen === 'list') openRadioCat('tr', radioListTitle);
-}
-
-/* ============ LIVE SPEEDOMETER COCKPIT (KADRAN + DOKUNMATİK SWIPE) ============ */
-function openSpeedo(forceMode) {
+/* ============ LIVE SPEEDOMETER COCKPIT (5 MOD + NFS + SWIPE + ÖZELLEŞTİR) ============ */
+function openSpeedo() {
   buildSpeedoSvg();
+  initSpeedoSwipe();
   const ov = document.getElementById('speedoOverlay');
   ov.classList.add('show');
   const mapBg = document.getElementById('spMapBg');
@@ -481,74 +326,178 @@ function openSpeedo(forceMode) {
   if (showMap && st.hasRealGps) {
     mapBg.style.backgroundImage = 'url("https://tile.openstreetmap.org/15/' + lon2tile(st.lon, 15) + '/' + lat2tile(st.lat, 15) + '.png")';
   }
-  const target = (forceMode === 0 || forceMode === 1) ? forceMode : spMode;
-  setSpeedoMode(target);
+  setSpeedoMode(spMode, 0);
 }
-function closeSpeedo() { document.getElementById('speedoOverlay').classList.remove('show'); }
+function closeSpeedo() {
+  stopGaugeDemo();
+  closeGaugeCustom();
+  document.getElementById('speedoOverlay').classList.remove('show');
+}
+
+function stepSpeedoMode(dir) {
+  const next = (spMode + dir + GAUGE_META.length) % GAUGE_META.length;
+  setSpeedoMode(next, dir);
+}
 
 function setSpeedoMode(m, animDir) {
-  spMode = m === 1 ? 1 : 0;
-  const isDrive = (spMode === 0);
-  const dEl = document.getElementById('spDriveLayout');
-  const aEl = document.getElementById('spAnalogLayout');
-  if (dEl) {
-    dEl.classList.remove('sp-slide-left', 'sp-slide-right');
-    dEl.style.display = isDrive ? 'grid' : 'none';
-    if (isDrive && animDir) { void dEl.offsetWidth; dEl.classList.add(animDir === 'left' ? 'sp-slide-left' : 'sp-slide-right'); }
-  }
-  if (aEl) {
-    aEl.classList.remove('sp-slide-left', 'sp-slide-right');
-    aEl.style.display = isDrive ? 'none' : 'grid';
-    if (!isDrive && animDir) { void aEl.offsetWidth; aEl.classList.add(animDir === 'left' ? 'sp-slide-left' : 'sp-slide-right'); }
-  }
+  spMode = Math.max(0, Math.min(GAUGE_META.length - 1, Number(m) || 0));
+  const cfg = getGaugeCfg(spMode);
+  const meta = GAUGE_META[spMode];
+  applyGaugeThemeVars(cfg);
+
+  const isDrive = spMode === 0;
+  const isNfs = spMode >= 1 && spMode <= 3;
+  const isAnalog = spMode === 4;
+
+  const layDrive = document.getElementById('spDriveLayout');
+  const layNfs = document.getElementById('spNfsLayout');
+  const layAna = document.getElementById('spAnalogLayout');
+
+  if (layDrive) layDrive.style.display = isDrive ? 'grid' : 'none';
+  if (layNfs) layNfs.style.display = isNfs ? 'grid' : 'none';
+  if (layAna) layAna.style.display = isAnalog ? 'grid' : 'none';
+
   document.getElementById('spSegmentWrap').style.display = isDrive ? 'none' : 'flex';
-  document.getElementById('spTopCenterTitle').style.display = isDrive ? 'block' : 'none';
-  document.getElementById('spDot0').className = 'sp-dot' + (spMode === 0 ? ' on' : '');
-  document.getElementById('spDot1').className = 'sp-dot' + (spMode === 1 ? ' on' : '');
+  const titleEl = document.getElementById('spTopCenterTitle');
+  if (titleEl) titleEl.textContent = meta.title;
+  const hintEl = document.getElementById('spModeHint');
+  if (hintEl) hintEl.textContent = (spMode + 1) + ' / ' + GAUGE_META.length + ' • ' + meta.name;
+
+  for (let i = 0; i < GAUGE_META.length; i++) {
+    const d = document.getElementById('spDot' + i);
+    if (d) d.className = 'sp-dot' + (i === spMode ? ' on' : '');
+  }
+
+  if (isNfs) buildNfsSvg(spMode, true);
+  if (isAnalog) buildSpeedoSvg(true);
+
+  if (animDir) {
+    const activeEl = isDrive ? layDrive : (isNfs ? layNfs : layAna);
+    if (activeEl) {
+      activeEl.classList.remove('sp-slide-left', 'sp-slide-right');
+      void activeEl.offsetWidth;
+      activeEl.classList.add(animDir > 0 ? 'sp-slide-left' : 'sp-slide-right');
+    }
+  }
+  updateSpeedoUi();
 }
 
+// Dokunmatik swipe (telefon & Android Auto dokunmatik + mouse sürükleme)
 function initSpeedoSwipe() {
-  const ov = document.getElementById('speedoOverlay');
-  if (!ov || ov._swipeReady) return;
-  ov._swipeReady = true;
+  if (spSwipeBound) return;
+  const zone = document.getElementById('spSwipeZone');
+  if (!zone) return;
+  spSwipeBound = true;
 
   let sx = 0, sy = 0, tracking = false;
-  const shouldIgnore = (target) => !!(target && target.closest && target.closest('button, .sp-top, .sp-media, .sp-dots-row'));
-
-  ov.addEventListener('touchstart', (e) => {
-    if (shouldIgnore(e.target) || !e.touches || !e.touches.length) { tracking = false; return; }
-    sx = e.touches[0].clientX;
-    sy = e.touches[0].clientY;
-    tracking = true;
-  }, { passive: true });
-
-  ov.addEventListener('touchend', (e) => {
-    if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
+  const start = (x, y, tgt) => {
+    const drw = document.getElementById('spCustomDrawer');
+    if (drw && drw.classList.contains('show')) return;
+    if (tgt && tgt.closest && tgt.closest('button, input, select')) return;
+    sx = x; sy = y; tracking = true;
+  };
+  const end = (x, y) => {
+    if (!tracking) return;
     tracking = false;
-    const dx = e.changedTouches[0].clientX - sx;
-    const dy = e.changedTouches[0].clientY - sy;
-    if (Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-      if (dx < 0) setSpeedoMode(1, 'left');      // Sola çekildi -> Analog Spor Kadran
-      else setSpeedoMode(0, 'right');            // Sağa çekildi -> MolaDrive
+    const dx = sx - x, dy = sy - y;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      stepSpeedoMode(dx > 0 ? 1 : -1);
     }
+  };
+
+  zone.addEventListener('touchstart', e => {
+    const t = e.changedTouches[0];
+    start(t.clientX, t.clientY, e.target);
+  }, { passive: true });
+  zone.addEventListener('touchend', e => {
+    const t = e.changedTouches[0];
+    end(t.clientX, t.clientY);
   }, { passive: true });
 
-  // Fare destekli araç ekranları için
-  let px = 0, py = 0, pTrack = false;
-  ov.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch' || shouldIgnore(e.target)) { pTrack = false; return; }
-    px = e.clientX; py = e.clientY; pTrack = true;
-  });
-  ov.addEventListener('pointerup', (e) => {
-    if (!pTrack || e.pointerType === 'touch') return;
-    pTrack = false;
-    const dx = e.clientX - px;
-    const dy = e.clientY - py;
-    if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-      if (dx < 0) setSpeedoMode(1, 'left');
-      else setSpeedoMode(0, 'right');
+  zone.addEventListener('mousedown', e => start(e.clientX, e.clientY, e.target));
+  window.addEventListener('mouseup', e => end(e.clientX, e.clientY));
+}
+
+// Özelleştirme çekmecesi
+function openGaugeCustom() {
+  renderGaugeCustomDrawer();
+  document.getElementById('spCustomDrawer').classList.add('show');
+}
+function closeGaugeCustom() {
+  const drw = document.getElementById('spCustomDrawer');
+  if (drw) drw.classList.remove('show');
+}
+function renderGaugeCustomDrawer() {
+  const cfg = getGaugeCfg(spMode);
+  const sub = document.getElementById('spCdSub');
+  if (sub) sub.textContent = GAUGE_META[spMode]?.name || 'Kadran';
+
+  const aRow = document.getElementById('gcAccentRow');
+  if (aRow) aRow.innerHTML = GC_ACCENTS.map(([hex, nm]) =>
+    '<button class="gc-swatch' + (cfg.accent.toLowerCase() === hex.toLowerCase() ? ' on' : '') + '" style="background:' + hex + ';color:' + hex + '" title="' + nm + '" onclick="setGaugeOpt(\'accent\',\'' + hex + '\')"></button>'
+  ).join('');
+
+  const nRow = document.getElementById('gcNeedleRow');
+  if (nRow) nRow.innerHTML = GC_NEEDLES.map(([hex, nm]) =>
+    '<button class="gc-swatch' + (cfg.needle.toLowerCase() === hex.toLowerCase() ? ' on' : '') + '" style="background:' + hex + ';color:' + hex + '" title="' + nm + '" onclick="setGaugeOpt(\'needle\',\'' + hex + '\')"></button>'
+  ).join('');
+
+  const fRow = document.getElementById('gcFaceRow');
+  if (fRow) fRow.innerHTML = GC_FACES.map(([k, nm]) =>
+    '<button class="gc-chip' + (cfg.face === k ? ' on' : '') + '" onclick="setGaugeOpt(\'face\',\'' + k + '\')">' + nm + '</button>'
+  ).join('');
+
+  const mRow = document.getElementById('gcMaxRow');
+  if (mRow) mRow.innerHTML = GC_MAX_SCALES.map(mx =>
+    '<button class="gc-chip' + (Number(cfg.maxScale) === mx ? ' on' : '') + '" onclick="setGaugeOpt(\'maxScale\',' + mx + ')">' + mx + ' km/s</button>'
+  ).join('');
+
+  const fnRow = document.getElementById('gcFontRow');
+  if (fnRow) fnRow.innerHTML =
+    '<button class="gc-chip' + (cfg.italic ? ' on' : '') + '" onclick="setGaugeOpt(\'italic\',true)">Eğik Yarış</button>' +
+    '<button class="gc-chip' + (!cfg.italic ? ' on' : '') + '" onclick="setGaugeOpt(\'italic\',false)">Düz Modern</button>';
+
+  document.getElementById('gcTogGear')?.classList.toggle('on', !!cfg.showGear);
+  document.getElementById('gcTogShift')?.classList.toggle('on', !!cfg.showShift);
+  document.getElementById('gcTogBars')?.classList.toggle('on', !!cfg.showBars);
+}
+
+// Park halindeyken NFS ibresini 0 -> max -> 0 süpürme testi
+function toggleGaugeDemo() {
+  if (gaugeDemoActive) stopGaugeDemo();
+  else startGaugeDemo();
+}
+function startGaugeDemo() {
+  gaugeDemoActive = true;
+  gaugeDemoStart = performance.now();
+  const btn = document.getElementById('spTestGasBtn');
+  if (btn) { btn.classList.add('on'); btn.textContent = '■ Dur'; }
+  const tick = (now) => {
+    if (!gaugeDemoActive) return;
+    const t = ((now - gaugeDemoStart) / 1000) % 7.5;
+    const mx = Math.min(220, getGaugeCfg(spMode).maxScale || 220);
+    if (t < 4.5) {
+      // Gerçekçi hızlanma eğrisi
+      const p = t / 4.5;
+      gaugeDemoSpeed = Math.round(mx * Math.pow(p, 0.85));
+    } else if (t < 5.2) {
+      gaugeDemoSpeed = mx;
+    } else {
+      const p = (t - 5.2) / 2.3;
+      gaugeDemoSpeed = Math.round(mx * (1 - p));
     }
-  });
+    updateSpeedoUi();
+    gaugeDemoRaf = requestAnimationFrame(tick);
+  };
+  gaugeDemoRaf = requestAnimationFrame(tick);
+}
+function stopGaugeDemo() {
+  gaugeDemoActive = false;
+  gaugeDemoSpeed = 0;
+  if (gaugeDemoRaf) { cancelAnimationFrame(gaugeDemoRaf); gaugeDemoRaf = null; }
+  const btn = document.getElementById('spTestGasBtn');
+  if (btn) { btn.classList.remove('on'); btn.textContent = '▶ Test'; }
+  updateSpeedoUi();
 }
 
 function resetTripStats() {
@@ -559,41 +508,153 @@ function resetTripStats() {
 function lon2tile(lon, zoom) { return Math.floor((lon + 180) / 360 * Math.pow(2, zoom)); }
 function lat2tile(lat, zoom) { return Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * Math.pow(2, zoom)); }
 
-function buildSpeedoSvg() {
-  const wrap = document.getElementById('spAnalogWrap');
-  if (!wrap || wrap.innerHTML.trim()) return;
+function calcGear(spd) {
+  if (spd <= 1) return 'N';
+  if (spd < 30) return '1';
+  if (spd < 60) return '2';
+  if (spd < 95) return '3';
+  if (spd < 135) return '4';
+  return '5';
+}
+
+// NFS Underground 1 / Pro Street Carbon / JDM Drift dinamik SVG çizici
+function buildNfsSvg(mode, force) {
+  const wrap = document.getElementById('spNfsWrap');
+  if (!wrap) return;
+  if (!force && wrap.dataset.mode === String(mode)) return;
+  wrap.dataset.mode = String(mode);
+
+  const cfg = getGaugeCfg(mode);
+  const acc = cfg.accent || '#00E5FF';
+  const ndl = cfg.needle || '#FF2424';
+  const maxS = Number(cfg.maxScale) || 260;
+  const fStyle = cfg.italic ? 'italic' : 'normal';
+  const redStart = Math.round(maxS * 0.77);
+  const stepMinor = maxS <= 200 ? 10 : 10;
+  const stepMajor = 20;
+  const lblEvery = maxS <= 220 ? 20 : 40;
+  const badgeTxt = GAUGE_META[mode]?.title || 'UNDERGROUND';
+
+  let faceFill = 'url(#nfsFaceGrad)';
+  if (cfg.face === 'carbon') faceFill = 'url(#nfsCarbon)';
+  else if (cfg.face === 'glass') faceFill = 'url(#nfsGlass)';
+  else if (cfg.face === 'brushed') faceFill = 'url(#nfsBrushed)';
+
   let svg = '<svg viewBox="0 0 300 300" width="100%" height="100%">' +
     '<defs>' +
-      '<radialGradient id="spCarbonBg" cx="50%" cy="48%" r="52%">' +
-        '<stop offset="0%" stop-color="#1A2233"/>' +
-        '<stop offset="68%" stop-color="#0A0E17"/>' +
-        '<stop offset="100%" stop-color="#030508"/>' +
-      '</radialGradient>' +
+    '<radialGradient id="nfsFaceGrad" cx="50%" cy="42%" r="60%"><stop offset="0%" stop-color="#111827"/><stop offset="72%" stop-color="#06090F"/><stop offset="100%" stop-color="#020307"/></radialGradient>' +
+    '<radialGradient id="nfsGlass" cx="50%" cy="30%" r="65%"><stop offset="0%" stop-color="' + acc + '" stop-opacity="0.22"/><stop offset="55%" stop-color="#0A1220" stop-opacity="0.92"/><stop offset="100%" stop-color="#03060C" stop-opacity="0.98"/></radialGradient>' +
+    '<radialGradient id="nfsBrushed" cx="50%" cy="45%" r="58%"><stop offset="0%" stop-color="#273244"/><stop offset="58%" stop-color="#0F172A"/><stop offset="100%" stop-color="#05080F"/></radialGradient>' +
+    '<pattern id="nfsCarbon" width="8" height="8" patternUnits="userSpaceOnUse">' +
+      '<rect width="8" height="8" fill="#07090E"/>' +
+      '<rect width="4" height="4" fill="#151923"/><rect x="4" y="4" width="4" height="4" fill="#151923"/>' +
+      '<rect x="4" width="4" height="4" fill="#0C0F16"/><rect y="4" width="4" height="4" fill="#0C0F16"/>' +
+    '</pattern>' +
+    '<linearGradient id="nfsArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">' +
+      '<stop offset="0%" stop-color="' + acc + '"/><stop offset="72%" stop-color="' + acc + '"/><stop offset="100%" stop-color="#FF2424"/>' +
+    '</linearGradient>' +
+    '<filter id="nfsGlow"><feGaussianBlur stdDeviation="2.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
     '</defs>' +
-    '<circle cx="150" cy="150" r="142" fill="url(#spCarbonBg)" stroke="#334155" stroke-width="5"/>' +
-    '<circle cx="150" cy="150" r="134" fill="none" stroke="rgba(239,68,68,0.22)" stroke-width="2"/>' +
-    '<circle cx="150" cy="150" r="118" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="18"/>';
 
-  for (let s = 0; s <= 260; s += 10) {
-    const ang = -225 + (s / 260) * 270;
-    const rad = ang * Math.PI / 180;
-    const isMaj = (s % 20 === 0);
-    const rOut = 112, rIn = isMaj ? 96 : 103;
+    // Dış metalik & neon halka
+    '<circle cx="150" cy="150" r="144" fill="#05070C" stroke="#243045" stroke-width="3"/>' +
+    '<circle cx="150" cy="150" r="139" fill="none" stroke="' + acc + '" stroke-opacity="0.52" stroke-width="2" filter="url(#nfsGlow)"/>' +
+    '<circle cx="150" cy="150" r="134" fill="' + faceFill + '" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>' +
+
+    // İç neon dekoratif yay
+    '<path d="M 63.73 236.27 A 122 122 0 1 1 236.27 236.27" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="12" stroke-linecap="round"/>' +
+    '<path id="nfsSpeedArc" d="M 63.73 236.27 A 122 122 0 1 1 236.27 236.27" fill="none" stroke="url(#nfsArcGrad)" stroke-width="11" stroke-linecap="round" stroke-dasharray="575" stroke-dashoffset="575" filter="url(#nfsGlow)"/>';
+
+  // Yan barlar (TURBO sol & SU/TEMP sağ)
+  if (cfg.showBars) {
+    svg +=
+      '<path d="M 75.5 193 A 86 86 0 0 1 75.5 107" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="6" stroke-linecap="round"/>' +
+      '<path id="nfsTurboArc" d="M 75.5 193 A 86 86 0 0 1 75.5 107" fill="none" stroke="' + acc + '" stroke-width="6" stroke-linecap="round" stroke-dasharray="90" stroke-dashoffset="90" filter="url(#nfsGlow)"/>' +
+      '<text x="86" y="206" fill="' + acc + '" font-size="8" font-weight="900" font-style="italic" text-anchor="middle">TURBO</text>' +
+      '<path d="M 224.5 193 A 86 86 0 0 0 224.5 107" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="6" stroke-linecap="round"/>' +
+      '<path id="nfsTempArc" d="M 224.5 193 A 86 86 0 0 0 224.5 107" fill="none" stroke="#F59E0B" stroke-width="6" stroke-linecap="round" stroke-dasharray="90" stroke-dashoffset="52"/>' +
+      '<text x="214" y="206" fill="#F59E0B" font-size="8" font-weight="900" font-style="italic" text-anchor="middle">SU °C</text>';
+  }
+
+  // Skala çizgileri ve rakamlar
+  for (let s = 0; s <= maxS; s += stepMinor) {
+    const ratio = s / maxS;
+    const rad = (-225 + ratio * 270) * Math.PI / 180;
+    const isMaj = (s % stepMajor === 0);
+    const isRed = s >= redStart;
+    const rOut = 128;
+    const rIn = isMaj ? 112 : 119;
     const x1 = 150 + rOut * Math.cos(rad), y1 = 150 + rOut * Math.sin(rad);
     const x2 = 150 + rIn * Math.cos(rad), y2 = 150 + rIn * Math.sin(rad);
-    const col = s >= 200 ? '#EF4444' : (s >= 140 ? '#FACC15' : '#38BDF8');
-    svg += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + col + '" stroke-width="' + (isMaj ? 3.2 : 1.6) + '" stroke-linecap="round"/>';
-    if (s % 40 === 0) {
-      const tx = 150 + 78 * Math.cos(rad), ty = 150 + 78 * Math.sin(rad) + 5;
-      svg += '<text x="' + tx + '" y="' + ty + '" fill="' + (s >= 200 ? '#F87171' : '#CBD5E1') + '" font-size="13" font-weight="900" text-anchor="middle">' + s + '</text>';
+    const col = isRed ? '#FF2424' : (isMaj ? '#F8FAFC' : 'rgba(203,213,225,0.45)');
+    svg += '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="' + col + '" stroke-width="' + (isMaj ? '2.8' : '1.4') + '" stroke-linecap="round"/>';
+    if (s % lblEvery === 0) {
+      const tx = 150 + 96 * Math.cos(rad), ty = 150 + 96 * Math.sin(rad) + 5;
+      svg += '<text x="' + tx.toFixed(1) + '" y="' + ty.toFixed(1) + '" fill="' + (isRed ? '#FF4D4D' : '#E2E8F0') + '" font-size="13" font-weight="900" font-style="' + fStyle + '" text-anchor="middle">' + s + '</text>';
     }
   }
-  svg += '<text x="150" y="96" fill="#EF4444" font-size="10" font-weight="900" text-anchor="middle" letter-spacing="2">SPORT</text>' +
-    '<circle cx="150" cy="150" r="44" fill="#0D121D" stroke="#334155" stroke-width="2.5"/>' +
-    '<text id="spAnaDigital" x="150" y="156" fill="#F8FAFC" font-size="30" font-weight="900" font-style="italic" text-anchor="middle">0</text>' +
-    '<text x="150" y="173" fill="#94A3B8" font-size="9" font-weight="800" text-anchor="middle" letter-spacing="1">KM/S</text>' +
-    '<text x="150" y="218" fill="#D9B45B" font-size="12" font-weight="900" text-anchor="middle" letter-spacing="1.5">KRAL • VGT 1.5</text>' +
-    '<g id="spNeedle"><polygon points="150,42 145.5,154 154.5,154" fill="#FF2424"/><circle cx="150" cy="150" r="10" fill="#0F172A" stroke="#FF2424" stroke-width="2.5"/><circle cx="150" cy="150" r="4" fill="#F8FAFC"/></g></svg>';
+
+  // Shift-light LED ışığı (Redline uyarıcı)
+  if (cfg.showShift) {
+    svg += '<g id="nfsShiftLight" opacity="0.28">' +
+      '<circle cx="136" cy="70" r="4" fill="#FACC15"/>' +
+      '<circle cx="150" cy="67" r="5" fill="#FF2424"/>' +
+      '<circle cx="164" cy="70" r="4" fill="#FACC15"/>' +
+      '</g>';
+  }
+
+  // Alt marka başlığı + Dijital hız
+  svg += '<text x="150" y="96" fill="' + acc + '" font-size="9.5" font-weight="900" font-style="' + fStyle + '" text-anchor="middle" letter-spacing="2" opacity="0.9">' + esc(badgeTxt) + '</text>' +
+    '<rect x="108" y="196" width="84" height="44" rx="10" fill="rgba(2,6,14,0.86)" stroke="' + acc + '" stroke-opacity="0.55" stroke-width="1.3"/>' +
+    '<text id="nfsSpeedTxt" x="150" y="222" fill="#FFFFFF" font-size="25" font-weight="900" font-style="' + fStyle + '" text-anchor="middle">0</text>' +
+    '<text x="150" y="235" fill="' + acc + '" font-size="8" font-weight="800" text-anchor="middle" letter-spacing="1.6">KM / S</text>';
+
+  // Vites göstergesi rozeti
+  if (cfg.showGear) {
+    svg += '<g id="nfsGearBox">' +
+      '<rect x="131" y="248" width="38" height="24" rx="7" fill="rgba(255,255,255,0.06)" stroke="' + acc + '" stroke-width="1.4"/>' +
+      '<text id="nfsGearTxt" x="150" y="265" fill="#FFFFFF" font-size="15" font-weight="900" font-style="italic" text-anchor="middle">N</text>' +
+      '</g>';
+  }
+
+  // Agresif NFS Yarış İbresi (Merkez: 150,150; 0 km/s = -135°, Max = +135°)
+  svg += '<g id="nfsNeedle" transform="rotate(-135 150 150)">' +
+    '<polygon points="150,30 144,154 150,174 156,154" fill="' + ndl + '" filter="url(#nfsGlow)"/>' +
+    '<line x1="150" y1="32" x2="150" y2="152" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="1.1"/>' +
+    '<circle cx="150" cy="150" r="14" fill="#0B111C" stroke="' + ndl + '" stroke-width="2.5"/>' +
+    '<circle cx="150" cy="150" r="5" fill="' + ndl + '"/>' +
+    '</g></svg>';
+
+  wrap.innerHTML = svg;
+}
+
+// Klasik Analog VGT 1.5 Kadran (İbre açısı -135..+135 olarak düzeltildi)
+function buildSpeedoSvg(force) {
+  const wrap = document.getElementById('spAnalogWrap');
+  if (!wrap || (!force && wrap.innerHTML.trim())) return;
+  const cfg = getGaugeCfg(4);
+  const maxS = Number(cfg.maxScale) || 260;
+  const acc = cfg.accent || '#D9B45B';
+  const ndl = cfg.needle || '#EF4444';
+
+  let svg = '<svg viewBox="0 0 300 300" width="100%" height="100%">' +
+    '<circle cx="150" cy="150" r="136" fill="#090D14" stroke="#1E293B" stroke-width="6"/>' +
+    '<circle cx="150" cy="150" r="118" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="20"/>';
+  for (let s = 0; s <= maxS; s += 20) {
+    const rad = (-225 + (s / maxS) * 270) * Math.PI / 180;
+    const x1 = 150 + 108 * Math.cos(rad), y1 = 150 + 108 * Math.sin(rad);
+    const x2 = 150 + 96 * Math.cos(rad), y2 = 150 + 96 * Math.sin(rad);
+    const col = s >= maxS * 0.77 ? '#EF4444' : (s >= maxS * 0.54 ? '#FACC15' : acc);
+    svg += '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="' + col + '" stroke-width="3" stroke-linecap="round"/>';
+    if (s % 40 === 0) {
+      const tx = 150 + 78 * Math.cos(rad), ty = 150 + 78 * Math.sin(rad) + 5;
+      svg += '<text x="' + tx.toFixed(1) + '" y="' + ty.toFixed(1) + '" fill="#94A3B8" font-size="12" font-weight="800" text-anchor="middle">' + s + '</text>';
+    }
+  }
+  svg += '<circle cx="150" cy="150" r="42" fill="#111827" stroke="#334155" stroke-width="3"/>' +
+    '<text x="150" y="143" fill="' + acc + '" font-size="13" font-weight="900" text-anchor="middle" letter-spacing="1">KRAL</text>' +
+    '<text x="150" y="162" fill="#94A3B8" font-size="10" font-weight="700" text-anchor="middle">VGT 1.5</text>' +
+    '<g id="spNeedle" transform="rotate(-135 150 150)"><polygon points="150,42 144,150 156,150" fill="' + ndl + '"/><circle cx="150" cy="150" r="10" fill="#F8FAFC"/></g></svg>';
   wrap.innerHTML = svg;
 }
 
@@ -601,48 +662,88 @@ function updateSpeedoUi() {
   const ov = document.getElementById('speedoOverlay');
   if (!ov || !ov.classList.contains('show')) return;
 
-  const spd = st.speed || 0;
-  const dn = document.getElementById('spDriveNum'); if (dn) dn.textContent = spd;
-  const ad = document.getElementById('spAnaDigital'); if (ad) ad.textContent = spd;
+  const spd = gaugeDemoActive ? gaugeDemoSpeed : (st.speed || 0);
+  const cfg = getGaugeCfg(spMode);
+  const maxS = Number(cfg.maxScale) || 260;
+  const ratio = Math.max(0, Math.min(1, spd / maxS));
+
+  // MolaDrive
+  const dn = document.getElementById('spDriveNum');
+  if (dn) dn.textContent = spd;
   const arcProg = document.getElementById('spArcProgress');
-  if (arcProg) {
-    const off = 290 - (Math.min(200, spd) / 200 * 230);
-    arcProg.style.strokeDashoffset = String(off);
+  if (arcProg) arcProg.style.strokeDashoffset = String(290 - Math.min(1, spd / 200) * 230);
+
+  // NFS Underground (1-3)
+  const nfsAng = -135 + ratio * 270;
+  const nfsNeedle = document.getElementById('nfsNeedle');
+  if (nfsNeedle) nfsNeedle.setAttribute('transform', 'rotate(' + nfsAng.toFixed(1) + ' 150 150)');
+  const nfsArc = document.getElementById('nfsSpeedArc');
+  if (nfsArc) nfsArc.style.strokeDashoffset = String((575 * (1 - ratio)).toFixed(1));
+  const nfsTxt = document.getElementById('nfsSpeedTxt');
+  if (nfsTxt) nfsTxt.textContent = spd;
+  const nfsGear = document.getElementById('nfsGearTxt');
+  if (nfsGear) nfsGear.textContent = calcGear(spd);
+  const shiftEl = document.getElementById('nfsShiftLight');
+  if (shiftEl) shiftEl.classList.toggle('flash', ratio >= 0.78);
+  const turboArc = document.getElementById('nfsTurboArc');
+  if (turboArc) {
+    const turboRatio = gaugeDemoActive
+      ? Math.min(1, ratio * 1.15)
+      : (st.map ? Math.max(0, Math.min(1, (Number(st.map) - 0.9) / 1.5)) : ratio * 0.85);
+    turboArc.style.strokeDashoffset = String((90 * (1 - turboRatio)).toFixed(1));
+  }
+  const tempArc = document.getElementById('nfsTempArc');
+  if (tempArc) {
+    const tempVal = gaugeDemoActive ? 88 : (Number(st.coolantTemp) || 0);
+    const tRatio = Math.max(0, Math.min(1, tempVal / 120));
+    tempArc.style.strokeDashoffset = String((90 * (1 - tRatio)).toFixed(1));
+    tempArc.setAttribute('stroke', tempVal >= 100 ? '#EF4444' : '#F59E0B');
   }
 
-  const ang = -225 + Math.min(260, spd) / 260 * 270;
+  // Klasik Analog (4)
+  const anaRatio = Math.max(0, Math.min(1, spd / (Number(getGaugeCfg(4).maxScale) || 260)));
   const needle = document.getElementById('spNeedle');
-  if (needle) needle.setAttribute('transform', 'rotate(' + ang + ' 150 150)');
+  if (needle) needle.setAttribute('transform', 'rotate(' + (-135 + anaRatio * 270).toFixed(1) + ' 150 150)');
 
+  // Üst segment bar
   const segWrap = document.getElementById('spBarSegs');
   if (segWrap && !segWrap.children.length) {
     let sHtml = '';
     for (let i = 0; i < 36; i++) sHtml += '<div class="sp-seg" id="seg_' + i + '"></div>';
     segWrap.innerHTML = sHtml;
   }
-  const activeSegs = Math.round((Math.min(180, spd) / 180) * 36);
+  const activeSegs = Math.round(ratio * 36);
   for (let i = 0; i < 36; i++) {
     const el = document.getElementById('seg_' + i);
-    if (el) el.className = i < activeSegs ? ('sp-seg ' + (i < 22 ? 'on-low' : (i < 30 ? 'on-mid' : 'on-hi'))) : 'sp-seg';
+    if (el) el.className = i < activeSegs ? ('sp-seg ' + (i < 22 ? 'on-low' : (i < 29 ? 'on-mid' : 'on-hi'))) : 'sp-seg';
   }
 
+  // Yolculuk hesapları (demo sırasında sahte km yazmaz)
   const now = Date.now();
   const dt = (now - lastTripTime) / 1000.0;
   lastTripTime = now;
+  const realSpd = st.speed || 0;
   if (dt > 0 && dt < 10) {
-    tripDist += (spd / 3600.0) * dt;
+    tripDist += (realSpd / 3600.0) * dt;
     tripSec += dt;
   }
-  if (spd > maxSpeedHit) maxSpeedHit = spd;
-  speedSum += spd; speedSamples++;
+  if (realSpd > maxSpeedHit) maxSpeedHit = realSpd;
+  speedSum += realSpd; speedSamples++;
   const avgSpd = speedSamples ? Math.round(speedSum / speedSamples) : 0;
 
   const distStr = tripDist >= 10 ? tripDist.toFixed(1) : tripDist.toFixed(2);
   const durStr = Math.round(tripSec / 60) + ' dk';
+  const showMax = gaugeDemoActive ? Math.max(maxSpeedHit, spd) : maxSpeedHit;
+
   document.getElementById('spDist').innerHTML = distStr + ' <small>km</small>';
   document.getElementById('spDur').innerHTML = durStr;
   document.getElementById('spAvg').innerHTML = avgSpd + ' <small>km/s</small>';
-  document.getElementById('spMax').innerHTML = maxSpeedHit + ' <small>km/s</small>';
+  document.getElementById('spMax').innerHTML = showMax + ' <small>km/s</small>';
+
+  document.getElementById('spNfsDist').innerHTML = distStr + ' <small>km</small>';
+  document.getElementById('spNfsDur').innerHTML = durStr;
+  document.getElementById('spNfsAvg').innerHTML = avgSpd + ' <small>km/s</small>';
+  document.getElementById('spNfsMax').innerHTML = showMax + ' <small>km/s</small>';
 
   document.getElementById('spDriveDur').textContent = durStr;
   document.getElementById('spDriveDist').textContent = distStr + ' km';
@@ -653,7 +754,8 @@ function updateSpeedoUi() {
   else { gpsEl.textContent = 'KONUM BEKLENİYOR'; gpsEl.className = 'sp-gps'; }
 
   const motorPill = document.getElementById('spMotorPill');
-  if (st.obdStatus && st.obdStatus.includes('Bağlı')) motorPill.textContent = st.coolantTemp + '°C • ' + st.voltage + 'V';
+  if (gaugeDemoActive) motorPill.textContent = 'TEST GAZI • ' + spd + ' km/s';
+  else if (st.obdStatus && st.obdStatus.includes('Bağlı')) motorPill.textContent = st.coolantTemp + '°C • ' + st.voltage + 'V';
   else if (st.demoMode) motorPill.textContent = 'Demo Modu';
   else motorPill.textContent = 'Motor Kapalı';
 
@@ -663,7 +765,7 @@ function updateSpeedoUi() {
   document.getElementById('spMediaSub').textContent = mediaPlaying ? (st.activeMediaSub || 'Canlı akış') : 'Canlı yayın veya müzik';
   document.getElementById('spProgBar').style.width = st.radioPlaying ? '72%' : '0%';
 }
-setInterval(updateSpeedoUi, 500);
+setInterval(updateSpeedoUi, 400);
 
 /* ============ HOME GRID ============ */
 function getOrderedCards() {
@@ -791,7 +893,8 @@ function openChannelsFromDock() {
   else if (st.activeMediaType === 'yt') openBrandUrl('https://music.youtube.com');
   else {
     curView = 'radio'; document.getElementById('rail').classList.add('show'); document.getElementById('poiBar').style.display = 'none';
-    if (radioItems.length) { radioScreen = 'list'; renderRadioView(); } else openRadioCat('tr', 'Türk radyoları');
+    if (radioItems.length && typeof renderRadioView === 'function') { radioScreen = 'list'; renderRadioView(); }
+    else if (typeof openRadioCat === 'function') openRadioCat('tr', 'Türk radyoları');
   }
 }
 function dockOpenClick() {
@@ -804,7 +907,7 @@ async function mediaToggle() { await fetch('/api/media/toggle'); poll(); }
 async function mediaSeek(sec) { await fetch('/api/media/seek?sec=' + sec); }
 async function stopMedia() { closeTvVideo(); await fetch('/api/radio/stop'); closeFullPlayer(); poll(); }
 async function mediaSkip(dir) {
-  if (st.activeMediaType === 'radio' && radioItems.length > 1) {
+  if (st.activeMediaType === 'radio' && radioItems.length > 1 && typeof playRadioItemObj === 'function') {
     const idx = radioItems.findIndex(x => x.id === st.activeRadioId);
     if (idx >= 0) { await playRadioItemObj(radioItems[(idx + dir + radioItems.length) % radioItems.length]); return; }
   }
@@ -841,7 +944,6 @@ async function renderTvView() {
         <button class="s-btn" style="padding:7px 10px;font-size:12px" onclick="openM3uModal()">＋ M3U</button>
         <button class="s-btn" style="padding:7px 10px;font-size:12px" onclick="refreshTvList()">🔄</button>
       </div>
-
       <div id="tvSplit" class="tv-split${tvPlayingUi ? ' playing' : ''}${tvFull ? ' full' : ''}">
         <div class="tv-vid-col">
           <div class="vid-box"><video id="tvVid" controls autoplay playsinline></video></div>
@@ -854,7 +956,6 @@ async function renderTvView() {
             </div>
           </div>
         </div>
-
         <div class="tv-ch-col">
           <div id="tvCats" class="tv-cats-bar"></div>
           <div id="tvGrid" class="tv-channels-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>
@@ -904,7 +1005,6 @@ function renderTvGrid() {
     const emblemInner = c.logo
       ? '<img src="' + esc(c.logo) + '" onerror="handleTvLogoError(this,\'' + esc(c.name).replace(/'/g, "\\'") + '\')">'
       : getTvBadgeHtml(c.name);
-
     return '<div class="tv-card-pro' + (on ? ' playing' : '') + '" onclick="playTvChannel(\'' + esc(c.id) + '\')">' +
       (on ? '<span class="tv-live-tag">CANLI</span>' : '') +
       '<button class="ch-fav" onclick="event.stopPropagation();toggleFavById(\'tv\',\'' + esc(c.id) + '\')">' + (f ? '♥' : '♡') + '</button>' +
@@ -965,7 +1065,7 @@ async function tvSwitchAudioOnly() {
   toast('TV arka planda ses olarak çalıyor'); poll();
 }
 
-/* ============ YOUTUBE NORMAL ============ */
+/* ============ YOUTUBE ============ */
 function renderYtView(isMusic) {
   if (isMusic) return openBrandUrl('https://music.youtube.com');
   document.getElementById('viewBox').innerHTML = `
@@ -1084,10 +1184,10 @@ async function delM3u(u) { await fetch('/api/tv/m3u/del?url=' + encodeURICompone
 async function navGo(dest, q) { await fetch('/api/nav/go?dest=' + encodeURIComponent(dest) + '&q=' + encodeURIComponent(q || '')); toast('Navigasyon açılıyor...'); }
 async function refreshWeather() { await fetch('/api/weather/refresh'); toast('Konum ve hava durumu yenileniyor...'); poll(); }
 async function triggerVoice() { await fetch('/api/voice/start'); poll(); }
-function reqHostPerm(g) { if (window.AndroidHost && window.AndroidHost.requestPerms) window.AndroidHost.requestPerms(g); else toast('Telefon uygulamasından izin verin'); }
+function reqHostPerm(g) { if (window.AndroidHost) window.AndroidHost.requestPerms(g); else toast('Telefon uygulamasından izin verin'); }
 function hostCall(fn, a1, a2) { if (window.AndroidHost && window.AndroidHost[fn]) window.AndroidHost[fn](a1, a2); else toast('Telefon uygulamasından açın'); }
-function copyUrl() { if (window.AndroidHost && window.AndroidHost.copyText) window.AndroidHost.copyText('http://127.0.0.1:8765'); else if (navigator.clipboard) { navigator.clipboard.writeText('http://127.0.0.1:8765'); toast('Kopyalandı!'); } }
-function copyText(txt) { if (window.AndroidHost && window.AndroidHost.copyText) window.AndroidHost.copyText(txt); else if (navigator.clipboard) { navigator.clipboard.writeText(txt); toast('Kopyalandı!'); } }
+function copyUrl() { if (window.AndroidHost) window.AndroidHost.copyText('http://127.0.0.1:8765'); else if (navigator.clipboard) { navigator.clipboard.writeText('http://127.0.0.1:8765'); toast('Kopyalandı!'); } }
+function copyText(txt) { if (window.AndroidHost) window.AndroidHost.copyText(txt); else if (navigator.clipboard) { navigator.clipboard.writeText(txt); toast('Kopyalandı!'); } }
 
 async function poll() {
   try {
@@ -1135,7 +1235,7 @@ async function poll() {
     document.getElementById('hdrAudioWave').classList.toggle('on', !!st.radioPlaying && showWave);
 
     syncDockUi();
-    if (curView === 'getz') updateGetzLive();
+    if (curView === 'getz' && typeof updateGetzLive === 'function') updateGetzLive();
 
     if (la === -1) la = st.pendingActionId || 0;
     else if (st.pendingActionId && st.pendingActionId !== la) {
@@ -1159,7 +1259,7 @@ async function poll() {
 }
 
 (async function init() {
-  initSpeedoSwipe();
+  applyClientMode();
   await loadPrefs();
 
   const introEl = document.getElementById('introAnim');
