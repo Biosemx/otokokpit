@@ -118,7 +118,6 @@ class MainActivity : Activity() {
         setContentView(root)
 
         handler.postDelayed({ webView.loadUrl(homeUrl) }, 350L)
-        requestMissingBasicPermissions()
     }
 
     private fun updateBackButton(url: String?) {
@@ -131,35 +130,13 @@ class MainActivity : Activity() {
         BridgeService.refreshLocationFromApp()
         handler.postDelayed({
             webView.evaluateJavascript("window.refreshSettingsIfOpen && window.refreshSettingsIfOpen()", null)
-        }, 250L)
+        }, 300L)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         BridgeService.refreshLocationFromApp()
         webView.evaluateJavascript("window.refreshSettingsIfOpen && window.refreshSettingsIfOpen()", null)
-    }
-
-    private fun requestMissingBasicPermissions() {
-        val perms = mutableListOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.RECORD_AUDIO
-        )
-        if (Build.VERSION.SDK_INT >= 31) {
-            perms.add(Manifest.permission.BLUETOOTH_CONNECT)
-            perms.add(Manifest.permission.BLUETOOTH_SCAN)
-        }
-        if (Build.VERSION.SDK_INT >= 33) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
-            perms.add(Manifest.permission.READ_MEDIA_AUDIO)
-            perms.add(Manifest.permission.READ_MEDIA_VIDEO)
-        } else {
-            perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-        val missing = perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 101)
-        else BridgeService.refreshLocationFromApp()
     }
 
     @Suppress("DEPRECATION")
@@ -189,9 +166,17 @@ class MainActivity : Activity() {
         fun openUrlInBrowser(url: String) {
             runOnUiThread {
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
                 } catch (_: Exception) {
-                    Toast.makeText(this@MainActivity, "Tarayıcı açılamadı", Toast.LENGTH_SHORT).show()
+                    try {
+                        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        startActivity(Intent.createChooser(browserIntent, "Tarayıcı ile Aç"))
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "Tarayıcı açılamadı: $url", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }
@@ -205,32 +190,42 @@ class MainActivity : Activity() {
                     "bluetooth" -> if (Build.VERSION.SDK_INT >= 31) listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN) else emptyList()
                     "notifications" -> if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
                     "media" -> if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO) else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-                    else -> { requestMissingBasicPermissions(); return@runOnUiThread }
+                    else -> emptyList()
                 }
+
                 if (list.isEmpty()) {
                     if (group == "notifications") openNotificationSettings()
-                    else Toast.makeText(this@MainActivity, "Bu Android sürümünde ek izin gerekmiyor ✓", Toast.LENGTH_SHORT).show()
+                    else if (group == "bluetooth") openBluetoothSettings()
+                    else Toast.makeText(this@MainActivity, "Bu izin sistem tarafından yönetiliyor ✓", Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
+
                 val missing = list.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
                 if (missing.isEmpty()) {
                     Toast.makeText(this@MainActivity, "Bu izin zaten açık ✓", Toast.LENGTH_SHORT).show()
                     webView.evaluateJavascript("window.refreshSettingsIfOpen && window.refreshSettingsIfOpen()", null)
                     return@runOnUiThread
                 }
+
                 val prefs = getSharedPreferences("otokokpit", MODE_PRIVATE)
-                val permanentlyBlocked = missing.all { perm ->
-                    prefs.getBoolean("asked_$perm", false) && !shouldShowRequestPermissionRationale(perm)
+                val attemptCount = prefs.getInt("attempts_$group", 0) + 1
+                prefs.edit().putInt("attempts_$group", attemptCount).apply()
+
+                if (attemptCount > 2) {
+                    Toast.makeText(this@MainActivity, "İzinler sayfasından ilgili izni açın", Toast.LENGTH_SHORT).show()
+                    openAppSettings()
+                } else {
+                    requestPermissions(missing.toTypedArray(), 102)
                 }
-                if (permanentlyBlocked) {
-                    Toast.makeText(this@MainActivity, "Lütfen açılan ekrandan izni açın", Toast.LENGTH_LONG).show()
-                    if (group == "notifications") openNotificationSettings() else openAppSettings()
-                    return@runOnUiThread
-                }
-                val ed = prefs.edit()
-                for (p in missing) ed.putBoolean("asked_$p", true)
-                ed.apply()
-                requestPermissions(missing.toTypedArray(), 102)
+            }
+        }
+
+        @JavascriptInterface
+        fun openBluetoothSettings() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                } catch (_: Exception) { openAppSettings() }
             }
         }
 
@@ -240,6 +235,7 @@ class MainActivity : Activity() {
                 try {
                     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                         putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     startActivity(intent)
                 } catch (_: Exception) { openAppSettings() }
@@ -252,7 +248,9 @@ class MainActivity : Activity() {
                 try {
                     val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
                     if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-                        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
                         return@runOnUiThread
                     }
                 } catch (_: Exception) {}
@@ -264,7 +262,9 @@ class MainActivity : Activity() {
         fun openOverlaySettings() {
             runOnUiThread {
                 try {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
                 } catch (_: Exception) { openAppSettings() }
             }
         }
@@ -272,26 +272,70 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun openAndroidAutoSettings() {
             runOnUiThread {
-                try {
-                    val i = packageManager.getLaunchIntentForPackage("com.google.android.projection.gearhead")
-                    if (i != null) { startActivity(i); return@runOnUiThread }
-                } catch (_: Exception) {}
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.projection.gearhead")))
-                } catch (_: Exception) { openDevSettings() }
+                val intents = listOf(
+                    packageManager.getLaunchIntentForPackage("com.google.android.projection.gearhead"),
+                    Intent("com.google.android.gms.car.CAR_SETTINGS"),
+                    Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.projection.gearhead"))
+                )
+                for (it in intents) {
+                    if (it != null) {
+                        try {
+                            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(it)
+                            return@runOnUiThread
+                        } catch (_: Exception) {}
+                    }
+                }
+                openDevSettings()
             }
         }
 
         @JavascriptInterface
         fun openAppSettings() {
-            runOnUiThread { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                } catch (_: Exception) {}
+            }
         }
 
         @JavascriptInterface
         fun openDevSettings() {
             runOnUiThread {
-                try { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
-                catch (_: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                val devIntents = listOf(
+                    Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+                    Intent("com.android.settings.APPLICATION_DEVELOPMENT_SETTINGS"),
+                    Intent().setClassName("com.android.settings", "com.android.settings.DevelopmentSettings"),
+                    Intent().setClassName("com.android.settings", "com.android.settings.Settings\$DevelopmentSettingsDashboardActivity"),
+                    Intent(Settings.ACTION_SETTINGS)
+                )
+                for (it in devIntents) {
+                    try {
+                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(it)
+                        return@runOnUiThread
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openWirelessDebuggingSettings() {
+            runOnUiThread {
+                val wdIntents = listOf(
+                    Intent("android.settings.WIRELESS_DEBUGGING_SETTINGS"),
+                    Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+                    Intent(Settings.ACTION_SETTINGS)
+                )
+                for (it in wdIntents) {
+                    try {
+                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(it)
+                        return@runOnUiThread
+                    } catch (_: Exception) {}
+                }
             }
         }
 
@@ -308,7 +352,7 @@ class MainActivity : Activity() {
         fun openKingInstaller() {
             runOnUiThread {
                 if (!repairHelper.openKingInstaller(this@MainActivity)) {
-                    Toast.makeText(this@MainActivity, "KingInstaller bulunamadı", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "KingInstaller bulunamadı. Lütfen kurun.", Toast.LENGTH_LONG).show()
                 }
             }
         }
