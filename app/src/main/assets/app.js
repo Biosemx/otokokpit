@@ -195,7 +195,7 @@ window.kokpitBack = function () {
   if (document.querySelector('.video-stage.fs')) { setVideoFullscreen(false); return true; }
   if (document.getElementById('modalBg')?.classList.contains('show')) { closeModal(); return true; }
   if (document.getElementById('spCustomDrawer')?.classList.contains('show')) { closeGaugeCustom(); return true; }
-  if (spOpen) { closeSpeedo(); return true; }
+  if (spOpen) { if (spZen) { toggleSpeedoZen(false); return true; } closeSpeedo(); return true; }
   if (document.getElementById('fullPlayer')?.classList.contains('show')) { closeFullPlayer(); return true; }
   if (dashEditMode) { toggleEditDash(); return true; }
   if (curView === 'settings' && typeof settingsBack === 'function' && settingsBack()) return true;
@@ -698,10 +698,56 @@ function loadGaugeConfigs() {
   for (let i = 0; i < 6; i++) gaugeCfgs[i] = Object.assign({}, GAUGE_DEFAULTS[i], parsed[i] || {});
 }
 function saveGaugeConfigs(persistRemote = true) { const str = JSON.stringify(gaugeCfgs); localStorage.setItem('kral_gauge_cfg_v2', str); localStorage.setItem('kral_sp_mode', String(spMode)); if (persistRemote && typeof eSet === 'function') eSet('gaugeCfgV2', str); }
-function openSpeedo() { spOpen = true; document.getElementById('speedoOverlay')?.classList.add('show'); document.getElementById('spMapBg')?.classList.toggle('on', cfgGet('spMapAnim', false)); setSpeedoMode(spMode); }
-function closeSpeedo() { if (spDemoRunning) toggleGaugeDemo(); spOpen = false; document.getElementById('speedoOverlay')?.classList.remove('show'); closeGaugeCustom(); }
+function toggleSpeedoZen(force) {
+  spZen = (typeof force === 'boolean') ? force : !spZen;
+  localStorage.setItem('kral_sp_zen', spZen ? '1' : '0');
+  document.getElementById('speedoOverlay')?.classList.toggle('zen', spZen);
+}
+function openSpeedo() {
+  spOpen = true;
+  spZen = localStorage.getItem('kral_sp_zen') === '1';
+  const ov = document.getElementById('speedoOverlay');
+  ov?.classList.add('show');
+  ov?.classList.toggle('zen', spZen);
+  document.getElementById('spMapBg')?.classList.toggle('on', cfgGet('spMapAnim', false));
+  setSpeedoMode(spMode);
+}
+function closeSpeedo() {
+  if (spDemoRunning) toggleGaugeDemo();
+  spOpen = false;
+  document.getElementById('speedoOverlay')?.classList.remove('show', 'zen');
+  closeGaugeCustom();
+}
 function resetTripStats() { tripStats = { distKm: 0, sec: 0, maxSpd: 0, fuelL: 0, lastMs: Date.now() }; updateSpeedoLive(st); toast('Yolculuk verileri sıfırlandı'); }
-function initSpeedoSwipe() { const zone = document.getElementById('spSwipeZone'); if (!zone) return; let sx = 0; zone.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true }); zone.addEventListener('touchend', e => { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 48) stepSpeedoMode(dx < 0 ? 1 : -1); }, { passive: true }); }
+function initSpeedoSwipe() {
+  const zone = document.getElementById('spSwipeZone');
+  if (!zone) return;
+  let sx = 0, sy = 0, moved = false, lastToggleMs = 0;
+  const fireToggle = () => {
+    const now = Date.now();
+    if (now - lastToggleMs < 320) return;
+    lastToggleMs = now;
+    toggleSpeedoZen();
+  };
+  zone.addEventListener('touchstart', e => {
+    sx = e.touches[0].clientX;
+    sy = e.touches[0].clientY;
+    moved = false;
+  }, { passive: true });
+  zone.addEventListener('touchmove', e => {
+    if (Math.abs(e.touches[0].clientX - sx) > 16 || Math.abs(e.touches[0].clientY - sy) > 16) moved = true;
+  }, { passive: true });
+  zone.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - sx;
+    const dy = e.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) > 48) { stepSpeedoMode(dx < 0 ? 1 : -1); return; }
+    if (!moved && Math.abs(dx) < 18 && Math.abs(dy) < 18) fireToggle();
+  }, { passive: true });
+  zone.addEventListener('click', e => {
+    if (e.target.closest('button')) return;
+    fireToggle();
+  });
+}
 function stepSpeedoMode(dir) { setSpeedoMode((spMode + dir + 6) % 6); }
 function setSpeedoMode(m) {
   spMode = ((m % 6) + 6) % 6; localStorage.setItem('kral_sp_mode', String(spMode));
