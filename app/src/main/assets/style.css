@@ -347,3 +347,22 @@ body.is-phone #btnSpeedoHdr { display:none !important; }
     padding-right: 68px;
   }
 }
+/* ============ MOTOR SESİ & YENİ ZEN KADRAN DÜZENİ ============ */
+.sp-center-title { display: none !important; }
+.sp-sound-btn { border-color: rgba(56, 189, 248, 0.55); color: #7DD3FC; }
+.sp-sound-btn.active { background: rgba(16, 185, 129, 0.25); border-color: #10B981; color: #6EE7B7; }
+
+#spSoundDrawer { position: fixed; inset: 0; z-index: 7600; display: none; justify-content: flex-end; background: rgba(0,0,0,0.62); backdrop-filter: blur(4px); }
+#spSoundDrawer.show { display: flex; }
+
+.eng-grid { display: grid; grid-template-columns: 1fr; gap: 7px; }
+.eng-card { padding: 10px 12px; border-radius: 13px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.eng-card.on { background: rgba(56,189,248,0.16); border-color: #38BDF8; box-shadow: 0 0 14px rgba(56,189,248,0.22); }
+.eng-card b { font-size: 13px; display: block; color: var(--text); }
+.eng-card small { font-size: 11px; color: var(--muted); }
+.eng-badge { font-size: 10.5px; font-weight: 800; padding: 3px 8px; border-radius: 99px; background: rgba(255,255,255,0.08); color: var(--accent); flex-shrink: 0; }
+.eng-rev-btn { background: linear-gradient(135deg, #EF4444, #F97316) !important; color: #fff !important; font-weight: 900; touch-action: none; }
+.eng-rev-btn.revving { transform: scale(0.97); box-shadow: 0 0 22px rgba(239,68,68,0.65); }
+
+.sp-nav-arr { width: 42px !important; height: 42px !important; font-size: 26px !important; display: flex; align-items: center; justify-content: center; }
+#speedoOverlay.zen .sp-cluster-stage svg { max-width: none !important; max-height: none !important; width: 100% !important; height: 100% !important; }
