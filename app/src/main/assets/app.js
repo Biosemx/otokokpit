@@ -48,7 +48,7 @@ var radioItemsCache = [], activeRadioCat = 'tr';
 var ytItemsCache = [], localMediaCache = [], favItemsCache = [], phoneAppsCache = [];
 var activeVideoSource = null;
 
-var spMode = 0, spOpen = false, spDemoRunning = false, spDemoTimer = null, spDemoTick = 0;
+var spMode = 0, spOpen = false, spZen = false, spDemoRunning = false, spDemoTimer = null, spDemoTick = 0;
 var tripStats = { distKm: 0, sec: 0, maxSpd: 0, fuelL: 0, lastMs: Date.now() };
 
 const MODE_NAMES = [
