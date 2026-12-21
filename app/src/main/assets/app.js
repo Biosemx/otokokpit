@@ -766,28 +766,81 @@ function resetTripStats() { tripStats = { distKm: 0, sec: 0, maxSpd: 0, fuelL: 0
 function initSpeedoSwipe() {
   const zone = document.getElementById('spSwipeZone');
   if (!zone) return;
+
+  // Hayalet tıklama (ghost click) kalkanı: Tam ekrandan çıkarken alttaki kartlara basılmasını engeller
+  if (!window._kralGhostShieldReady) {
+    window._kralGhostShieldReady = true;
+    window._blockGhostClickUntil = 0;
+    document.addEventListener('click', e => {
+      if (Date.now() < (window._blockGhostClickUntil || 0)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  }
+
   let sx = 0, sy = 0, moved = false, lastActMs = 0;
-  const handleTap = (clientX) => {
+  const handleTap = (clientX, clientY) => {
     const now = Date.now();
-    if (now - lastActMs < 280) return;
+    if (now - lastActMs < 350) return;
     lastActMs = now;
+
     const rect = zone.getBoundingClientRect();
     const relX = (clientX - rect.left) / Math.max(1, rect.width);
+    const localY = clientY - rect.top;
+    const topStripPx = Math.max(76, Math.min(115, rect.height * 0.22));
+
+    if (spZen) {
+      // 1) En üst şerit (soldan sağa ~2 cm): seçenekli/özelleştirmeli kadran ekranına dön
+      if (localY <= topStripPx) {
+        window._blockGhostClickUntil = now + 450;
+        toggleSpeedoZen(false);
+        return;
+      }
+      // 2) Sol / sağ kenarlar: önceki / sonraki kadran
+      if (relX < 0.14) { stepSpeedoMode(-1); return; }
+      if (relX > 0.86) { stepSpeedoMode(1); return; }
+      // 3) Orta alan: hayalet tıklamayı engelleyerek temizce Ana Ekrana dön
+      window._blockGhostClickUntil = now + 500;
+      setTimeout(() => {
+        closeSpeedo();
+        goView('home');
+      }, 40);
+      return;
+    }
+
+    // Seçenekli (küçük) kadran ekranı — mevcut davranış aynen korundu
     if (relX < 0.14) { stepSpeedoMode(-1); return; }
     if (relX > 0.86) { stepSpeedoMode(1); return; }
-    if (spZen) { closeSpeedo(); goView('home'); }
-    else toggleSpeedoZen(true);
+    toggleSpeedoZen(true);
   };
-  zone.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; moved = false; }, { passive: true });
-  zone.addEventListener('touchmove', e => { if (Math.abs(e.touches[0].clientX - sx) > 14 || Math.abs(e.touches[0].clientY - sy) > 14) moved = true; }, { passive: true });
-  zone.addEventListener('touchend', e => {
-    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
-    if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy)) { stepSpeedoMode(dx < 0 ? 1 : -1); return; }
-    if (!moved && Math.abs(dx) < 18 && Math.abs(dy) < 18) handleTap(e.changedTouches[0].clientX);
+
+  zone.addEventListener('touchstart', e => {
+    sx = e.touches[0].clientX;
+    sy = e.touches[0].clientY;
+    moved = false;
   }, { passive: true });
+  zone.addEventListener('touchmove', e => {
+    if (Math.abs(e.touches[0].clientX - sx) > 14 || Math.abs(e.touches[0].clientY - sy) > 14) moved = true;
+  }, { passive: true });
+  zone.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - sx;
+    const dy = e.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy)) {
+      stepSpeedoMode(dx < 0 ? 1 : -1);
+      return;
+    }
+    if (!moved && Math.abs(dx) < 18 && Math.abs(dy) < 18) {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      handleTap(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+    }
+  }, { passive: false });
   zone.addEventListener('click', e => {
     if (e.target.closest('button')) return;
-    handleTap(e.clientX);
+    e.stopPropagation();
+    handleTap(e.clientX, e.clientY);
   });
 }
 
