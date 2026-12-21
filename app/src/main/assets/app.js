@@ -1160,24 +1160,39 @@ function toggleGaugeOpt(k) { gaugeCfgs[spMode][k] = !gaugeCfgs[spMode][k]; saveG
 function saveGaugeAsDefault() { saveGaugeConfigs(true); toast(`${MODE_NAMES[spMode]} varsayılan kaydedildi ⭐`); }
 function resetCurrentGaugeCfg() { gaugeCfgs[spMode] = Object.assign({}, GAUGE_DEFAULTS[spMode]); saveGaugeConfigs(true); renderGaugeCustomControls(); setSpeedoMode(spMode); toast('Kadran sıfırlandı'); }
 
-/* ============ 0ms WEB AUDIO SPOR MOTOR SESİ SENTEZLEYİCİ ============ */
+/* ============ 0ms FİZİKSEL YANMA DARBELİ SPOR MOTOR SESİ (V2) ============ */
 const ENGINE_PROFILES = [
-  { id: 'm3', name: 'BMW M3 E46 (S54)', desc: 'Metalik sıralı-6 çığlık', tag: 'I6', cyl: 6, r: [1, 1.5, 2.02], lfo: 0.5, filt: 720, drive: 2.2 },
-  { id: 'gt3', name: 'Porsche 911 GT3', desc: 'Yüksek devir Flat-6', tag: 'F6', cyl: 6, r: [1, 1.33, 2.0], lfo: 0.48, filt: 950, drive: 2.4 },
-  { id: 'amg', name: 'AMG V8 Biturbo', desc: 'Derin Amerikan-V8 gürleme', tag: 'V8', cyl: 8, r: [0.5, 1, 1.5], lfo: 0.25, filt: 460, drive: 3.2 },
-  { id: 'gtr', name: 'Nissan GT-R R35', desc: 'VR38 Twin-Turbo V6', tag: 'V6T', cyl: 6, r: [1, 1.49, 2.5], lfo: 0.35, filt: 640, drive: 2.8 },
-  { id: 'v10', name: 'Lamborghini V10', desc: 'Egzotik keskin V10 senfoni', tag: 'V10', cyl: 10, r: [1, 1.5, 2.01], lfo: 0.52, filt: 1120, drive: 2.1 },
-  { id: 'sti', name: 'Subaru WRX STI', desc: 'Karakteristik Boxer-4', tag: 'B4', cyl: 4, r: [0.5, 1, 1.48], lfo: 0.25, filt: 420, drive: 3.0 },
-  { id: 'i20n', name: 'Hyundai i20N', desc: 'WRC Ralli Turbo + Pops', tag: 'T4', cyl: 4, r: [1, 2.0, 2.98], lfo: 0.32, filt: 680, drive: 2.7 }
+  { id: 'amg', name: 'AMG V8 Biturbo', desc: 'Cross-plane derin V8 gürleme', tag: 'V8',
+    angles: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875], amps: [1.0, 0.56, 0.96, 0.52, 0.58, 1.0, 0.54, 0.94],
+    pulseMs: 11.5, pulseHz: 95, lpIdle: 210, lpMax: 680, peakHz: 140, peakDb: 9, bassDb: 11, drive: 2.2, roar: 0.34, turboMul: 0.55 },
+  { id: 'sti', name: 'Subaru WRX STI', desc: 'Eşit olmayan manifold Boxer-4', tag: 'B4',
+    angles: [0.0, 0.22, 0.53, 0.72], amps: [1.0, 0.78, 0.95, 0.74],
+    pulseMs: 14.0, pulseHz: 78, lpIdle: 190, lpMax: 620, peakHz: 120, peakDb: 10, bassDb: 11, drive: 2.4, roar: 0.30, turboMul: 0.85 },
+  { id: 'gtr', name: 'Nissan GT-R R35', desc: 'VR38 Twin-Turbo kalın V6', tag: 'V6T',
+    angles: [0.0, 0.16, 0.33, 0.50, 0.67, 0.84], amps: [1.0, 0.82, 0.96, 0.80, 0.98, 0.84],
+    pulseMs: 9.8, pulseHz: 118, lpIdle: 240, lpMax: 840, peakHz: 210, peakDb: 8, bassDb: 9, drive: 2.0, roar: 0.40, turboMul: 1.0 },
+  { id: 'm3', name: 'BMW M3 E46 (S54)', desc: 'Metalik sıralı-6 egzoz tınısı', tag: 'I6',
+    angles: [0, 1/6, 2/6, 3/6, 4/6, 5/6], amps: [1.0, 0.92, 0.98, 0.90, 0.96, 0.93],
+    pulseMs: 7.4, pulseHz: 165, lpIdle: 310, lpMax: 1150, peakHz: 560, peakDb: 10, bassDb: 5, drive: 2.8, roar: 0.32, turboMul: 0.0 },
+  { id: 'gt3', name: 'Porsche 911 GT3', desc: 'Sıkı atmosferik Flat-6', tag: 'F6',
+    angles: [0, 1/6, 2/6, 3/6, 4/6, 5/6], amps: [1.0, 0.78, 1.0, 0.78, 1.0, 0.78],
+    pulseMs: 6.5, pulseHz: 182, lpIdle: 340, lpMax: 1280, peakHz: 440, peakDb: 9, bassDb: 6, drive: 2.3, roar: 0.38, turboMul: 0.0 },
+  { id: 'v10', name: 'Lamborghini V10', desc: 'Odd-fire 54°/90° egzotik V10', tag: 'V10',
+    angles: [0, 0.075, 0.20, 0.275, 0.40, 0.475, 0.60, 0.675, 0.80, 0.875], amps: [1.0, 0.72, 0.96, 0.70, 0.98, 0.74, 0.95, 0.72, 0.97, 0.70],
+    pulseMs: 6.0, pulseHz: 205, lpIdle: 360, lpMax: 1320, peakHz: 390, peakDb: 11, bassDb: 6, drive: 2.5, roar: 0.36, turboMul: 0.0 },
+  { id: 'i20n', name: 'Hyundai i20N', desc: 'WRC Turbo-4 + sert patlama', tag: 'T4',
+    angles: [0, 0.25, 0.50, 0.75], amps: [1.0, 0.88, 0.97, 0.86],
+    pulseMs: 10.5, pulseHz: 112, lpIdle: 230, lpMax: 780, peakHz: 195, peakDb: 9, bassDb: 9, drive: 2.6, roar: 0.38, turboMul: 0.95 }
 ];
 
-var engCfg = { enabled: false, profile: 'amg', vol: 75, pops: true, turbo: true };
+var engCfg = { enabled: false, profile: 'amg', vol: 80, pops: true, turbo: true };
 var engCtx = null, engNodes = null, engRaf = null, engRevActive = false;
-var engTargetRpm = 850, engCurRpm = 850, engTargetThr = 0, engCurThr = 0, engTargetBoost = 0, engPrevThr = 0, engLastPopMs = 0, engNoiseBuf = null;
+var engTargetRpm = 850, engCurRpm = 850, engTargetThr = 0, engCurThr = 0, engTargetBoost = 0, engPrevThr = 0, engLastPopMs = 0;
+var engNoiseWhite = null, engNoiseBrown = null;
 
 function loadEngineSoundCfg() {
   const saved = jParse(localStorage.getItem('kral_eng_sound_cfg') || '{}', {});
-  engCfg = Object.assign({ enabled: false, profile: 'amg', vol: 75, pops: true, turbo: true }, saved);
+  engCfg = Object.assign({ enabled: false, profile: 'amg', vol: 80, pops: true, turbo: true }, saved);
   document.getElementById('spSoundBtn')?.classList.toggle('active', !!engCfg.enabled);
 }
 function saveEngineSoundCfg() { localStorage.setItem('kral_eng_sound_cfg', JSON.stringify(engCfg)); }
@@ -1235,14 +1250,69 @@ function stopRevTest() {
 
 function makeDriveCurve(k) {
   const n = 256, curve = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const x = (i * 2) / n - 1; curve[i] = ((3 + k) * x * 12 * (Math.PI / 180)) / (Math.PI + k * Math.abs(x)); }
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / n - 1;
+    curve[i] = Math.tanh(x * k) / Math.tanh(k);
+  }
   return curve;
 }
-function getNoiseBuffer(ctx) {
-  if (engNoiseBuf) return engNoiseBuf;
-  const len = ctx.sampleRate * 1.2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-  engNoiseBuf = buf; return buf;
+function ensureNoiseBuffers(ctx) {
+  if (!engNoiseWhite) {
+    const len = Math.floor(ctx.sampleRate * 1.5);
+    engNoiseWhite = ctx.createBuffer(1, len, ctx.sampleRate);
+    const dw = engNoiseWhite.getChannelData(0);
+    for (let i = 0; i < len; i++) dw[i] = Math.random() * 2 - 1;
+  }
+  if (!engNoiseBrown) {
+    const len = Math.floor(ctx.sampleRate * 2.0);
+    engNoiseBrown = ctx.createBuffer(1, len, ctx.sampleRate);
+    const db = engNoiseBrown.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      last = (last + 0.045 * w) / 1.045;
+      db[i] = last * 3.2;
+    }
+  }
+}
+
+// 4 tam 720° krank çevrimli gerçek yanma basıncı wavetable'ı (ref = 1200 RPM)
+function buildEngineCycleBuffer(ctx, p) {
+  const sr = ctx.sampleRate;
+  const cycles = 4;
+  const refRpm = 1200;
+  const cycleSec = 120 / refRpm; // 720° = 2 tur = 0.1s
+  const cycleLen = Math.round(sr * cycleSec);
+  const totalLen = cycleLen * cycles;
+  const buf = ctx.createBuffer(1, totalLen, sr);
+  const data = buf.getChannelData(0);
+
+  const pulseSamples = Math.max(120, Math.round((p.pulseMs / 1000) * sr));
+  const atk = Math.max(8, pulseSamples * 0.10);
+  const dec = Math.max(24, pulseSamples * 0.34);
+
+  for (let c = 0; c < cycles; c++) {
+    const cStart = c * cycleLen;
+    for (let j = 0; j < p.angles.length; j++) {
+      const jitter = (Math.random() - 0.5) * 0.008;
+      const amp = (p.amps[j] || 1) * (0.90 + Math.random() * 0.18);
+      const firePos = cStart + Math.floor(((p.angles[j] + jitter + 1) % 1) * cycleLen);
+      for (let d = 0; d < pulseSamples; d++) {
+        const idx = (firePos + d) % totalLen;
+        const env = (1 - Math.exp(-d / atk)) * Math.exp(-d / dec);
+        const phase = (2 * Math.PI * d * p.pulseHz) / sr;
+        // Asimetrik egzoz supabı patlama darbesi: güçlü alt vuruş + hafif ikinci harmonik + mikro doku
+        const wave = Math.sin(phase) + 0.38 * Math.sin(phase * 1.97 + 0.4) + 0.12 * (Math.random() * 2 - 1) * env;
+        data[idx] += wave * env * amp;
+      }
+    }
+  }
+
+  let peak = 0.001;
+  for (let i = 0; i < totalLen; i++) peak = Math.max(peak, Math.abs(data[i]));
+  const norm = 0.88 / peak;
+  for (let i = 0; i < totalLen; i++) data[i] *= norm;
+  return buf;
 }
 
 function startEngineAudio(rebuild) {
@@ -1253,39 +1323,99 @@ function startEngineAudio(rebuild) {
     if (engCtx.state === 'suspended') engCtx.resume().catch(() => {});
     if (engNodes && !rebuild) return;
     stopEngineAudioNodesOnly();
+    ensureNoiseBuffers(engCtx);
 
-    const p = ENGINE_PROFILES.find(x => x.id === engCfg.profile) || ENGINE_PROFILES[2];
+    const p = ENGINE_PROFILES.find(x => x.id === engCfg.profile) || ENGINE_PROFILES[0];
     const master = engCtx.createGain(); master.gain.value = engCfg.vol / 100;
-    const filt = engCtx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = p.filt; filt.Q.value = 3.2;
-    const shaper = engCtx.createWaveShaper(); shaper.curve = makeDriveCurve(p.drive * 12); shaper.oversample = '2x';
-    const preGain = engCtx.createGain(); preGain.gain.value = 0.25;
-    const lfo = engCtx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 18;
-    const lfoGain = engCtx.createGain(); lfoGain.gain.value = 0.08;
-    lfo.connect(lfoGain); lfoGain.connect(preGain.gain);
 
-    const oscs = p.r.map((ratio, idx) => {
-      const o = engCtx.createOscillator();
-      o.type = idx === 0 ? 'sawtooth' : idx === 1 ? 'triangle' : 'sawtooth';
-      o.frequency.value = 55 * ratio;
-      const g = engCtx.createGain(); g.gain.value = idx === 0 ? 0.45 : idx === 1 ? 0.30 : 0.20;
-      o.connect(g); g.connect(shaper); o.start();
-      return { o, ratio };
-    });
+    // 1) Ana 720° yanma darbesi döngüsü (tiz beep yok!)
+    const cycleSrc = engCtx.createBufferSource();
+    cycleSrc.buffer = buildEngineCycleBuffer(engCtx, p);
+    cycleSrc.loop = true;
+    cycleSrc.playbackRate.value = Math.max(0.4, engCurRpm / 1200);
 
-    const turboOsc = engCtx.createOscillator(); turboOsc.type = 'sine'; turboOsc.frequency.value = 1400;
-    const turboGain = engCtx.createGain(); turboGain.gain.value = 0;
-    turboOsc.connect(turboGain); turboGain.connect(master); turboOsc.start();
+    const shaper = engCtx.createWaveShaper();
+    shaper.curve = makeDriveCurve(p.drive);
+    shaper.oversample = '2x';
 
-    shaper.connect(filt); filt.connect(preGain); preGain.connect(master); master.connect(engCtx.destination);
-    lfo.start();
-    engNodes = { p, master, filt, preGain, lfo, oscs, turboOsc, turboGain };
+    const bassShelf = engCtx.createBiquadFilter();
+    bassShelf.type = 'lowshelf';
+    bassShelf.frequency.value = 95;
+    bassShelf.gain.value = p.bassDb;
+
+    const peakFilt = engCtx.createBiquadFilter();
+    peakFilt.type = 'peaking';
+    peakFilt.frequency.value = p.peakHz;
+    peakFilt.Q.value = 2.4;
+    peakFilt.gain.value = p.peakDb;
+
+    const lpFilt = engCtx.createBiquadFilter();
+    lpFilt.type = 'lowpass';
+    lpFilt.frequency.value = p.lpIdle;
+    lpFilt.Q.value = 1.6;
+
+    const engGain = engCtx.createGain();
+    engGain.gain.value = 0.55;
+
+    cycleSrc.connect(shaper);
+    shaper.connect(bassShelf);
+    bassShelf.connect(peakFilt);
+    peakFilt.connect(lpFilt);
+    lpFilt.connect(engGain);
+    engGain.connect(master);
+
+    // 2) Doğal hava emiş & egzoz akış gürlemesi (brown noise)
+    const roarSrc = engCtx.createBufferSource();
+    roarSrc.buffer = engNoiseBrown;
+    roarSrc.loop = true;
+    const roarFilt = engCtx.createBiquadFilter();
+    roarFilt.type = 'bandpass';
+    roarFilt.frequency.value = 180;
+    roarFilt.Q.value = 0.85;
+    const roarGain = engCtx.createGain();
+    roarGain.gain.value = 0.04;
+    roarSrc.connect(roarFilt);
+    roarFilt.connect(roarGain);
+    roarGain.connect(master);
+
+    // 3) Yumuşak turbo hava ıslığı (tiz sinüs değil, doğal filtrelenmiş hava!)
+    const turboSrc = engCtx.createBufferSource();
+    turboSrc.buffer = engNoiseWhite;
+    turboSrc.loop = true;
+    const turboFilt = engCtx.createBiquadFilter();
+    turboFilt.type = 'bandpass';
+    turboFilt.frequency.value = 1650;
+    turboFilt.Q.value = 9.0;
+    const turboGain = engCtx.createGain();
+    turboGain.gain.value = 0;
+    turboSrc.connect(turboFilt);
+    turboFilt.connect(turboGain);
+    turboGain.connect(master);
+
+    const comp = engCtx.createDynamicsCompressor();
+    comp.threshold.value = -10;
+    comp.ratio.value = 4;
+    master.connect(comp);
+    comp.connect(engCtx.destination);
+
+    cycleSrc.start();
+    roarSrc.start();
+    turboSrc.start();
+
+    engNodes = { p, master, comp, cycleSrc, lpFilt, peakFilt, engGain, roarFilt, roarGain, turboFilt, turboGain };
     if (!engRaf) engineLoop();
   } catch (e) { toast('Ses başlatılamadı'); }
 }
 
 function stopEngineAudioNodesOnly() {
   if (!engNodes) return;
-  try { engNodes.oscs.forEach(x => x.o.stop()); engNodes.lfo.stop(); engNodes.turboOsc.stop(); engNodes.master.disconnect(); } catch (e) {}
+  try {
+    engNodes.cycleSrc.stop();
+    engNodes.roarSrc?.stop?.();
+    engNodes.turboSrc?.stop?.();
+    engNodes.master.disconnect();
+    engNodes.comp.disconnect();
+  } catch (e) {}
   engNodes = null;
 }
 function stopEngineAudio() {
@@ -1295,21 +1425,30 @@ function stopEngineAudio() {
 
 function triggerExhaustPop(intensity) {
   if (!engCtx || !engNodes || !engCfg.pops) return;
+  ensureNoiseBuffers(engCtx);
   const t = engCtx.currentTime;
-  const src = engCtx.createBufferSource(); src.buffer = getNoiseBuffer(engCtx);
-  const bp = engCtx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 450 + Math.random() * 900; bp.Q.value = 1.4;
-  const g = engCtx.createGain(); g.gain.setValueAtTime(Math.min(0.9, 0.35 * intensity), t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08 + Math.random() * 0.07);
+  const src = engCtx.createBufferSource(); src.buffer = engNoiseWhite;
+  const bp = engCtx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 260 + Math.random() * 480; bp.Q.value = 1.1;
+  const g = engCtx.createGain();
+  g.gain.setValueAtTime(Math.min(0.85, 0.38 * intensity), t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.06 + Math.random() * 0.08);
   src.connect(bp); bp.connect(g); g.connect(engNodes.master);
   src.start(t); src.stop(t + 0.16);
 }
 function triggerBovHiss() {
-  if (!engCtx || !engNodes || !engCfg.turbo) return;
+  if (!engCtx || !engNodes || !engCfg.turbo || (engNodes.p.turboMul || 0) <= 0) return;
+  ensureNoiseBuffers(engCtx);
   const t = engCtx.currentTime;
-  const src = engCtx.createBufferSource(); src.buffer = getNoiseBuffer(engCtx);
-  const hp = engCtx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.setValueAtTime(3200, t); hp.frequency.exponentialRampToValueAtTime(1400, t + 0.32); hp.Q.value = 2.6;
-  const g = engCtx.createGain(); g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-  src.connect(hp); hp.connect(g); g.connect(engNodes.master);
-  src.start(t); src.stop(t + 0.36);
+  const src = engCtx.createBufferSource(); src.buffer = engNoiseWhite;
+  const bp = engCtx.createBiquadFilter(); bp.type = 'bandpass';
+  bp.frequency.setValueAtTime(2400, t);
+  bp.frequency.exponentialRampToValueAtTime(980, t + 0.34);
+  bp.Q.value = 2.8;
+  const g = engCtx.createGain();
+  g.gain.setValueAtTime(0.20 * engNodes.p.turboMul, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+  src.connect(bp); bp.connect(g); g.connect(engNodes.master);
+  src.start(t); src.stop(t + 0.38);
 }
 
 function feedEngineSample(s) {
@@ -1322,38 +1461,48 @@ function feedEngineSample(s) {
 function engineLoop() {
   if (!engCfg.enabled || !engNodes || !engCtx) { engRaf = null; return; }
   if (engRevActive) {
-    engTargetRpm = Math.min(6400, engTargetRpm + 210);
+    engTargetRpm = Math.min(6400, engTargetRpm + 215);
     engTargetThr = 100;
     engTargetBoost = Math.min(1.3, (engTargetRpm - 1200) / 3800);
   } else if (!spDemoRunning && Number(st.rpm || 0) < 250) {
-    engTargetRpm += (840 - engTargetRpm) * 0.12;
-    engTargetThr *= 0.85;
-    engTargetBoost *= 0.88;
+    engTargetRpm += (840 - engTargetRpm) * 0.11;
+    engTargetThr *= 0.84;
+    engTargetBoost *= 0.86;
   }
 
-  engCurRpm += (engTargetRpm - engCurRpm) * 0.28;
-  engCurThr += (engTargetThr - engCurThr) * 0.30;
+  engCurRpm += (engTargetRpm - engCurRpm) * 0.24;
+  engCurThr += (engTargetThr - engCurThr) * 0.28;
+  const rpmN = Math.min(1, Math.max(0, (engCurRpm - 750) / 5650));
+  const thrN = Math.min(1, Math.max(0, engCurThr / 100));
   const t = engCtx.currentTime, p = engNodes.p;
-  const baseHz = (engCurRpm / 60) * (p.cyl / 2);
 
-  engNodes.oscs.forEach(x => x.o.frequency.setTargetAtTime(Math.max(24, baseHz * x.ratio), t, 0.015));
-  engNodes.lfo.frequency.setTargetAtTime(Math.max(6, (engCurRpm / 60) * p.lfo * (p.cyl / 2)), t, 0.02);
-  const cutoff = p.filt + (engCurRpm / 6000) * 1900 + engCurThr * 12;
-  engNodes.filt.frequency.setTargetAtTime(cutoff, t, 0.02);
-  engNodes.preGain.gain.setTargetAtTime(0.16 + (engCurThr / 100) * 0.24 + (engCurRpm / 6500) * 0.12, t, 0.025);
+  // Gerçek devir oranı (1200 RPM = 1.0x)
+  engNodes.cycleSrc.playbackRate.setTargetAtTime(Math.max(0.45, Math.min(6.0, engCurRpm / 1200)), t, 0.022);
 
-  if (engCfg.turbo && engTargetBoost > 0.08) {
-    engNodes.turboOsc.frequency.setTargetAtTime(1250 + engTargetBoost * 2400, t, 0.03);
-    engNodes.turboGain.gain.setTargetAtTime(Math.min(0.06, engTargetBoost * 0.045), t, 0.04);
+  // Alçak-tok filtre ve egzoz borusu rezonansı (asla ciyaklamaz)
+  const lp = p.lpIdle + (p.lpMax - p.lpIdle) * (rpmN * 0.72 + thrN * 0.42);
+  engNodes.lpFilt.frequency.setTargetAtTime(lp, t, 0.03);
+  engNodes.peakFilt.frequency.setTargetAtTime(p.peakHz * (0.85 + rpmN * 0.75), t, 0.04);
+  engNodes.engGain.gain.setTargetAtTime(0.38 + thrN * 0.42 + rpmN * 0.18, t, 0.03);
+
+  // Hava emiş gürlemesi
+  engNodes.roarFilt.frequency.setTargetAtTime(140 + rpmN * 420 + thrN * 180, t, 0.04);
+  engNodes.roarGain.gain.setTargetAtTime(p.roar * (0.15 + thrN * 0.85) * (0.4 + rpmN * 0.6), t, 0.04);
+
+  // Çok yumuşak, gerçekçi turbo ıslığı
+  if (engCfg.turbo && p.turboMul > 0 && engTargetBoost > 0.22) {
+    const bN = Math.min(1, (engTargetBoost - 0.22) / 1.1);
+    engNodes.turboFilt.frequency.setTargetAtTime(1450 + bN * 1350, t, 0.04);
+    engNodes.turboGain.gain.setTargetAtTime(bN * 0.045 * p.turboMul, t, 0.05);
   } else {
     engNodes.turboGain.gain.setTargetAtTime(0, t, 0.06);
   }
 
   const now = performance.now();
-  if (engPrevThr - engTargetThr > 35 && engCurRpm > 2300) {
+  if (engPrevThr - engTargetThr > 32 && engCurRpm > 2300) {
     triggerBovHiss();
-    if (now - engLastPopMs > 120) { engLastPopMs = now; triggerExhaustPop(1.0); }
-  } else if (engCfg.pops && engCurRpm > 2600 && engTargetThr < 15 && now - engLastPopMs > 110 + Math.random() * 140) {
+    if (now - engLastPopMs > 110) { engLastPopMs = now; triggerExhaustPop(1.0); }
+  } else if (engCfg.pops && engCurRpm > 2600 && engTargetThr < 15 && now - engLastPopMs > 120 + Math.random() * 150) {
     engLastPopMs = now;
     triggerExhaustPop((engCurRpm - 2000) / 4000);
   }
