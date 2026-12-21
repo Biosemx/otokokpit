@@ -1160,7 +1160,7 @@ function toggleGaugeOpt(k) { gaugeCfgs[spMode][k] = !gaugeCfgs[spMode][k]; saveG
 function saveGaugeAsDefault() { saveGaugeConfigs(true); toast(`${MODE_NAMES[spMode]} varsayılan kaydedildi ⭐`); }
 function resetCurrentGaugeCfg() { gaugeCfgs[spMode] = Object.assign({}, GAUGE_DEFAULTS[spMode]); saveGaugeConfigs(true); renderGaugeCustomControls(); setSpeedoMode(spMode); toast('Kadran sıfırlandı'); }
 
-/* ============ 0ms FİZİKSEL YANMA DARBELİ SPOR MOTOR SESİ (V2) ============ */
+/* ============ GERÇEK KAYIT + V2 FİZİKSEL SPOR MOTOR SESİ ============ */
 const ENGINE_PROFILES = [
   { id: 'amg', name: 'AMG V8 Biturbo', desc: 'Cross-plane derin V8 gürleme', tag: 'V8',
     angles: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875], amps: [1.0, 0.56, 0.96, 0.52, 0.58, 1.0, 0.54, 0.94],
@@ -1185,15 +1185,34 @@ const ENGINE_PROFILES = [
     pulseMs: 10.5, pulseHz: 112, lpIdle: 230, lpMax: 780, peakHz: 195, peakDb: 9, bassDb: 9, drive: 2.6, roar: 0.38, turboMul: 0.95 }
 ];
 
+var realEnginePacks = [], realBufCache = {};
 var engCfg = { enabled: false, profile: 'amg', vol: 80, pops: true, turbo: true };
 var engCtx = null, engNodes = null, engRaf = null, engRevActive = false;
 var engTargetRpm = 850, engCurRpm = 850, engTargetThr = 0, engCurThr = 0, engTargetBoost = 0, engPrevThr = 0, engLastPopMs = 0;
 var engNoiseWhite = null, engNoiseBrown = null;
 
+async function loadRealEnginePacks() {
+  try {
+    const res = await fetch('/sounds/index.json', { cache: 'no-store' });
+    if (!res.ok) return;
+    const j = await res.json();
+    realEnginePacks = (j && Array.isArray(j.packs)) ? j.packs.filter(p => p.files && p.files.length) : [];
+    if (realEnginePacks.length) {
+      const saved = jParse(localStorage.getItem('kral_eng_sound_cfg') || '{}', {});
+      if (!saved.profile) {
+        engCfg.profile = 'real:' + realEnginePacks[0].id;
+        saveEngineSoundCfg();
+      }
+      if (document.getElementById('spSoundDrawer')?.classList.contains('show')) renderEngineSoundUI();
+    }
+  } catch (e) {}
+}
+
 function loadEngineSoundCfg() {
   const saved = jParse(localStorage.getItem('kral_eng_sound_cfg') || '{}', {});
   engCfg = Object.assign({ enabled: false, profile: 'amg', vol: 80, pops: true, turbo: true }, saved);
   document.getElementById('spSoundBtn')?.classList.toggle('active', !!engCfg.enabled);
+  loadRealEnginePacks();
 }
 function saveEngineSoundCfg() { localStorage.setItem('kral_eng_sound_cfg', JSON.stringify(engCfg)); }
 
@@ -1214,15 +1233,20 @@ function renderEngineSoundUI() {
   const sl = document.getElementById('engVolSlider'); if (sl) sl.value = engCfg.vol;
   setTxt('engVolVal', engCfg.vol);
   const grid = document.getElementById('engProfileGrid');
-  if (grid) {
-    grid.innerHTML = ENGINE_PROFILES.map(p => `<button class="eng-card${engCfg.profile === p.id ? ' on' : ''}" onclick="selectEngineProfile('${p.id}')"><div><b>${esc(p.name)}</b><small>${esc(p.desc)}</small></div><span class="eng-badge">${p.tag}</span></button>`).join('');
-  }
+  if (!grid) return;
+
+  const realHtml = realEnginePacks.map(p => {
+    const pid = 'real:' + p.id;
+    return `<button class="eng-card${engCfg.profile === pid ? ' on' : ''}" onclick="selectEngineProfile('${esc(pid)}')"><div><b>${esc(p.name)}</b><small>${p.files.length} gerçek kayıt döngüsü</small></div><span class="eng-badge" style="background:rgba(16,185,129,0.22);color:#6EE7B7">GERÇEK</span></button>`;
+  }).join('');
+  const synthHtml = ENGINE_PROFILES.map(p => `<button class="eng-card${engCfg.profile === p.id ? ' on' : ''}" onclick="selectEngineProfile('${p.id}')"><div><b>${esc(p.name)}</b><small>${esc(p.desc)}</small></div><span class="eng-badge">${p.tag}</span></button>`).join('');
+  grid.innerHTML = realHtml + synthHtml;
 }
 function toggleEngOpt(k) {
   engCfg[k] = !engCfg[k];
   saveEngineSoundCfg();
   renderEngineSoundUI();
-  if (k === 'enabled') { if (engCfg.enabled) startEngineAudio(); else stopEngineAudio(); }
+  if (k === 'enabled') { if (engCfg.enabled) startEngineAudio(true); else stopEngineAudio(); }
 }
 function setEngVol(v) {
   engCfg.vol = Math.max(0, Math.min(100, Number(v) || 0));
@@ -1241,7 +1265,7 @@ function startRevTest() {
   engRevActive = true;
   document.getElementById('engRevBtn')?.classList.add('revving');
   if (!engCfg.enabled) { engCfg.enabled = true; saveEngineSoundCfg(); renderEngineSoundUI(); }
-  startEngineAudio();
+  startEngineAudio(false);
 }
 function stopRevTest() {
   engRevActive = false;
@@ -1250,10 +1274,7 @@ function stopRevTest() {
 
 function makeDriveCurve(k) {
   const n = 256, curve = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = (i * 2) / n - 1;
-    curve[i] = Math.tanh(x * k) / Math.tanh(k);
-  }
+  for (let i = 0; i < n; i++) { const x = (i * 2) / n - 1; curve[i] = Math.tanh(x * k) / Math.tanh(k); }
   return curve;
 }
 function ensureNoiseBuffers(ctx) {
@@ -1268,29 +1289,16 @@ function ensureNoiseBuffers(ctx) {
     engNoiseBrown = ctx.createBuffer(1, len, ctx.sampleRate);
     const db = engNoiseBrown.getChannelData(0);
     let last = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      last = (last + 0.045 * w) / 1.045;
-      db[i] = last * 3.2;
-    }
+    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.045 * w) / 1.045; db[i] = last * 3.2; }
   }
 }
 
-// 4 tam 720° krank çevrimli gerçek yanma basıncı wavetable'ı (ref = 1200 RPM)
 function buildEngineCycleBuffer(ctx, p) {
-  const sr = ctx.sampleRate;
-  const cycles = 4;
-  const refRpm = 1200;
-  const cycleSec = 120 / refRpm; // 720° = 2 tur = 0.1s
-  const cycleLen = Math.round(sr * cycleSec);
-  const totalLen = cycleLen * cycles;
-  const buf = ctx.createBuffer(1, totalLen, sr);
-  const data = buf.getChannelData(0);
-
+  const sr = ctx.sampleRate, cycles = 4, refRpm = 1200;
+  const cycleLen = Math.round(sr * (120 / refRpm)), totalLen = cycleLen * cycles;
+  const buf = ctx.createBuffer(1, totalLen, sr), data = buf.getChannelData(0);
   const pulseSamples = Math.max(120, Math.round((p.pulseMs / 1000) * sr));
-  const atk = Math.max(8, pulseSamples * 0.10);
-  const dec = Math.max(24, pulseSamples * 0.34);
-
+  const atk = Math.max(8, pulseSamples * 0.10), dec = Math.max(24, pulseSamples * 0.34);
   for (let c = 0; c < cycles; c++) {
     const cStart = c * cycleLen;
     for (let j = 0; j < p.angles.length; j++) {
@@ -1301,18 +1309,102 @@ function buildEngineCycleBuffer(ctx, p) {
         const idx = (firePos + d) % totalLen;
         const env = (1 - Math.exp(-d / atk)) * Math.exp(-d / dec);
         const phase = (2 * Math.PI * d * p.pulseHz) / sr;
-        // Asimetrik egzoz supabı patlama darbesi: güçlü alt vuruş + hafif ikinci harmonik + mikro doku
-        const wave = Math.sin(phase) + 0.38 * Math.sin(phase * 1.97 + 0.4) + 0.12 * (Math.random() * 2 - 1) * env;
-        data[idx] += wave * env * amp;
+        data[idx] += (Math.sin(phase) + 0.38 * Math.sin(phase * 1.97 + 0.4) + 0.12 * (Math.random() * 2 - 1) * env) * env * amp;
       }
     }
   }
-
-  let peak = 0.001;
-  for (let i = 0; i < totalLen; i++) peak = Math.max(peak, Math.abs(data[i]));
-  const norm = 0.88 / peak;
-  for (let i = 0; i < totalLen; i++) data[i] *= norm;
+  let peak = 0.001; for (let i = 0; i < totalLen; i++) peak = Math.max(peak, Math.abs(data[i]));
+  const norm = 0.88 / peak; for (let i = 0; i < totalLen; i++) data[i] *= norm;
   return buf;
+}
+
+async function startRealEnginePack(pack) {
+  try {
+    setTxt('engStatSub', `${pack.name} yükleniyor...`);
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!engCtx) engCtx = new AC();
+    if (engCtx.state === 'suspended') await engCtx.resume().catch(() => {});
+    ensureNoiseBuffers(engCtx);
+
+    const decoded = [];
+    for (const f of pack.files) {
+      let ab = realBufCache[f.path];
+      if (!ab) {
+        const resp = await fetch('/sounds/' + f.path.split('/').map(encodeURIComponent).join('/'));
+        if (!resp.ok) continue;
+        const raw = await resp.arrayBuffer();
+        ab = await engCtx.decodeAudioData(raw.slice(0));
+        realBufCache[f.path] = ab;
+      }
+      decoded.push({ rpm: f.rpm || 3000, buffer: ab, name: f.name });
+    }
+    if (!decoded.length) {
+      toast('Gerçek kayıt yüklenemedi, sentetik moda geçildi');
+      startSynthEngine(ENGINE_PROFILES[0]);
+      return;
+    }
+
+    stopEngineAudioNodesOnly();
+    decoded.sort((a, b) => a.rpm - b.rpm);
+
+    const master = engCtx.createGain(); master.gain.value = engCfg.vol / 100;
+    const lpFilt = engCtx.createBiquadFilter(); lpFilt.type = 'lowpass'; lpFilt.frequency.value = 3200; lpFilt.Q.value = 0.7;
+    const comp = engCtx.createDynamicsCompressor(); comp.threshold.value = -8; comp.ratio.value = 3.5;
+
+    const layers = decoded.map(d => {
+      const src = engCtx.createBufferSource();
+      src.buffer = d.buffer;
+      src.loop = true;
+      src.playbackRate.value = Math.max(0.55, Math.min(2.2, engCurRpm / d.rpm));
+      const g = engCtx.createGain(); g.gain.value = 0;
+      src.connect(g); g.connect(lpFilt);
+      src.start();
+      return { src, gain: g, rpm: d.rpm };
+    });
+
+    lpFilt.connect(master); master.connect(comp); comp.connect(engCtx.destination);
+    engNodes = { mode: 'real', pack, layers, lpFilt, master, comp, turboMul: 0.7 };
+    setTxt('engStatSub', `GERÇEK: ${pack.name}`);
+    if (!engRaf) engineLoop();
+  } catch (e) {
+    toast('Ses yükleme hatası, sentetik yedek açıldı');
+    startSynthEngine(ENGINE_PROFILES[0]);
+  }
+}
+
+function startSynthEngine(p) {
+  stopEngineAudioNodesOnly();
+  ensureNoiseBuffers(engCtx);
+  const master = engCtx.createGain(); master.gain.value = engCfg.vol / 100;
+
+  const cycleSrc = engCtx.createBufferSource();
+  cycleSrc.buffer = buildEngineCycleBuffer(engCtx, p);
+  cycleSrc.loop = true;
+  cycleSrc.playbackRate.value = Math.max(0.4, engCurRpm / 1200);
+
+  const shaper = engCtx.createWaveShaper(); shaper.curve = makeDriveCurve(p.drive); shaper.oversample = '2x';
+  const bassShelf = engCtx.createBiquadFilter(); bassShelf.type = 'lowshelf'; bassShelf.frequency.value = 95; bassShelf.gain.value = p.bassDb;
+  const peakFilt = engCtx.createBiquadFilter(); peakFilt.type = 'peaking'; peakFilt.frequency.value = p.peakHz; peakFilt.Q.value = 2.4; peakFilt.gain.value = p.peakDb;
+  const lpFilt = engCtx.createBiquadFilter(); lpFilt.type = 'lowpass'; lpFilt.frequency.value = p.lpIdle; lpFilt.Q.value = 1.6;
+  const engGain = engCtx.createGain(); engGain.gain.value = 0.55;
+  cycleSrc.connect(shaper); shaper.connect(bassShelf); bassShelf.connect(peakFilt); peakFilt.connect(lpFilt); lpFilt.connect(engGain); engGain.connect(master);
+
+  const roarSrc = engCtx.createBufferSource(); roarSrc.buffer = engNoiseBrown; roarSrc.loop = true;
+  const roarFilt = engCtx.createBiquadFilter(); roarFilt.type = 'bandpass'; roarFilt.frequency.value = 180; roarFilt.Q.value = 0.85;
+  const roarGain = engCtx.createGain(); roarGain.gain.value = 0.04;
+  roarSrc.connect(roarFilt); roarFilt.connect(roarGain); roarGain.connect(master);
+
+  const turboSrc = engCtx.createBufferSource(); turboSrc.buffer = engNoiseWhite; turboSrc.loop = true;
+  const turboFilt = engCtx.createBiquadFilter(); turboFilt.type = 'bandpass'; turboFilt.frequency.value = 1650; turboFilt.Q.value = 9.0;
+  const turboGain = engCtx.createGain(); turboGain.gain.value = 0;
+  turboSrc.connect(turboFilt); turboFilt.connect(turboGain); turboGain.connect(master);
+
+  const comp = engCtx.createDynamicsCompressor(); comp.threshold.value = -10; comp.ratio.value = 4;
+  master.connect(comp); comp.connect(engCtx.destination);
+  cycleSrc.start(); roarSrc.start(); turboSrc.start();
+
+  engNodes = { mode: 'synth', p, master, comp, cycleSrc, roarSrc, turboSrc, lpFilt, peakFilt, engGain, roarFilt, roarGain, turboFilt, turboGain, turboMul: p.turboMul };
+  if (!engRaf) engineLoop();
 }
 
 function startEngineAudio(rebuild) {
@@ -1322,97 +1414,22 @@ function startEngineAudio(rebuild) {
     if (!engCtx) engCtx = new AC();
     if (engCtx.state === 'suspended') engCtx.resume().catch(() => {});
     if (engNodes && !rebuild) return;
-    stopEngineAudioNodesOnly();
-    ensureNoiseBuffers(engCtx);
 
+    if (engCfg.profile && engCfg.profile.startsWith('real:')) {
+      const pid = engCfg.profile.slice(5);
+      const pack = realEnginePacks.find(x => x.id === pid);
+      if (pack) { startRealEnginePack(pack); return; }
+    }
     const p = ENGINE_PROFILES.find(x => x.id === engCfg.profile) || ENGINE_PROFILES[0];
-    const master = engCtx.createGain(); master.gain.value = engCfg.vol / 100;
-
-    // 1) Ana 720° yanma darbesi döngüsü (tiz beep yok!)
-    const cycleSrc = engCtx.createBufferSource();
-    cycleSrc.buffer = buildEngineCycleBuffer(engCtx, p);
-    cycleSrc.loop = true;
-    cycleSrc.playbackRate.value = Math.max(0.4, engCurRpm / 1200);
-
-    const shaper = engCtx.createWaveShaper();
-    shaper.curve = makeDriveCurve(p.drive);
-    shaper.oversample = '2x';
-
-    const bassShelf = engCtx.createBiquadFilter();
-    bassShelf.type = 'lowshelf';
-    bassShelf.frequency.value = 95;
-    bassShelf.gain.value = p.bassDb;
-
-    const peakFilt = engCtx.createBiquadFilter();
-    peakFilt.type = 'peaking';
-    peakFilt.frequency.value = p.peakHz;
-    peakFilt.Q.value = 2.4;
-    peakFilt.gain.value = p.peakDb;
-
-    const lpFilt = engCtx.createBiquadFilter();
-    lpFilt.type = 'lowpass';
-    lpFilt.frequency.value = p.lpIdle;
-    lpFilt.Q.value = 1.6;
-
-    const engGain = engCtx.createGain();
-    engGain.gain.value = 0.55;
-
-    cycleSrc.connect(shaper);
-    shaper.connect(bassShelf);
-    bassShelf.connect(peakFilt);
-    peakFilt.connect(lpFilt);
-    lpFilt.connect(engGain);
-    engGain.connect(master);
-
-    // 2) Doğal hava emiş & egzoz akış gürlemesi (brown noise)
-    const roarSrc = engCtx.createBufferSource();
-    roarSrc.buffer = engNoiseBrown;
-    roarSrc.loop = true;
-    const roarFilt = engCtx.createBiquadFilter();
-    roarFilt.type = 'bandpass';
-    roarFilt.frequency.value = 180;
-    roarFilt.Q.value = 0.85;
-    const roarGain = engCtx.createGain();
-    roarGain.gain.value = 0.04;
-    roarSrc.connect(roarFilt);
-    roarFilt.connect(roarGain);
-    roarGain.connect(master);
-
-    // 3) Yumuşak turbo hava ıslığı (tiz sinüs değil, doğal filtrelenmiş hava!)
-    const turboSrc = engCtx.createBufferSource();
-    turboSrc.buffer = engNoiseWhite;
-    turboSrc.loop = true;
-    const turboFilt = engCtx.createBiquadFilter();
-    turboFilt.type = 'bandpass';
-    turboFilt.frequency.value = 1650;
-    turboFilt.Q.value = 9.0;
-    const turboGain = engCtx.createGain();
-    turboGain.gain.value = 0;
-    turboSrc.connect(turboFilt);
-    turboFilt.connect(turboGain);
-    turboGain.connect(master);
-
-    const comp = engCtx.createDynamicsCompressor();
-    comp.threshold.value = -10;
-    comp.ratio.value = 4;
-    master.connect(comp);
-    comp.connect(engCtx.destination);
-
-    cycleSrc.start();
-    roarSrc.start();
-    turboSrc.start();
-
-    engNodes = { p, master, comp, cycleSrc, lpFilt, peakFilt, engGain, roarFilt, roarGain, turboFilt, turboGain };
-    if (!engRaf) engineLoop();
+    startSynthEngine(p);
   } catch (e) { toast('Ses başlatılamadı'); }
 }
 
 function stopEngineAudioNodesOnly() {
   if (!engNodes) return;
   try {
-    engNodes.cycleSrc.stop();
-    engNodes.roarSrc?.stop?.();
-    engNodes.turboSrc?.stop?.();
+    if (engNodes.mode === 'real') engNodes.layers.forEach(l => l.src.stop());
+    else { engNodes.cycleSrc.stop(); engNodes.roarSrc.stop(); engNodes.turboSrc.stop(); }
     engNodes.master.disconnect();
     engNodes.comp.disconnect();
   } catch (e) {}
@@ -1436,7 +1453,7 @@ function triggerExhaustPop(intensity) {
   src.start(t); src.stop(t + 0.16);
 }
 function triggerBovHiss() {
-  if (!engCtx || !engNodes || !engCfg.turbo || (engNodes.p.turboMul || 0) <= 0) return;
+  if (!engCtx || !engNodes || !engCfg.turbo || (engNodes.turboMul || 0) <= 0) return;
   ensureNoiseBuffers(engCtx);
   const t = engCtx.currentTime;
   const src = engCtx.createBufferSource(); src.buffer = engNoiseWhite;
@@ -1445,7 +1462,7 @@ function triggerBovHiss() {
   bp.frequency.exponentialRampToValueAtTime(980, t + 0.34);
   bp.Q.value = 2.8;
   const g = engCtx.createGain();
-  g.gain.setValueAtTime(0.20 * engNodes.p.turboMul, t);
+  g.gain.setValueAtTime(0.18 * engNodes.turboMul, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
   src.connect(bp); bp.connect(g); g.connect(engNodes.master);
   src.start(t); src.stop(t + 0.38);
@@ -1461,41 +1478,60 @@ function feedEngineSample(s) {
 function engineLoop() {
   if (!engCfg.enabled || !engNodes || !engCtx) { engRaf = null; return; }
   if (engRevActive) {
-    engTargetRpm = Math.min(6400, engTargetRpm + 215);
+    engTargetRpm = Math.min(6800, engTargetRpm + 215);
     engTargetThr = 100;
     engTargetBoost = Math.min(1.3, (engTargetRpm - 1200) / 3800);
   } else if (!spDemoRunning && Number(st.rpm || 0) < 250) {
-    engTargetRpm += (840 - engTargetRpm) * 0.11;
+    engTargetRpm += (850 - engTargetRpm) * 0.11;
     engTargetThr *= 0.84;
     engTargetBoost *= 0.86;
   }
 
   engCurRpm += (engTargetRpm - engCurRpm) * 0.24;
   engCurThr += (engTargetThr - engCurThr) * 0.28;
-  const rpmN = Math.min(1, Math.max(0, (engCurRpm - 750) / 5650));
+  const rpmN = Math.min(1, Math.max(0, (engCurRpm - 750) / 6050));
   const thrN = Math.min(1, Math.max(0, engCurThr / 100));
-  const t = engCtx.currentTime, p = engNodes.p;
+  const t = engCtx.currentTime;
 
-  // Gerçek devir oranı (1200 RPM = 1.0x)
-  engNodes.cycleSrc.playbackRate.setTargetAtTime(Math.max(0.45, Math.min(6.0, engCurRpm / 1200)), t, 0.022);
-
-  // Alçak-tok filtre ve egzoz borusu rezonansı (asla ciyaklamaz)
-  const lp = p.lpIdle + (p.lpMax - p.lpIdle) * (rpmN * 0.72 + thrN * 0.42);
-  engNodes.lpFilt.frequency.setTargetAtTime(lp, t, 0.03);
-  engNodes.peakFilt.frequency.setTargetAtTime(p.peakHz * (0.85 + rpmN * 0.75), t, 0.04);
-  engNodes.engGain.gain.setTargetAtTime(0.38 + thrN * 0.42 + rpmN * 0.18, t, 0.03);
-
-  // Hava emiş gürlemesi
-  engNodes.roarFilt.frequency.setTargetAtTime(140 + rpmN * 420 + thrN * 180, t, 0.04);
-  engNodes.roarGain.gain.setTargetAtTime(p.roar * (0.15 + thrN * 0.85) * (0.4 + rpmN * 0.6), t, 0.04);
-
-  // Çok yumuşak, gerçekçi turbo ıslığı
-  if (engCfg.turbo && p.turboMul > 0 && engTargetBoost > 0.22) {
-    const bN = Math.min(1, (engTargetBoost - 0.22) / 1.1);
-    engNodes.turboFilt.frequency.setTargetAtTime(1450 + bN * 1350, t, 0.04);
-    engNodes.turboGain.gain.setTargetAtTime(bN * 0.045 * p.turboMul, t, 0.05);
+  if (engNodes.mode === 'real') {
+    const layers = engNodes.layers;
+    if (layers.length === 1) {
+      const l = layers[0];
+      l.src.playbackRate.setTargetAtTime(Math.max(0.55, Math.min(2.2, engCurRpm / l.rpm)), t, 0.025);
+      l.gain.gain.setTargetAtTime(0.65 + thrN * 0.35, t, 0.03);
+    } else {
+      let lo = 0, hi = layers.length - 1;
+      for (let i = 0; i < layers.length - 1; i++) {
+        if (engCurRpm >= layers[i].rpm && engCurRpm <= layers[i + 1].rpm) { lo = i; hi = i + 1; break; }
+      }
+      if (engCurRpm < layers[0].rpm) { lo = 0; hi = 0; }
+      else if (engCurRpm > layers[layers.length - 1].rpm) { lo = layers.length - 1; hi = lo; }
+      const frac = lo === hi ? 0 : (engCurRpm - layers[lo].rpm) / Math.max(1, layers[hi].rpm - layers[lo].rpm);
+      layers.forEach((l, idx) => {
+        let w = 0;
+        if (idx === lo && idx === hi) w = 1;
+        else if (idx === lo) w = Math.cos(frac * Math.PI * 0.5);
+        else if (idx === hi) w = Math.sin(frac * Math.PI * 0.5);
+        l.gain.gain.setTargetAtTime(w * (0.62 + thrN * 0.38), t, 0.035);
+        l.src.playbackRate.setTargetAtTime(Math.max(0.55, Math.min(2.2, engCurRpm / l.rpm)), t, 0.025);
+      });
+    }
+    engNodes.lpFilt.frequency.setTargetAtTime(1600 + thrN * 4200 + rpmN * 2400, t, 0.04);
   } else {
-    engNodes.turboGain.gain.setTargetAtTime(0, t, 0.06);
+    const p = engNodes.p;
+    engNodes.cycleSrc.playbackRate.setTargetAtTime(Math.max(0.45, Math.min(6.0, engCurRpm / 1200)), t, 0.022);
+    engNodes.lpFilt.frequency.setTargetAtTime(p.lpIdle + (p.lpMax - p.lpIdle) * (rpmN * 0.72 + thrN * 0.42), t, 0.03);
+    engNodes.peakFilt.frequency.setTargetAtTime(p.peakHz * (0.85 + rpmN * 0.75), t, 0.04);
+    engNodes.engGain.gain.setTargetAtTime(0.38 + thrN * 0.42 + rpmN * 0.18, t, 0.03);
+    engNodes.roarFilt.frequency.setTargetAtTime(140 + rpmN * 420 + thrN * 180, t, 0.04);
+    engNodes.roarGain.gain.setTargetAtTime(p.roar * (0.15 + thrN * 0.85) * (0.4 + rpmN * 0.6), t, 0.04);
+    if (engCfg.turbo && p.turboMul > 0 && engTargetBoost > 0.22) {
+      const bN = Math.min(1, (engTargetBoost - 0.22) / 1.1);
+      engNodes.turboFilt.frequency.setTargetAtTime(1450 + bN * 1350, t, 0.04);
+      engNodes.turboGain.gain.setTargetAtTime(bN * 0.045 * p.turboMul, t, 0.05);
+    } else {
+      engNodes.turboGain.gain.setTargetAtTime(0, t, 0.06);
+    }
   }
 
   const now = performance.now();
@@ -1507,6 +1543,6 @@ function engineLoop() {
     triggerExhaustPop((engCurRpm - 2000) / 4000);
   }
   engPrevThr = engTargetThr;
-  setTxt('engStatSub', `${Math.round(engCurRpm)} RPM • Gaz %${Math.round(engCurThr)}`);
+  setTxt('engStatSub', `${engNodes.mode === 'real' ? 'GERÇEK • ' : ''}${Math.round(engCurRpm)} RPM • Gaz %${Math.round(engCurThr)}`);
   engRaf = requestAnimationFrame(engineLoop);
 }
