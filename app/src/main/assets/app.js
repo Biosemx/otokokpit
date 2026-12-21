@@ -197,7 +197,23 @@ async function initApp() {
 }
 
 window.onAndroidReady = function () { pollState(); };
+window.onAndroidReady = function () { pollState(); };
 
+window.kralGoHomeFromHost = function () {
+  if (document.querySelector('.video-stage.fs')) setVideoFullscreen(false);
+  closeSpeedo();
+  closeFullPlayer();
+  closeModal();
+  goView('home');
+};
+function scrollViewBox(dir) {
+  const vb = document.getElementById('viewBox');
+  if (!vb) return;
+  const step = Math.max(160, Math.round(vb.clientHeight * 0.68));
+  vb.scrollBy({ top: dir * step, behavior: 'smooth' });
+}
+
+window.kokpitBack = function () {
 window.kokpitBack = function () {
   if (document.querySelector('.video-stage.fs')) { setVideoFullscreen(false); return true; }
   if (document.getElementById('modalBg')?.classList.contains('show')) { closeModal(); return true; }
