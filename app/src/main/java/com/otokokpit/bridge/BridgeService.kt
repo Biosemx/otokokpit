@@ -499,7 +499,26 @@ class BridgeService : Service() {
                 val query = if (qIdx >= 0) parseQuery(fullPath.substring(qIdx + 1)) else emptyMap()
                 val out = s.getOutputStream()
 
-                when (path) {
+                if (path.startsWith("/sounds/")) {
+                    val name = URLDecoder.decode(path.removePrefix("/sounds/"), "UTF-8")
+                    if (!name.contains("..") && !name.startsWith("/")) {
+                        val mime = when {
+                            name.endsWith(".json", true) -> "application/json; charset=utf-8"
+                            name.endsWith(".wav", true) -> "audio/wav"
+                            name.endsWith(".ogg", true) -> "audio/ogg"
+                            name.endsWith(".opus", true) -> "audio/ogg; codecs=opus"
+                            name.endsWith(".m4a", true) -> "audio/mp4"
+                            else -> "audio/mpeg"
+                        }
+                        try {
+                            writeResponse(out, "200 OK", mime, assets.open("sounds/$name").readBytes())
+                        } catch (_: Exception) {
+                            writeResponse(out, "404 Not Found", "text/plain", "Not Found".toByteArray())
+                        }
+                    } else {
+                        writeResponse(out, "403 Forbidden", "text/plain", "Forbidden".toByteArray())
+                    }
+                } else when (path) {
                     "/", "/index.html" -> { markCockpitBeat(); writeResponse(out, "200 OK", "text/html; charset=utf-8", assets.open("index.html").readBytes()) }
                     "/style.css" -> writeResponse(out, "200 OK", "text/css; charset=utf-8", assets.open("style.css").readBytes())
                     "/settings.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("settings.js").readBytes())
