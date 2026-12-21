@@ -10,27 +10,43 @@ object HlsProxy {
     private const val UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    private fun openFollowingRedirects(startUrl: String): Pair<HttpURLConnection, String> {
+    private fun openFollowingRedirects(startUrl: String, withReferer: Boolean): Pair<HttpURLConnection, String> {
         var current = startUrl
         for (i in 0 until 6) {
-            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+            val u = URL(current)
+            val conn = (u.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 7000
                 readTimeout = 12000
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", UA)
                 setRequestProperty("Accept", "*/*")
+                if (withReferer) {
+                    val origin = "${u.protocol}://${u.host}"
+                    setRequestProperty("Referer", "$origin/")
+                    setRequestProperty("Origin", origin)
+                }
             }
             val code = conn.responseCode
             if (code in 301..308) {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (loc.isNullOrBlank()) throw RuntimeException("Redirect boş ($code)")
-                current = URL(URL(current), loc).toString()
+                current = URL(u, loc).toString()
                 continue
             }
             return Pair(conn, current)
         }
         throw RuntimeException("Çok fazla yönlendirme")
+    }
+
+    private fun openSmart(startUrl: String): Pair<HttpURLConnection, String> {
+        val (c1, u1) = openFollowingRedirects(startUrl, withReferer = false)
+        val code1 = c1.responseCode
+        if (code1 == 401 || code1 == 403) {
+            try { c1.disconnect() } catch (_: Exception) {}
+            return openFollowingRedirects(startUrl, withReferer = true)
+        }
+        return Pair(c1, u1)
     }
 
     private fun proxyUrl(absUrl: String): String =
@@ -52,7 +68,7 @@ object HlsProxy {
         }
         var conn: HttpURLConnection? = null
         try {
-            val (opened, finalUrl) = openFollowingRedirects(targetUrl)
+            val (opened, finalUrl) = openSmart(targetUrl)
             conn = opened
             val code = conn.responseCode
             if (code !in 200..299) {
