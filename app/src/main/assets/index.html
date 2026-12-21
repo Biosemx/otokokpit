@@ -116,7 +116,7 @@
   </main>
 </div>
 
-<!-- 6 Modlu Getz OBD2 Dijital Gösterge Kokpiti -->
+<!-- 6 Modlu Yeni Fotogerçekçi Dijital Gösterge Kokpiti -->
 <div id="speedoOverlay">
   <div id="spMapBg" class="sp-map-bg"></div>
 
@@ -126,9 +126,10 @@
       <span id="spClock" class="sp-clock">--:--</span>
       <span id="spGps" class="sp-gps">KONUM BEKLENİYOR</span>
     </div>
-    <div id="spTopCenterTitle" class="sp-center-title">HYUNDAI DİJİTAL</div>
+    <div id="spTopCenterTitle" class="sp-center-title"></div>
     <div class="sp-top-right">
       <button id="spTestGasBtn" class="sp-reset sp-test-btn" onclick="toggleGaugeDemo()">▶ Test</button>
+      <button id="spSoundBtn" class="sp-reset sp-sound-btn" onclick="openEngineSound()">🔊 Motor Sesi</button>
       <button class="sp-reset sp-cust-btn" onclick="openGaugeCustom()">🎨 Özelleştir</button>
       <button class="sp-reset" onclick="resetTripStats()">🔄</button>
       <span id="spMotorPill" class="sp-pill">Motor Kapalı</span>
@@ -150,7 +151,7 @@
       <span id="spDot5" class="sp-dot" onclick="setSpeedoMode(5)"></span>
       <button class="sp-nav-arr" onclick="stepSpeedoMode(1)">›</button>
     </div>
-    <div id="spModeHint" class="sp-mode-hint">1 / 6 • Hyundai Dijital Cyan</div>
+    <div id="spModeHint" class="sp-mode-hint">1 / 6 • Neon Mavi V12</div>
   </div>
 
   <div class="sp-media" style="z-index:2">
@@ -169,7 +170,7 @@
   <div id="spCustomDrawer" onclick="if(event.target.id==='spCustomDrawer')closeGaugeCustom()">
     <div class="sp-cd-panel">
       <div class="sp-cd-hdr">
-        <div><div class="sp-cd-title">🎨 Kadranı Özelleştir</div><div id="spCdSub" class="sp-cd-sub">Hyundai Dijital</div></div>
+        <div><div class="sp-cd-title">🎨 Kadranı Özelleştir</div><div id="spCdSub" class="sp-cd-sub">Neon Mavi V12</div></div>
         <button class="back-btn" onclick="closeGaugeCustom()">✕</button>
       </div>
       <div class="sp-cd-body">
@@ -188,6 +189,34 @@
         <button class="s-btn" onclick="saveGaugeAsDefault()">⭐ Varsayılan</button>
         <button class="s-btn" onclick="resetCurrentGaugeCfg()">↺ Sıfırla</button>
         <button class="p-btn" onclick="closeGaugeCustom()">✓ Bitti</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="spSoundDrawer" onclick="if(event.target.id==='spSoundDrawer')closeEngineSound()">
+    <div class="sp-cd-panel">
+      <div class="sp-cd-hdr">
+        <div><div class="sp-cd-title">🔊 Spor Motor Sesi</div><div id="engStatSub" class="sp-cd-sub">OBD2 RPM + Gaz + Turbo</div></div>
+        <button class="back-btn" onclick="closeEngineSound()">✕</button>
+      </div>
+      <div class="sp-cd-body">
+        <div class="gc-tog-row"><span>Motor Sesi Aktif</span><button id="engTogOn" class="tog" onclick="toggleEngOpt('enabled')"></button></div>
+        <div class="gc-group">
+          <div class="gc-lbl">Ses Seviyesi (<span id="engVolVal">75</span>%)</div>
+          <input id="engVolSlider" type="range" min="0" max="100" value="75" oninput="setEngVol(this.value)" style="width:100%;accent-color:var(--accent)">
+        </div>
+        <div class="gc-group">
+          <div class="gc-lbl">Spor Araç Motor Profili</div>
+          <div id="engProfileGrid" class="eng-grid"></div>
+        </div>
+        <div class="gc-group">
+          <div class="gc-tog-row"><span>Egzoz Patlama (Pops &amp; Bangs)</span><button id="engTogPops" class="tog on" onclick="toggleEngOpt('pops')"></button></div>
+          <div class="gc-tog-row"><span>Turbo Çuff / Wastegate Sesi</span><button id="engTogTurbo" class="tog on" onclick="toggleEngOpt('turbo')"></button></div>
+        </div>
+      </div>
+      <div class="sp-cd-foot">
+        <button id="engRevBtn" class="p-btn eng-rev-btn" onpointerdown="startRevTest()" onpointerup="stopRevTest()" onpointerleave="stopRevTest()" onpointercancel="stopRevTest()">🔥 Basılı Tut: Gaz Ver</button>
+        <button class="s-btn" style="flex:0 0 auto" onclick="closeEngineSound()">✓ Bitti</button>
       </div>
     </div>
   </div>
