@@ -1,5 +1,6 @@
 package com.otokokpit.bridge
 
+import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -22,12 +23,14 @@ class OtoMediaBrowserService : MediaBrowserServiceCompat() {
     private lateinit var artBitmap: Bitmap
     private val handler = Handler(Looper.getMainLooper())
     private var lastStationId = "powerturk"
+    private var lastMetaKey = ""
+    private var lastStateCode = -1
 
     private val refresher = object : Runnable {
         override fun run() {
-            pushSessionUpdate()
+            pushSessionUpdate(force = false)
             notifyChildrenChanged("obd")
-            handler.postDelayed(this, 2500L)
+            handler.postDelayed(this, 3000L)
         }
     }
 
@@ -40,7 +43,17 @@ class OtoMediaBrowserService : MediaBrowserServiceCompat() {
         }
 
         artBitmap = buildCardBitmap()
+        val openPending = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
         session = MediaSessionCompat(this, "OtoKokpitMedia").apply {
+            setSessionActivity(openPending)
             setCallback(sessionCallback)
             isActive = true
         }
@@ -48,14 +61,14 @@ class OtoMediaBrowserService : MediaBrowserServiceCompat() {
 
         BridgeService.carUiInvalidator = {
             handler.post {
-                pushSessionUpdate()
+                pushSessionUpdate(force = true)
                 notifyChildrenChanged("root")
                 notifyChildrenChanged("radios")
                 notifyChildrenChanged("obd")
             }
         }
-        pushSessionUpdate()
-        handler.postDelayed(refresher, 2500L)
+        pushSessionUpdate(force = true)
+        handler.postDelayed(refresher, 3000L)
     }
 
     override fun onDestroy() {
@@ -78,7 +91,7 @@ class OtoMediaBrowserService : MediaBrowserServiceCompat() {
         val items = mutableListOf<MediaBrowserCompat.MediaItem>()
         when (parentId) {
             "root" -> {
-                items.add(browsable("radios", "📻 Radyolar (15 Kanal)", "Popüler Türk radyoları"))
+                items.add(browsable("radios", "📻 Radyolar (${BridgeService.radioStationsSnapshot.size} Kanal)", "Popüler Türk radyoları"))
                 items.add(browsable("obd", "🚗 Canlı Araç & Getz OBD2", "Su: ${BridgeService.coolantTemp}°C • Hız: ${BridgeService.speed} km/h"))
                 items.add(playable("action_scan", "🔍 Getz Arıza Tara (03/07)", BridgeService.diagMessageText))
                 items.add(playable("action_demo", "🧪 Demo Modunu Aç / Kapat", BridgeService.obdStatusText))
@@ -132,58 +145,87 @@ class OtoMediaBrowserService : MediaBrowserServiceCompat() {
         return MediaBrowserCompat.MediaItem(desc, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE)
     }
 
-    private fun pushSessionUpdate() {
+    private fun pushSessionUpdate(force: Boolean) {
+        if (!session.isActive) session.isActive = true
+
         val playing = BridgeService.radioPlayingFlag
+        val activeId = BridgeService.activeRadioIdText.ifEmpty { "kral_live" }
+        val activeName = BridgeService.activeRadioNameText
         val temp = BridgeService.coolantTemp
         val spd = BridgeService.speed
         val rpm = BridgeService.rpm
         val volt = "%.1f".format(Locale.US, BridgeService.voltage)
 
-        val title = if (playing) BridgeService.activeRadioNameText else "OtoKokpit • Su $temp°C | $spd km/h"
-        val artist = "Su:$temp°C  •  ${spd}km/h  •  ${rpm}rpm  •  ${volt}V"
+        val title = if (activeName.isNotBlank() && activeName != "Seçilmedi") {
+            activeName
+        } else {
+            "KRAL • Su $temp°C | $spd km/h"
+        }
+        val subtitle = if (playing) {
+            "CANLI • Su:$temp°C • ${spd}km/h • ${volt}V"
+        } else {
+            "Su:$temp°C • ${spd}km/h • ${rpm}rpm • ${volt}V"
+        }
         val album = "Getz 1.5 VGT • ${BridgeService.cityName}"
 
-        val meta = MediaMetadataCompat.Builder()
-            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
-            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
-            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, album)
-            .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artBitmap)
-            .build()
-        session.setMetadata(meta)
+        val metaKey = "$activeId|$title|$subtitle|$album"
+        if (force || metaKey != lastMetaKey) {
+            lastMetaKey = metaKey
+            val meta = MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, activeId)
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, subtitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, album)
+                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, title)
+                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, subtitle)
+                .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_DESCRIPTION, album)
+                .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artBitmap)
+                .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, artBitmap)
+                .build()
+            session.setMetadata(meta)
+        }
 
         val stateCode = if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
-        val pb = PlaybackStateCompat.Builder()
-            .setActions(
-                PlaybackStateCompat.ACTION_PLAY or
-                    PlaybackStateCompat.ACTION_PAUSE or
-                    PlaybackStateCompat.ACTION_PLAY_PAUSE or
-                    PlaybackStateCompat.ACTION_STOP or
-                    PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
-                    PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
-                    PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or
-                    PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
-            )
-            .setState(stateCode, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
-            .addCustomAction("CUSTOM_SCAN", "Arıza Tara", R.drawable.ic_obd_gauge)
-            .addCustomAction("CUSTOM_DEMO", "Demo Aç/Kapa", R.drawable.ic_obd_gauge)
-            .build()
-        session.setPlaybackState(pb)
+        if (force || stateCode != lastStateCode) {
+            lastStateCode = stateCode
+            val pb = PlaybackStateCompat.Builder()
+                .setActions(
+                    PlaybackStateCompat.ACTION_PREPARE or
+                        PlaybackStateCompat.ACTION_PLAY or
+                        PlaybackStateCompat.ACTION_PAUSE or
+                        PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                        PlaybackStateCompat.ACTION_STOP or
+                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                        PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+                        PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or
+                        PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
+                )
+                .setState(stateCode, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, if (playing) 1.0f else 0.0f)
+                .addCustomAction("CUSTOM_SCAN", "Arıza Tara", R.drawable.ic_obd_gauge)
+                .addCustomAction("CUSTOM_DEMO", "Demo Aç/Kapa", R.drawable.ic_obd_gauge)
+                .build()
+            session.setPlaybackState(pb)
+        }
     }
 
     private val sessionCallback = object : MediaSessionCompat.Callback() {
+        override fun onPrepare() {
+            pushSessionUpdate(force = true)
+        }
+
         override fun onPlay() {
             BridgeService.playRadioFromCar(lastStationId)
-            pushSessionUpdate()
+            pushSessionUpdate(force = true)
         }
 
         override fun onPause() {
             BridgeService.stopRadioFromCar()
-            pushSessionUpdate()
+            pushSessionUpdate(force = true)
         }
 
         override fun onStop() {
             BridgeService.stopRadioFromCar()
-            pushSessionUpdate()
+            pushSessionUpdate(force = true)
         }
 
         override fun onSkipToNext() = skipStation(1)
@@ -201,7 +243,7 @@ class OtoMediaBrowserService : MediaBrowserServiceCompat() {
                 }
                 id.startsWith("obd:") -> notifyChildrenChanged("obd")
             }
-            pushSessionUpdate()
+            pushSessionUpdate(force = true)
         }
 
         override fun onPlayFromSearch(query: String?, extras: Bundle?) {
@@ -212,7 +254,7 @@ class OtoMediaBrowserService : MediaBrowserServiceCompat() {
             if (match != null) {
                 lastStationId = match.id
                 BridgeService.playRadioFromCar(match.id)
-                pushSessionUpdate()
+                pushSessionUpdate(force = true)
             }
         }
 
@@ -221,7 +263,7 @@ class OtoMediaBrowserService : MediaBrowserServiceCompat() {
                 "CUSTOM_SCAN" -> BridgeService.triggerScanFromCar()
                 "CUSTOM_DEMO" -> BridgeService.toggleDemoFromCar()
             }
-            pushSessionUpdate()
+            pushSessionUpdate(force = true)
         }
     }
 
@@ -234,27 +276,34 @@ class OtoMediaBrowserService : MediaBrowserServiceCompat() {
         val next = list[nextIdx]
         lastStationId = next.id
         BridgeService.playRadioFromCar(next.id)
-        pushSessionUpdate()
+        pushSessionUpdate(force = true)
     }
 
     private fun buildCardBitmap(): Bitmap {
         val bmp = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.parseColor("#0F172A"))
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#2563EB")
+        c.drawColor(Color.parseColor("#07090E"))
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#D9B45B")
+            style = Paint.Style.STROKE
+            strokeWidth = 10f
+        }
+        c.drawCircle(128f, 128f, 102f, ring)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#111827")
             style = Paint.Style.FILL
         }
-        c.drawCircle(128f, 128f, 92f, p)
+        c.drawCircle(128f, 128f, 94f, fill)
         val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 46f
+            color = Color.parseColor("#D9B45B")
+            textSize = 52f
             textAlign = Paint.Align.CENTER
             isFakeBoldText = true
         }
-        c.drawText("OBD2", 128f, 120f, tp)
-        tp.textSize = 26f
-        c.drawText("GETZ", 128f, 162f, tp)
+        c.drawText("KRAL", 128f, 128f, tp)
+        tp.color = Color.parseColor("#94A3B8")
+        tp.textSize = 22f
+        c.drawText("GETZ 1.5 VGT", 128f, 166f, tp)
         return bmp
     }
 }
