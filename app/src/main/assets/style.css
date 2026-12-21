@@ -314,3 +314,36 @@ body.is-phone #btnSpeedoHdr { display:none !important; }
   .eq-box { grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
   .sp-media-prog { display:none; }
 }
+/* ============ SAF KADRAN / ZEN TAM EKRAN MODU ============ */
+#speedoOverlay.zen {
+  padding: 0 !important;
+  justify-content: center !important;
+  background: #020307;
+}
+#speedoOverlay.zen .sp-top,
+#speedoOverlay.zen .sp-dots-wrap,
+#speedoOverlay.zen .sp-media {
+  display: none !important;
+}
+#speedoOverlay.zen .sp-body {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+#speedoOverlay.zen .sp-cluster-stage {
+  width: 100%;
+  height: 100%;
+}
+#speedoOverlay.zen .sp-cluster-stage svg {
+  max-width: none !important;
+  max-height: none !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Geniş ekranda Android Auto sağ üst ev butonu ile çakışmasın */
+@media (min-width: 720px) {
+  #speedoOverlay .sp-top {
+    padding-right: 68px;
+  }
+}
