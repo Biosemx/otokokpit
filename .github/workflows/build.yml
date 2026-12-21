@@ -18,6 +18,102 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Gercek Spor Arac Motor Seslerini Otomatik Indir
+        run: |
+          mkdir -p app/src/main/assets/sounds
+          if git clone --depth 1 https://github.com/justinagaudelli-eng/supercar-engine-sound.git /tmp/engine_packs; then
+            if [ -d "/tmp/engine_packs/public/samples" ]; then
+              SRC="/tmp/engine_packs/public/samples"
+            else
+              SRC="/tmp/engine_packs"
+            fi
+            find "$SRC" -type f \( -iname "*.wav" -o -iname "*.mp3" -o -iname "*.ogg" -o -iname "*.m4a" -o -iname "*.opus" -o -iname "CREDITS.md" \) -exec bash -c '
+              src_root="$1"; shift; dst_root="$1"; shift
+              for f in "$@"; do
+                rel="${f#$src_root/}"
+                mkdir -p "$dst_root/$(dirname "$rel")"
+                cp "$f" "$dst_root/$rel"
+              done
+            ' _ "$SRC" "app/src/main/assets/sounds" {} +
+            echo "Ses paketleri kopyalandi:"
+            find app/src/main/assets/sounds -type f -exec ls -lh {} \;
+          else
+            echo "UYARI: Motor ses reposu indirilemedi, V2 sentetik motor sesi yedek olarak kullanilacak."
+          fi
+
+          python3 - <<'PY'
+          import os, json, re
+
+          root = "app/src/main/assets/sounds"
+          exts = (".wav", ".mp3", ".ogg", ".m4a", ".opus")
+          packs = {}
+
+          def guess_rpm(rel):
+              low = rel.lower()
+              m = re.search(r'(\d{3,5})\s*rpm', low)
+              if m:
+                  v = int(m.group(1))
+                  if 400 <= v <= 12000:
+                      return v
+              m2 = re.search(r'[-_](\d{4})(?:[-_.]|$)', low)
+              if m2:
+                  v = int(m2.group(1))
+                  if 600 <= v <= 10000:
+                      return v
+              if "idle" in low or "rolanti" in low:
+                  return 900
+              if "low" in low or "cruise" in low:
+                  return 2200
+              if "mid" in low:
+                  return 4000
+              if "high" in low or "hard" in low or "accel" in low:
+                  return 5600
+              if "red" in low or "max" in low or "top" in low:
+                  return 7000
+              return None
+
+          def pretty(s):
+              s = re.sub(r'[-_]+', ' ', s).strip()
+              keep = {"v6","v8","v10","v12","gt3","rs","amg","bmw","m3","gtr","r35","sti","i20","f6","911"}
+              return " ".join(w.upper() if w.lower() in keep else w.capitalize() for w in s.split())
+
+          for dirpath, _, files in os.walk(root):
+              for fn in sorted(files):
+                  if not fn.lower().endswith(exts):
+                      continue
+                  full = os.path.join(dirpath, fn)
+                  rel = os.path.relpath(full, root).replace("\\", "/")
+                  parts = rel.split("/")
+                  if len(parts) > 1:
+                      pack_id = parts[0]
+                  else:
+                      base = os.path.splitext(fn)[0]
+                      pack_id = re.sub(r'[-_]?(idle|low|mid|high|redline|accel|decel|\d+rpm|\d{4}).*$', '', base, flags=re.I)
+                  pack_id = re.sub(r'[^a-zA-Z0-9_-]+', '_', pack_id).strip('_').lower() or "supercar"
+                  if pack_id not in packs:
+                      packs[pack_id] = {"id": pack_id, "name": pretty(pack_id), "files": []}
+                  packs[pack_id]["files"].append({"path": rel, "name": fn, "rpm": guess_rpm(rel)})
+
+          out_packs = []
+          for p in packs.values():
+              fs = p["files"]
+              if any(x["rpm"] is None for x in fs):
+                  if len(fs) == 1:
+                      fs[0]["rpm"] = 3000
+                  else:
+                      for idx, x in enumerate(fs):
+                          if x["rpm"] is None:
+                              x["rpm"] = round(1000 + (idx / max(1, len(fs) - 1)) * 5200)
+              fs.sort(key=lambda x: x["rpm"])
+              out_packs.append(p)
+
+          with open(os.path.join(root, "index.json"), "w", encoding="utf-8") as f:
+              json.dump({"packs": out_packs}, f, ensure_ascii=False, indent=2)
+
+          print(f"Olusturulan gercek arac paketi sayisi: {len(out_packs)}")
+          print(json.dumps({"packs": out_packs}, ensure_ascii=False, indent=2))
+          PY
+
       - name: Android SDK Lisanslarini Onayla
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME" -name sdkmanager 2>/dev/null | head -n 1)
