@@ -178,15 +178,23 @@ class WakeWordEngine(
             val shortBuf = ShortArray(512)
             var peakRms = 0.0
             var lastResetMs = System.currentTimeMillis()
+            var lastGateCheckMs = 0L
+            var gateAllowed = false
 
             while (shouldRun.get()) {
-                if (paused.get() || isMuted()) {
+                val gateNow = System.currentTimeMillis()
+                if (gateNow - lastGateCheckMs >= 500L) {
+                    lastGateCheckMs = gateNow
+                    gateAllowed = BridgeService.shouldListenForWakeWord(context)
+                }
+
+                if (paused.get() || isMuted() || !gateAllowed) {
                     if (recorder != null) {
                         releaseRecorder()
                         recognizer.reset()
                         peakRms = 0.0
                     }
-                    Thread.sleep(40)
+                    Thread.sleep(250)
                     continue
                 }
 
@@ -211,7 +219,7 @@ class WakeWordEngine(
                 }
 
                 val read = try { recorder?.read(shortBuf, 0, shortBuf.size) ?: -1 } catch (_: Exception) { -1 }
-                if (paused.get() || isMuted()) {
+                if (paused.get() || isMuted() || !gateAllowed) {
                     releaseRecorder()
                     continue
                 }
