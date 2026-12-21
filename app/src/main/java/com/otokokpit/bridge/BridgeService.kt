@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.location.Location
 import android.media.AudioManager
 import android.net.Uri
@@ -40,6 +41,8 @@ class BridgeService : Service() {
         @Volatile var activeInstance: BridgeService? = null
         @Volatile var carUiInvalidator: (() -> Unit)? = null
         @Volatile var isRunning = false
+        @Volatile var uiForeground = false
+        @Volatile var lastCockpitBeatMs = 0L
         @Volatile var obdStatusText = "Bekleniyor"
         @Volatile var coolantTemp = 0
         @Volatile var speed = 0
@@ -61,6 +64,43 @@ class BridgeService : Service() {
         @Volatile var weatherFeelsText = "--"
         @Volatile var weatherWindText = "--"
         @Volatile var weatherDescText = "Bekleniyor..."
+
+        fun markCockpitBeat() {
+            lastCockpitBeatMs = System.currentTimeMillis()
+        }
+
+        fun shouldListenForWakeWord(ctx: Context): Boolean {
+            try {
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                if (am != null) {
+                    val mode = am.mode
+                    if (mode == AudioManager.MODE_RINGTONE ||
+                        mode == AudioManager.MODE_IN_CALL ||
+                        mode == AudioManager.MODE_IN_COMMUNICATION
+                    ) {
+                        return false
+                    }
+                }
+            } catch (_: Exception) {}
+
+            // 1) KRAL telefon uygulaması ön planda açıkken
+            if (uiForeground) return true
+
+            // 2) Android Auto (KRAL Tam Ekran) veya web kokpiti aktifken (/api/state nabzı)
+            if (System.currentTimeMillis() - lastCockpitBeatMs < 15_000L) return true
+
+            // 3) Android Auto araç modu aktifken
+            try {
+                val uim = ctx.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+                if (uim?.currentModeType == Configuration.UI_MODE_TYPE_CAR) return true
+            } catch (_: Exception) {}
+
+            // 4) OBD2 (Vgate) aktif bağlıyken (demo modu hariç)
+            val st = obdStatusText.lowercase(Locale("tr", "TR"))
+            if (st.contains("bağlı") && !st.contains("değil") && !st.contains("demo")) return true
+
+            return false
+        }
 
         fun notifyCarUiChanged() { carUiInvalidator?.invoke() }
         fun triggerScanFromCar() { DiagLogger.log("OBD", "Arıza tarama istendi"); activeInstance?.obd?.requestDiag("SCAN", false) }
@@ -357,6 +397,7 @@ class BridgeService : Service() {
         diagLogger.write("SERVİS", "KRAL servisi durduruldu")
         if (prefs.getBoolean("auto_park", true) && mwv.hasRealGps) saveParkingLocation()
         if (prefs.getBoolean("farewell_notif", true)) sendFarewellNotification()
+        uiForeground = false; lastCockpitBeatMs = 0L
         activeInstance = null; alive.set(false); isRunning = false
         try { serverSocket?.close() } catch (_: Exception) {}
         drivingCoach.stop(); eqManager.release(); obd.stop(); mwv.destroy(); pool.shutdownNow()
@@ -459,11 +500,11 @@ class BridgeService : Service() {
                 val out = s.getOutputStream()
 
                 when (path) {
-                    "/", "/index.html" -> writeResponse(out, "200 OK", "text/html; charset=utf-8", assets.open("index.html").readBytes())
+                    "/", "/index.html" -> { markCockpitBeat(); writeResponse(out, "200 OK", "text/html; charset=utf-8", assets.open("index.html").readBytes()) }
                     "/style.css" -> writeResponse(out, "200 OK", "text/css; charset=utf-8", assets.open("style.css").readBytes())
                     "/settings.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("settings.js").readBytes())
                     "/app.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("app.js").readBytes())
-                    "/api/state" -> { syncStats(); writeJson(out, buildStateJson()) }
+                    "/api/state" -> { markCockpitBeat(); syncStats(); writeJson(out, buildStateJson()) }
                     "/api/action/ack" -> { mwv.clearPendingActions(); writeJsonOk(out) }
                     "/api/prefs/get" -> writeJson(out, buildPrefsJson())
                     "/api/prefs/set" -> { applyPrefsJson(bodyStr); writeJsonOk(out) }
