@@ -413,7 +413,13 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        BridgeService.uiForeground = true
+        BridgeService.markCockpitBeat()
+    }
     override fun onPause() {
+        BridgeService.uiForeground = false
         super.onPause()
         try { CookieManager.getInstance().flush() } catch (_: Exception) {}
     }
@@ -451,6 +457,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        BridgeService.uiForeground = false
         isDestroyedFlag = true
         mainHandler.removeCallbacksAndMessages(null)
         try { CookieManager.getInstance().flush() } catch (_: Exception) {}
