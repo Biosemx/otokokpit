@@ -366,3 +366,11 @@ body.is-phone #btnSpeedoHdr { display:none !important; }
 
 .sp-nav-arr { width: 42px !important; height: 42px !important; font-size: 26px !important; display: flex; align-items: center; justify-content: center; }
 #speedoOverlay.zen .sp-cluster-stage svg { max-width: none !important; max-height: none !important; width: 100% !important; height: 100% !important; }
+
+/* ============ AA ÜST BAR BOŞLUĞU + SOL DOCK MİNİ TV ============ */
+body:not(.is-phone) #hdr { padding-right: 74px; }
+#ldArt.tv-dock-active { position: relative; padding: 0; background: #000; border-color: var(--accent); cursor: pointer; }
+#ldArt .video-stage { margin: 0 !important; width: 100%; height: 100%; border: none; border-radius: 15px; display: flex; flex-direction: column; }
+#ldArt .video-stage video { width: 100%; height: 100%; max-height: none; object-fit: cover; border-radius: 15px; }
+#ldArt .video-stage .video-bar { display: none; }
+#ldArt .video-stage.fs .video-bar { display: flex; }
