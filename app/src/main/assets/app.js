@@ -46,7 +46,7 @@ var lastTvActionId = Number(localStorage.getItem('kral_ack_tv') || '0');
 var tvChannelsCache = [], tvCustomM3uCache = [], tvGroupsCache = [], activeTvGroup = null;
 var radioItemsCache = [], activeRadioCat = 'tr';
 var ytItemsCache = [], localMediaCache = [], favItemsCache = [], phoneAppsCache = [];
-var activeVideoSource = null;
+var activeVideoSource = null, videoUserPaused = false;
 
 var spMode = 0, spOpen = false, spZen = false, spDemoRunning = false, spDemoTimer = null, spDemoTick = 0;
 var idleSpeedoTimer = null, _isPhoneClient = false;
@@ -184,6 +184,7 @@ async function initApp() {
 
   initSpeedoSwipe();
   initViewSwipeNav();
+  window.addEventListener('resize', () => { if (activeVideoSource) attachActiveVideoToCurrentSlot(); });
   updateClockAndGreet();
   setInterval(updateClockAndGreet, 10000);
   goView('home');
@@ -207,10 +208,11 @@ window.kralGoHomeFromHost = function () {
 };
 
 function scrollViewBox(dir) {
-  const vb = document.getElementById('viewBox');
-  if (!vb) return;
-  const step = Math.max(160, Math.round(vb.clientHeight * 0.68));
-  vb.scrollBy({ top: dir * step, behavior: 'smooth' });
+  const tvGrid = curView === 'tv' ? document.getElementById('tvGrid') : null;
+  const target = (tvGrid && tvGrid.scrollHeight > tvGrid.clientHeight + 4) ? tvGrid : document.getElementById('viewBox');
+  if (!target) return;
+  const step = Math.max(160, Math.round(target.clientHeight * 0.68));
+  target.scrollBy({ top: dir * step, behavior: 'smooth' });
 }
 
 window.kokpitBack = function () {
@@ -283,10 +285,10 @@ function runUiCmd(cmd) {
   if (!cmd) return;
   if (cmd === 'video_fullscreen') { window._wantVideoFullscreenUntil = Date.now() + 6000; setVideoFullscreen(true); return; }
   if (cmd === 'video_exit_fullscreen') { window._wantVideoFullscreenUntil = 0; setVideoFullscreen(false); return; }
-  if (cmd === 'video_pause') { document.getElementById('kralVid')?.pause(); return; }
-  if (cmd === 'video_play') { document.getElementById('kralVid')?.play?.()?.catch?.(() => {}); return; }
+  if (cmd === 'video_pause') { videoUserPaused = true; document.getElementById('kralVid')?.pause(); syncVideoPlayUi(); return; }
+  if (cmd === 'video_play') { videoUserPaused = false; document.getElementById('kralVid')?.play?.()?.catch?.(() => {}); syncVideoPlayUi(); return; }
   if (cmd === 'tv_audio_only') { switchTvAudioOnly(); return; }
-  if (cmd === 'close_video') { closeActiveVideo(); return; }
+  if (cmd === 'close_video') { closeActiveVideo(true); return; }
   if (cmd === 'open_speedo') { closeModal(); closeFullPlayer(); openSpeedo(true); return; }
   if (cmd === 'close_speedo') { closeSpeedo(); return; }
   if (cmd === 'speedo_next') { if (!spOpen) openSpeedo(true); stepSpeedoMode(1); return; }
@@ -331,42 +333,38 @@ async function applyLiveState(s) {
   const wIco = document.getElementById('wIco');
   if (wIco) { const wc = Number(s.weatherCode || 0); wIco.textContent = wc === 0 ? '☀️' : wc <= 3 ? '⛅' : wc <= 48 ? '🌫️' : wc <= 67 ? '🌧️' : wc <= 77 ? '❄️' : '⛈️'; }
 
-  const hasMedia = (s.activeMediaType && s.activeMediaType !== 'none') || s.radioPlaying;
-  const title = s.activeRadioName && s.activeRadioName !== 'Seçilmedi' ? s.activeRadioName : 'Seçilmedi';
-  const sub = s.activeMediaSub || (s.radioPlaying ? 'Canlı Yayın' : 'Duraklatıldı');
+  const hasMedia = (s.activeMediaType && s.activeMediaType !== 'none') || s.radioPlaying || !!activeVideoSource;
+  const title = activeVideoSource?.title || (s.activeRadioName && s.activeRadioName !== 'Seçilmedi' ? s.activeRadioName : 'Seçilmedi');
+  const isPlayingNow = activeVideoSource ? !videoUserPaused : !!s.radioPlaying;
+  const sub = s.activeMediaSub || (isPlayingNow ? 'Canlı Yayın' : 'Duraklatıldı');
 
   const hmb = document.getElementById('hdrMediaBar');
   if (hmb) {
-    hmb.classList.toggle('show', !!hasMedia); setTxt('hdrMediaTitle', title); setTxt('hdrPlayBtn', s.radioPlaying ? '⏸' : '▶');
-    const hw = document.getElementById('hdrAudioWave'); if (hw) { hw.style.display = cfgGet('hdrWave', true) ? 'flex' : 'none'; hw.classList.toggle('paused', !s.radioPlaying); }
+    hmb.classList.toggle('show', !!hasMedia); setTxt('hdrMediaTitle', title); setTxt('hdrPlayBtn', isPlayingNow ? '⏸' : '▶');
+    const hw = document.getElementById('hdrAudioWave'); if (hw) { hw.style.display = cfgGet('hdrWave', true) ? 'flex' : 'none'; hw.classList.toggle('paused', !isPlayingNow); }
   }
   const showHdrInfo = cfgGet('hdrInfo', true);
   const gb = document.getElementById('greetTxt'); if (gb) gb.style.display = showHdrInfo ? '' : 'none';
   const ct = document.getElementById('clockTxt'); if (ct) ct.style.display = showHdrInfo ? '' : 'none';
 
-  const catLbl = s.activeMediaType === 'tv' ? 'Canlı TV' : s.activeMediaType === 'yt' ? 'YouTube' : s.activeMediaType === 'local' ? 'Telefon' : 'Radyo';
-  setTxt('ldCat', catLbl); setTxt('ldTitle', title); setTxt('ldSub', sub); setTxt('ldPlay', s.radioPlaying ? '⏸' : '▶');
-  setTxt('mbTitle', title); setTxt('mbSub', sub); setTxt('mbPlay', s.radioPlaying ? '⏸' : '▶');
-  setTxt('fpTitle', title); setTxt('fpSub', sub); setTxt('fpPlay', s.radioPlaying ? '⏸' : '▶');
-  setTxt('fpStatus', s.radioPlaying ? '● CANLI' : 'DURAKLATILDI');
-  setTxt('spMediaTitle', hasMedia ? title : 'Medya seçilmedi'); setTxt('spMediaSub', hasMedia ? sub : 'Canlı yayın veya müzik'); setTxt('spPlayBtn', s.radioPlaying ? '⏸' : '▶');
+  const effMediaType = activeVideoSource?.type || s.activeMediaType;
+  const catLbl = effMediaType === 'tv' ? 'Canlı TV' : effMediaType === 'yt' ? 'YouTube' : effMediaType === 'local' ? 'Telefon' : 'Radyo';
+  setTxt('ldCat', catLbl); setTxt('ldTitle', title); setTxt('ldSub', sub); setTxt('ldPlay', isPlayingNow ? '⏸' : '▶');
+  setTxt('mbTitle', title); setTxt('mbSub', sub); setTxt('mbPlay', isPlayingNow ? '⏸' : '▶');
+  setTxt('fpTitle', title); setTxt('fpSub', sub); setTxt('fpPlay', isPlayingNow ? '⏸' : '▶');
+  setTxt('fpStatus', isPlayingNow ? '● CANLI' : 'DURAKLATILDI');
+  setTxt('spMediaTitle', hasMedia ? title : 'Medya seçilmedi'); setTxt('spMediaSub', hasMedia ? sub : 'Canlı yayın veya müzik'); setTxt('spPlayBtn', isPlayingNow ? '⏸' : '▶');
 
-  const curType = s.activeMediaType === 'tv' ? 'tv' : (s.activeRadioId && s.activeRadioId.startsWith('rb_') ? 'radio_url' : (s.activeMediaType || 'radio'));
-  const curIsFav = !!(s.activeRadioId && (isFav(curType, s.activeRadioId) || isFav('radio', s.activeRadioId) || isFav('radio_url', s.activeRadioId)));
+  const fpEl = document.getElementById('fullPlayer');
+  if (fpEl) fpEl.classList.toggle('is-tv-audio', !activeVideoSource && s.activeMediaType === 'tv');
+
+  const curType = effMediaType === 'tv' ? 'tv' : (s.activeRadioId && s.activeRadioId.startsWith('rb_') ? 'radio_url' : (effMediaType || 'radio'));
+  const curId = activeVideoSource?.id || s.activeRadioId;
+  const curIsFav = !!(curId && (isFav(curType, curId) || isFav('radio', curId) || isFav('radio_url', curId)));
   const ldFav = document.getElementById('ldFav'); if (ldFav) { ldFav.textContent = curIsFav ? '♥' : '♡'; ldFav.classList.toggle('on', curIsFav); }
   const fpFav = document.getElementById('fpFav'); if (fpFav) fpFav.textContent = curIsFav ? '♥ Favorilerden çıkar' : '♡ Favorilere ekle';
 
-  const artEl = document.getElementById('ldArt'), fpArt = document.getElementById('fpArt');
-  if (artEl && !activeVideoSource && !artEl.classList.contains('tv-dock-active')) {
-    const artFallback = s.activeMediaType === 'tv' ? '📺' : s.activeMediaType === 'yt' ? '🎵' : '📻';
-    const artHtml = s.activeMediaLogo ? `<img src="${esc(s.activeMediaLogo)}" onerror="this.parentElement.textContent='${artFallback}'">` : artFallback;
-    if (artEl.dataset.logo !== (s.activeMediaLogo || artFallback)) { artEl.dataset.logo = s.activeMediaLogo || artFallback; artEl.innerHTML = artHtml; }
-  }
-  if (fpArt) {
-    const artFallback = s.activeMediaType === 'tv' ? '📺' : s.activeMediaType === 'yt' ? '🎵' : '📻';
-    const artHtml = s.activeMediaLogo ? `<img src="${esc(s.activeMediaLogo)}" onerror="this.parentElement.textContent='${artFallback}'">` : artFallback;
-    if (fpArt.dataset.logo !== (s.activeMediaLogo || artFallback)) { fpArt.dataset.logo = s.activeMediaLogo || artFallback; fpArt.innerHTML = artHtml; }
-  }
+  restoreStaticArtIfNeeded(s);
   document.getElementById('miniBar')?.classList.toggle('has-media', !!hasMedia);
 
   const nowMs = Date.now(), dtSec = Math.min(2.5, Math.max(0.1, (nowMs - tripStats.lastMs) / 1000)); tripStats.lastMs = nowMs;
@@ -379,10 +377,10 @@ async function applyLiveState(s) {
 
   if (prefs.hideVideoSpeed && spd >= 20 && activeVideoSource) {
     if (activeVideoSource.type === 'tv') {
-      const src = activeVideoSource; closeActiveVideo();
+      const src = activeVideoSource; closeActiveVideo(false);
       fetch(`/api/tv/play?id=${encodeURIComponent(src.id)}&name=${encodeURIComponent(src.title)}&url=${encodeURIComponent(src.url)}&logo=${encodeURIComponent(src.logo || '')}&audioOnly=1`);
       toast('20 km/s üstü: TV ses moduna alındı 🔊');
-    } else if (activeVideoSource.type === 'yt') { closeActiveVideo(); toast('20 km/s üstü: Video güvenlik için kapatıldı'); }
+    } else if (activeVideoSource.type === 'yt') { closeActiveVideo(false); toast('20 km/s üstü: Video güvenlik için kapatıldı'); }
   }
 
   if (s.pendingActionId && s.pendingActionId !== lastPendingActionId) {
@@ -412,16 +410,23 @@ async function applyLiveState(s) {
   }
   if (s.ytCloseActionId && s.ytCloseActionId !== lastYtCloseId) {
     lastYtCloseId = s.ytCloseActionId; localStorage.setItem('kral_ack_yt_close', String(s.ytCloseActionId)); ackServerAction();
-    closeActiveVideo();
+    closeActiveVideo(false);
   }
   if (s.tvPlayActionId && s.tvPlayActionId !== lastTvActionId) {
     lastTvActionId = s.tvPlayActionId; localStorage.setItem('kral_ack_tv', String(s.tvPlayActionId)); ackServerAction();
-    closeSpeedo();
-    closeFullPlayer();
-    closeModal();
-    window._wantVideoFullscreenUntil = Date.now() + 8000;
-    goView('tv');
-    setTimeout(() => playVideoInView('tv', s.tvPlayId, s.tvPlayName, s.tvPlayUrl, s.tvPlayLogo, s.tvPlayUrls || null, true), 120);
+    const cached = tvChannelsCache.find(c => c.id === s.tvPlayId);
+    const urls = s.tvPlayUrls || cached?.urls || null;
+    if (isFullPlayerOpen()) {
+      playVideoInView('tv', s.tvPlayId, s.tvPlayName, s.tvPlayUrl, s.tvPlayLogo || cached?.logo || '', urls, !!document.querySelector('.video-stage.fs'));
+    } else {
+      closeSpeedo();
+      closeModal();
+      const wasFs = !!document.querySelector('.video-stage.fs');
+      const startFs = curView !== 'tv' ? true : wasFs;
+      if (startFs) window._wantVideoFullscreenUntil = Date.now() + 8000;
+      if (curView !== 'tv') goView('tv');
+      setTimeout(() => playVideoInView('tv', s.tvPlayId, s.tvPlayName, s.tvPlayUrl, s.tvPlayLogo || cached?.logo || '', urls, startFs), 120);
+    }
   }
 
   if (engCfg && engCfg.enabled && !spDemoRunning) feedEngineSample(s);
@@ -431,7 +436,10 @@ async function applyLiveState(s) {
 
 function goView(v) {
   if (typeof stopKeyTest === 'function') stopKeyTest();
+  parkVideoStageIfInViewBox();
   curView = v; applyExtraUiToggles();
+  const vb = document.getElementById('viewBox');
+  if (vb) vb.classList.toggle('tv-mode', v === 'tv');
   const titles = {
     home: 'Ana ekran', getz: 'Hyundai Getz 1.5 VGT', tv: 'Canlı TV', yt: 'YouTube', ytm: 'YouTube Music',
     radio: 'Radyo', media: 'Telefon Medyası', web: 'Web Tarayıcı', nav: 'Yol Tarifi', park: 'Arabam Nerede?',
@@ -446,6 +454,7 @@ function goView(v) {
     settings: () => typeof renderSettings === 'function' && renderSettings()
   };
   map[v]?.();
+  if (activeVideoSource) attachActiveVideoToCurrentSlot();
 }
 function openSettings(sec) { curSetTab = sec || 'menu'; goView('settings'); }
 
@@ -543,8 +552,9 @@ function toggleRadioFavIdx(i) { const r = radioItemsCache[i]; if (r) toggleFavIt
 
 async function renderTvView() {
   const box = document.getElementById('viewBox'); if (!box) return;
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Canlı TV</div><button class="s-btn" onclick="openM3uModal()">+ M3U</button><button class="s-btn" onclick="refreshTvList()">🔄</button></div><div id="tvVideoSlot"></div><input id="tvFilter" class="inp" style="margin-bottom:8px" placeholder="Kanal ara..." oninput="drawTvGrid(this.value)"><div id="tvTabs" class="tab-strip"></div><div id="tvGrid" class="ch-grid"><small style="color:var(--muted)">Kanallar yükleniyor...</small></div>`;
-  if (activeVideoSource && activeVideoSource.type === 'tv' && (_isPhoneClient || window.innerWidth <= 720 || window.innerHeight <= 460)) mountVideoStage(activeVideoSource, false);
+  box.classList.add('tv-mode');
+  box.innerHTML = `<div id="tvLayout" class="tv-layout"><div id="tvPlayerPane" class="tv-player-pane"><div id="tvVideoSlot" class="tv-video-slot"></div></div><div class="tv-channels-pane"><div class="tv-ctrl-bar"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl tv-ttl">Canlı TV</div><input id="tvFilter" class="inp tv-search" placeholder="Kanal ara..." oninput="drawTvGrid(this.value)"><button class="s-btn tv-act-btn" onclick="openM3uModal()">+ M3U</button><button class="s-btn tv-act-btn" onclick="refreshTvList()">🔄</button></div><div id="tvTabs" class="tab-strip tv-tabs"></div><div id="tvGrid" class="ch-grid tv-grid"><small style="color:var(--muted)">Kanallar yükleniyor...</small></div></div></div>`;
+  if (activeVideoSource && activeVideoSource.type === 'tv') attachActiveVideoToCurrentSlot();
   if (!tvChannelsCache.length) {
     try { const res = await (await fetch('/api/tv/list')).json(); tvChannelsCache = res.channels || []; tvCustomM3uCache = res.customM3u || []; }
     catch (e) { const g = document.getElementById('tvGrid'); if (g) g.innerHTML = '<small style="color:var(--muted)">TV listesi yüklenemedi.</small>'; return; }
@@ -570,7 +580,11 @@ function drawTvGrid(q) {
   const query = (q || '').trim().toLowerCase(), showAll = activeTvGroup === 'TÜMÜ' || query.length > 0;
   const list = tvChannelsCache.map((c, idx) => ({ ...c, _idx: idx })).filter(c => (showAll || ((c.group || 'Genel').trim() || 'Genel') === activeTvGroup) && (!query || c.name.toLowerCase().includes(query)));
   if (!list.length) { g.innerHTML = '<small style="color:var(--muted)">Kanal bulunamadı.</small>'; return; }
-  g.innerHTML = list.map(c => `<div class="ch-card${st.activeMediaType === 'tv' && st.activeRadioId === c.id ? ' playing' : ''}" onclick="selectTvChannelIdx(${c._idx})"><div class="ch-logo">${c.logo ? `<img src="${esc(c.logo)}" onerror="this.remove()">` : '📺'}</div><div class="ch-meta"><div class="ch-name">${esc(c.name)}</div><div class="ch-info">${esc(c.group || 'Canlı TV')}</div></div><button class="fav-ico${isFav('tv', c.id) ? ' on' : ''}" onclick="event.stopPropagation();toggleTvFavIdx(${c._idx})">${isFav('tv', c.id) ? '♥' : '♡'}</button></div>`).join('');
+  const activeId = (activeVideoSource && activeVideoSource.type === 'tv') ? activeVideoSource.id : (st.activeMediaType === 'tv' ? st.activeRadioId : '');
+  g.innerHTML = list.map(c => `<div class="ch-card${activeId && activeId === c.id ? ' playing' : ''}" data-ch-id="${esc(c.id)}" onclick="selectTvChannelIdx(${c._idx})"><div class="ch-logo">${c.logo ? `<img src="${esc(c.logo)}" onerror="this.remove()">` : '📺'}</div><div class="ch-meta"><div class="ch-name">${esc(c.name)}</div><div class="ch-info">${esc(c.group || 'Canlı TV')}</div></div><button class="fav-ico${isFav('tv', c.id) ? ' on' : ''}" onclick="event.stopPropagation();toggleTvFavIdx(${c._idx})">${isFav('tv', c.id) ? '♥' : '♡'}</button></div>`).join('');
+}
+function updateTvGridHighlight(activeId) {
+  document.querySelectorAll('#tvGrid .ch-card').forEach(el => el.classList.toggle('playing', !!activeId && el.dataset.chId === activeId));
 }
 async function refreshTvList() { toast('TV listesi yenileniyor...'); try { tvChannelsCache = (await (await fetch('/api/tv/refresh')).json()).channels || []; buildTvTabs(); drawTvGrid((document.getElementById('tvFilter') || {}).value || ''); } catch (e) { toast('TV listesi yenilenemedi'); } }
 function selectTvChannelIdx(idx) {
@@ -593,7 +607,7 @@ function renderYtView(audioOnly) {
   const box = document.getElementById('viewBox'); if (!box) return;
   if (!cfgGet('ytTurbo', false)) { openExternalSite(audioOnly ? 'https://music.youtube.com' : 'https://m.youtube.com'); return; }
   box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">${audioOnly ? 'YouTube Music' : 'YouTube Turbo'}</div><button class="s-btn" onclick="openExternalSite('${audioOnly ? 'https://music.youtube.com' : 'https://m.youtube.com'}')">🌐 Kişisel Hesap</button></div><div id="ytVideoSlot"></div><div class="row-actions"><input id="ytSearchIn" class="inp" style="flex:1" placeholder="${audioOnly ? 'Şarkı veya sanatçı ara...' : 'Video ara...'}" onkeydown="if(event.key==='Enter')searchYt(${audioOnly})"><button class="p-btn" onclick="searchYt(${audioOnly})">🔍 Ara</button></div><div id="ytResults" class="ch-grid"><small style="color:var(--muted)">Arama yapın veya sesli "Kral ... çal" deyin.</small></div>`;
-  if (!audioOnly && activeVideoSource && activeVideoSource.type === 'yt') mountVideoStage(activeVideoSource, false);
+  if (!audioOnly && activeVideoSource && activeVideoSource.type === 'yt') attachActiveVideoToCurrentSlot();
 }
 async function searchYt(audioOnly) {
   const q = (document.getElementById('ytSearchIn') || {}).value?.trim(); if (!q) return;
@@ -614,24 +628,122 @@ async function playYtIdx(idx, audioOnly) {
   } catch (e) { toast('YouTube açılamadı'); }
 }
 
-function getVideoSlot(type) {
-  const hasLeftDock = !_isPhoneClient && window.innerWidth > 720 && window.innerHeight > 460;
-  if (type === 'tv' && hasLeftDock) {
-    const art = document.getElementById('ldArt');
-    if (art) { art.classList.add('tv-dock-active'); return art; }
+function hasLeftDockVisible() {
+  return !_isPhoneClient && window.innerWidth > 720 && window.innerHeight > 460;
+}
+function isFullPlayerOpen() {
+  return !!document.getElementById('fullPlayer')?.classList.contains('show');
+}
+function restoreStaticArtIfNeeded(s) {
+  const curS = s || st || {};
+  const effType = activeVideoSource?.type || curS.activeMediaType;
+  const effLogo = activeVideoSource?.logo || curS.activeMediaLogo || '';
+  const artFallback = effType === 'tv' ? '📺' : effType === 'yt' ? '🎵' : '📻';
+  const artHtml = effLogo ? `<img src="${esc(effLogo)}" onerror="this.parentElement.textContent='${artFallback}'">` : artFallback;
+  const artKey = effLogo || artFallback;
+  const artEl = document.getElementById('ldArt');
+  if (artEl && !artEl.classList.contains('tv-dock-active') && !artEl.querySelector('.video-stage')) {
+    if (artEl.dataset.logo !== artKey || !artEl.innerHTML.trim()) { artEl.dataset.logo = artKey; artEl.innerHTML = artHtml; }
   }
-  return document.getElementById(type === 'tv' ? 'tvVideoSlot' : type === 'yt' ? 'ytVideoSlot' : 'mediaVideoSlot');
+  const fpArt = document.getElementById('fpArt');
+  if (fpArt && !fpArt.classList.contains('fp-video-active') && !fpArt.querySelector('.video-stage')) {
+    if (fpArt.dataset.logo !== artKey || !fpArt.innerHTML.trim()) { fpArt.dataset.logo = artKey; fpArt.innerHTML = artHtml; }
+  }
+}
+function syncVideoSlotClasses(slotId, type) {
+  const tvLayout = document.getElementById('tvLayout');
+  if (tvLayout) tvLayout.classList.toggle('has-video', slotId === 'tvVideoSlot');
+  const fp = document.getElementById('fullPlayer');
+  if (fp) {
+    fp.classList.toggle('video-mode', slotId === 'fpArt');
+    fp.classList.toggle('is-tv', slotId === 'fpArt' && type === 'tv');
+    fp.classList.toggle('is-tv-audio', !activeVideoSource && st.activeMediaType === 'tv');
+  }
+  const fpArt = document.getElementById('fpArt');
+  if (fpArt) {
+    const isFp = slotId === 'fpArt';
+    fpArt.classList.toggle('fp-video-active', isFp);
+    if (!isFp && !fpArt.querySelector('.video-stage')) fpArt.dataset.logo = '';
+  }
+  const ldArt = document.getElementById('ldArt');
+  if (ldArt) {
+    const isLd = slotId === 'ldArt';
+    ldArt.classList.toggle('tv-dock-active', isLd);
+    if (!isLd && !ldArt.querySelector('.video-stage')) ldArt.dataset.logo = '';
+  }
+  restoreStaticArtIfNeeded(st);
+}
+function getVideoSlot(type) {
+  if (isFullPlayerOpen()) {
+    const fpArt = document.getElementById('fpArt');
+    if (fpArt) return fpArt;
+  }
+  if (type === 'tv' && curView === 'tv') {
+    const tvSlot = document.getElementById('tvVideoSlot');
+    if (tvSlot) return tvSlot;
+  }
+  if (type === 'yt' && curView === 'yt') {
+    const ytSlot = document.getElementById('ytVideoSlot');
+    if (ytSlot) return ytSlot;
+  }
+  if (type === 'local' && curView === 'media') {
+    const mSlot = document.getElementById('mediaVideoSlot');
+    if (mSlot) return mSlot;
+  }
+  if (type === 'tv' && hasLeftDockVisible()) {
+    const art = document.getElementById('ldArt');
+    if (art) return art;
+  }
+  return document.getElementById('videoParking');
+}
+function parkVideoStageIfInViewBox() {
+  const vb = document.getElementById('viewBox');
+  const stage = vb?.querySelector('.video-stage');
+  const parking = document.getElementById('videoParking');
+  if (stage && parking) parking.appendChild(stage);
+}
+function attachActiveVideoToCurrentSlot() {
+  if (!activeVideoSource) { syncVideoSlotClasses('', ''); return; }
+  const stage = document.querySelector('.video-stage');
+  const vid = document.getElementById('kralVid');
+  if (!stage || !vid) { mountVideoStage(activeVideoSource, false); return; }
+  const slot = getVideoSlot(activeVideoSource.type);
+  if (!slot) return;
+  const shouldPlay = !vid.paused && !videoUserPaused;
+  if (stage.parentElement !== slot) {
+    slot.innerHTML = '';
+    slot.appendChild(stage);
+    if (shouldPlay) vid.play().catch(() => {});
+  }
+  syncVideoSlotClasses(slot.id, activeVideoSource.type);
 }
 
 function playVideoInView(type, id, title, url, logo, urls, forceFs) {
   if (prefs.drivingWarn !== false && (st.speed || 0) >= 20) toast('⚠️ Sürüş güvenliği: Hareket halindeyken dikkatli olun');
   const urlList = Array.isArray(urls) && urls.length ? urls : [url];
   activeVideoSource = { type, id, title, url: urlList[0], urls: urlList, urlIdx: 0, logo };
+  videoUserPaused = false;
   if (engNodes && engCtx) {
     try { engNodes.master.gain.setTargetAtTime(0, engCtx.currentTime, 0.04); } catch (e) {}
   }
-  if (type === 'tv') fetch(`/api/tv/play?id=${encodeURIComponent(id)}&name=${encodeURIComponent(title)}&url=${encodeURIComponent(urlList[0])}&logo=${encodeURIComponent(logo || '')}&audioOnly=0`).then(pollState);
+  if (type === 'tv') {
+    updateTvGridHighlight(id);
+    fetch(`/api/tv/play?id=${encodeURIComponent(id)}&name=${encodeURIComponent(title)}&url=${encodeURIComponent(urlList[0])}&logo=${encodeURIComponent(logo || '')}&audioOnly=0`).then(pollState);
+  }
   mountVideoStage(activeVideoSource, !!forceFs);
+  syncVideoPlayUi();
+}
+
+function syncVideoPlayUi() {
+  const isPlaying = activeVideoSource ? !videoUserPaused : !!st.radioPlaying;
+  const title = activeVideoSource?.title || (st.activeRadioName && st.activeRadioName !== 'Seçilmedi' ? st.activeRadioName : 'Seçilmedi');
+  setTxt('hdrMediaTitle', title); setTxt('hdrPlayBtn', isPlaying ? '⏸' : '▶');
+  setTxt('ldTitle', title); setTxt('ldPlay', isPlaying ? '⏸' : '▶');
+  setTxt('mbTitle', title); setTxt('mbPlay', isPlaying ? '⏸' : '▶');
+  setTxt('fpTitle', title); setTxt('fpPlay', isPlaying ? '⏸' : '▶');
+  setTxt('fpStatus', isPlaying ? '● CANLI' : 'DURAKLATILDI');
+  setTxt('spMediaTitle', title); setTxt('spPlayBtn', isPlaying ? '⏸' : '▶');
+  document.getElementById('hdrAudioWave')?.classList.toggle('paused', !isPlaying);
 }
 
 function tryNextVideoUrl(src) {
@@ -646,9 +758,14 @@ function tryNextVideoUrl(src) {
 function mountVideoStage(src, forceFs) {
   const slot = getVideoSlot(src.type); if (!slot) return;
   destroyHls();
-  slot.innerHTML = `<div class="video-stage"><video id="kralVid" controls autoplay playsinline></video><div class="video-bar"><b style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(src.title)}</b><div style="display:flex;gap:6px">${src.type === 'tv' ? '<button class="s-btn" onclick="switchTvAudioOnly()">🔊 Sadece Ses</button>' : ''}<button class="s-btn fs-btn" onclick="toggleVideoFullscreen()">⛶ Tam Ekran</button><button class="s-btn red" onclick="closeActiveVideo()">✕</button></div></div></div>`;
+  document.querySelectorAll('.video-stage').forEach(el => el.remove());
+  slot.innerHTML = `<div class="video-stage"><video id="kralVid" controls autoplay playsinline></video><div class="video-bar"><b style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(src.title)}</b><div style="display:flex;gap:6px;flex-shrink:0">${src.type === 'tv' ? '<button class="s-btn" onclick="switchTvAudioOnly()">🔊 Sadece Ses</button>' : ''}<button class="s-btn fs-btn" onclick="toggleVideoFullscreen()">⛶ Tam Ekran</button><button class="s-btn red" onclick="closeActiveVideo(true)">✕</button></div></div></div>`;
+  syncVideoSlotClasses(slot.id, src.type);
   const stage = slot.querySelector('.video-stage');
   const vid = document.getElementById('kralVid'); if (!vid || !stage) return;
+
+  vid.addEventListener('play', () => { videoUserPaused = false; syncVideoPlayUi(); });
+  vid.addEventListener('pause', () => { if (vid.readyState >= 1) { videoUserPaused = true; syncVideoPlayUi(); } });
 
   let lastTapT = 0;
   stage.addEventListener('touchend', e => {
@@ -688,15 +805,22 @@ function mountVideoStage(src, forceFs) {
     setVideoFullscreen(true);
   }
 }
-function switchTvAudioOnly() { if (!activeVideoSource || activeVideoSource.type !== 'tv') return; const s = activeVideoSource; closeActiveVideo(); fetch(`/api/tv/play?id=${encodeURIComponent(s.id)}&name=${encodeURIComponent(s.title)}&url=${encodeURIComponent(s.url)}&logo=${encodeURIComponent(s.logo || '')}&audioOnly=1`).then(pollState); toast('Ses moduna geçildi 🔊'); }
+function switchTvAudioOnly() { if (!activeVideoSource || activeVideoSource.type !== 'tv') return; const s = activeVideoSource; closeActiveVideo(false); fetch(`/api/tv/play?id=${encodeURIComponent(s.id)}&name=${encodeURIComponent(s.title)}&url=${encodeURIComponent(s.url)}&logo=${encodeURIComponent(s.logo || '')}&audioOnly=1`).then(pollState); toast('Ses moduna geçildi 🔊'); }
 function destroyHls() { if (hlsInst) { try { hlsInst.destroy(); } catch (e) {} hlsInst = null; } }
-function closeActiveVideo() {
+function closeActiveVideo(stopBackend) {
+  const wasTv = activeVideoSource?.type === 'tv';
   setVideoFullscreen(false);
   destroyHls();
   activeVideoSource = null;
-  const art = document.getElementById('ldArt');
-  if (art) { art.classList.remove('tv-dock-active'); art.dataset.logo = ''; art.innerHTML = '📻'; }
-  ['tvVideoSlot', 'ytVideoSlot', 'mediaVideoSlot'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = ''; });
+  videoUserPaused = false;
+  document.querySelectorAll('.video-stage').forEach(el => el.remove());
+  ['tvVideoSlot', 'ytVideoSlot', 'mediaVideoSlot', 'videoParking'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = ''; });
+  syncVideoSlotClasses('', '');
+  updateTvGridHighlight('');
+  if (stopBackend) {
+    if (isFullPlayerOpen()) document.getElementById('fullPlayer')?.classList.remove('show');
+    if (wasTv) fetch('/api/radio/stop').then(pollState);
+  }
   if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
 }
 
@@ -755,7 +879,12 @@ async function toggleFavItem(item) {
   if (curView === 'radio' && !['countries', 'tags', 'fav'].includes(activeRadioCat)) openRadioCat(activeRadioCat);
   if (curView === 'fav') renderFavView();
 }
-function toggleCurrentFav() { if (!st.activeRadioId) return; const type = st.activeMediaType === 'tv' ? 'tv' : (st.activeRadioId.startsWith('rb_') ? 'radio_url' : 'radio'); toggleFavItem({ type, id: st.activeRadioId, name: st.activeRadioName, url: st.activeMediaUrl || '', logo: st.activeMediaLogo || '' }); }
+function toggleCurrentFav() {
+  const id = activeVideoSource?.id || st.activeRadioId; if (!id) return;
+  const isTv = activeVideoSource?.type === 'tv' || st.activeMediaType === 'tv';
+  const type = isTv ? 'tv' : (id.startsWith('rb_') ? 'radio_url' : 'radio');
+  toggleFavItem({ type, id, name: activeVideoSource?.title || st.activeRadioName, url: activeVideoSource?.url || st.activeMediaUrl || '', logo: activeVideoSource?.logo || st.activeMediaLogo || '' });
+}
 function renderFavView() {
   const box = document.getElementById('viewBox'); if (!box) return; favItemsCache = getFavs();
   box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Favoriler</div></div>` +
@@ -784,14 +913,73 @@ function renderMirrorView() {
 
 function triggerVoice() { fetch('/api/voice/start').then(() => pollState()); }
 function refreshWeather() { toast('Hava durumu güncelleniyor...'); fetch('/api/weather/refresh').then(() => setTimeout(pollState, 1200)); }
-function mediaToggle() { const v = document.getElementById('kralVid'); if (v && activeVideoSource) { if (v.paused) v.play(); else v.pause(); return; } fetch('/api/media/toggle').then(() => setTimeout(pollState, 180)); }
-function mediaSkip(dir) { fetch(`/api/media/skip?dir=${dir}`).then(() => setTimeout(pollState, 250)); }
+function mediaToggle() {
+  const v = document.getElementById('kralVid');
+  if (v && activeVideoSource) {
+    if (v.paused) { videoUserPaused = false; v.play().catch(() => {}); }
+    else { videoUserPaused = true; v.pause(); }
+    syncVideoPlayUi();
+    return;
+  }
+  fetch('/api/media/toggle').then(() => setTimeout(pollState, 180));
+}
+function mediaSkip(dir) {
+  if ((activeVideoSource?.type === 'tv' || st.activeMediaType === 'tv') && tvChannelsCache.length) {
+    const curId = activeVideoSource?.id || st.activeRadioId;
+    const curIdx = tvChannelsCache.findIndex(c => c.id === curId);
+    const nextIdx = curIdx < 0 ? 0 : (curIdx + dir + tvChannelsCache.length) % tvChannelsCache.length;
+    const c = tvChannelsCache[nextIdx];
+    if (c) {
+      if (prefs.hideVideoSpeed && (st.speed || 0) >= 20) {
+        fetch(`/api/tv/play?id=${encodeURIComponent(c.id)}&name=${encodeURIComponent(c.name)}&url=${encodeURIComponent(c.url)}&logo=${encodeURIComponent(c.logo || '')}&audioOnly=1`).then(pollState);
+        toast(`${c.name} ses modunda açıldı (20 km/s+)`);
+        return;
+      }
+      const wasFs = !!document.querySelector('.video-stage.fs');
+      playVideoInView('tv', c.id, c.name, c.url, c.logo || '', c.urls || null, wasFs);
+      return;
+    }
+  }
+  fetch(`/api/media/skip?dir=${dir}`).then(() => setTimeout(pollState, 250));
+}
 function mediaSeek(sec) { const v = document.getElementById('kralVid'); if (v) { v.currentTime = Math.max(0, v.currentTime + sec); return; } fetch(`/api/media/seek?sec=${sec}`); }
-function stopMedia() { closeActiveVideo(); fetch('/api/radio/stop').then(() => { toast('Medya durduruldu'); pollState(); }); }
-function openChannelsFromDock() { if (st.activeMediaType === 'tv') goView('tv'); else if (st.activeMediaType === 'yt') goView('ytm'); else if (st.activeMediaType === 'local') goView('media'); else goView('radio'); }
-function dockOpenClick() { if (activeVideoSource) { setVideoFullscreen(true); return; } if (st.activeMediaType === 'tv') goView('tv'); else openFullPlayer(); }
-function openFullPlayer() { document.getElementById('fullPlayer')?.classList.add('show'); }
-function closeFullPlayer() { document.getElementById('fullPlayer')?.classList.remove('show'); }
+function stopMedia() { closeActiveVideo(false); closeFullPlayer(); fetch('/api/radio/stop').then(() => { toast('Medya durduruldu'); pollState(); }); }
+function openChannelsFromDock() { if (activeVideoSource?.type === 'tv' || st.activeMediaType === 'tv') goView('tv'); else if (st.activeMediaType === 'yt') goView('ytm'); else if (st.activeMediaType === 'local') goView('media'); else goView('radio'); }
+function dockOpenClick() { if (activeVideoSource) { setVideoFullscreen(true); return; } openFullPlayer(); }
+async function resumeTvVideoInFullPlayer() {
+  if (prefs.hideVideoSpeed && (st.speed || 0) >= 20) { toast('20 km/s üstü: TV ses modunda kalıyor 🔊'); return; }
+  if (!tvChannelsCache.length) {
+    try { const res = await (await fetch('/api/tv/list')).json(); tvChannelsCache = res.channels || []; tvCustomM3uCache = res.customM3u || []; } catch (e) {}
+  }
+  const match = tvChannelsCache.find(c => (st.activeRadioId && c.id === st.activeRadioId) || (st.activeRadioName && c.name === st.activeRadioName));
+  const id = match?.id || st.activeRadioId || 'tv';
+  const name = match?.name || st.activeRadioName || 'Canlı TV';
+  const url = match?.url || st.activeMediaUrl || '';
+  const logo = match?.logo || st.activeMediaLogo || '';
+  const urls = match?.urls || (url ? [url] : null);
+  if (!url && !urls?.length) return;
+  playVideoInView('tv', id, name, url || urls[0], logo, urls, false);
+}
+function openFullPlayer() {
+  const fp = document.getElementById('fullPlayer');
+  if (!fp) return;
+  fp.classList.add('show');
+  if (activeVideoSource) {
+    attachActiveVideoToCurrentSlot();
+  } else if (st.activeMediaType === 'tv' && (st.activeMediaUrl || st.activeRadioId)) {
+    resumeTvVideoInFullPlayer();
+  } else {
+    syncVideoSlotClasses('', '');
+  }
+  syncVideoPlayUi();
+}
+function closeFullPlayer() {
+  if (document.querySelector('.video-stage.fs')) setVideoFullscreen(false);
+  const fp = document.getElementById('fullPlayer');
+  if (fp) fp.classList.remove('show', 'video-mode', 'is-tv');
+  if (activeVideoSource) attachActiveVideoToCurrentSlot();
+  else syncVideoSlotClasses('', '');
+}
 
 /* ============ 6 YENİ FOTOGERÇEKÇİ KADRAN + ZEN + 45sn DÖNÜŞ ============ */
 function loadGaugeConfigs() {

@@ -53,9 +53,9 @@
         <div id="hdrSub" class="hdr-sub">Yükleniyor...</div>
       </div>
 
-      <div id="hdrMediaBar" class="hdr-media-bar">
-        <div id="hdrAudioWave" class="hdr-wave" onclick="openFullPlayer()"><span></span><span></span><span></span><span></span><span></span></div>
-        <span id="hdrMediaTitle" class="hm-name" onclick="openFullPlayer()">Medya</span>
+      <div id="hdrMediaBar" class="hdr-media-bar" onclick="if(!event.target.closest('button'))openFullPlayer()">
+        <div id="hdrAudioWave" class="hdr-wave"><span></span><span></span><span></span><span></span><span></span></div>
+        <span id="hdrMediaTitle" class="hm-name">Medya</span>
         <button class="hm-btn" onclick="mediaSkip(-1)">⏮</button>
         <button id="hdrPlayBtn" class="hm-btn play" onclick="mediaToggle()">⏸</button>
         <button class="hm-btn" onclick="mediaSkip(1)">⏭</button>
@@ -232,22 +232,26 @@
   <div class="fp-mid">
     <div id="fpArt" class="fp-art">📻</div>
     <div class="fp-info">
-      <div id="fpTitle" style="font-size:30px;font-weight:900">Kanal</div>
-      <div id="fpSub" style="font-size:15px;color:var(--muted)">Türk radyoları</div>
+      <div id="fpTitle" class="fp-title">Kanal</div>
+      <div id="fpSub" class="fp-sub">Türk radyoları</div>
       <div class="ld-ctrl" style="justify-content:flex-start"><button class="c-btn" onclick="mediaSkip(-1)">⏮</button><button id="fpPlay" class="c-btn big" onclick="mediaToggle()">▶</button><button class="c-btn" onclick="mediaSkip(1)">⏭</button></div>
       <div class="fp-pills">
+        <button id="fpFsBtn" class="p-btn fp-vid-only" onclick="toggleVideoFullscreen()">⛶ Tam Ekran</button>
+        <button id="fpAudioOnlyBtn" class="s-btn fp-tv-vid-only" onclick="switchTvAudioOnly()">🔊 Sadece Ses</button>
+        <button id="fpWatchBtn" class="p-btn fp-tv-aud-only" onclick="resumeTvVideoInFullPlayer()">📺 Görüntüyü Aç</button>
         <button id="fpFav" class="s-btn" onclick="toggleCurrentFav()">♡ Favorilere ekle</button>
         <button class="s-btn" onclick="closeFullPlayer();openSettings('eq')">🎛 Ses</button>
-        <button class="s-btn" onclick="mediaSeek(-10)">⏪ -10s</button>
-        <button class="s-btn" onclick="mediaSeek(10)">⏩ +10s</button>
+        <button class="s-btn fp-seek-btn" onclick="mediaSeek(-10)">⏪ -10s</button>
+        <button class="s-btn fp-seek-btn" onclick="mediaSeek(10)">⏩ +10s</button>
         <button class="s-btn" onclick="closeFullPlayer();openChannelsFromDock()">☰ Kaynağa git</button>
         <button class="s-btn red" onclick="stopMedia()">⏹ Durdur</button>
       </div>
     </div>
   </div>
-  <div></div>
+  <div class="fp-spacer"></div>
 </div>
 
+<div id="videoParking" aria-hidden="true"></div>
 <div id="modalBg" onclick="if(event.target.id==='modalBg')closeModal()"><div id="modalBox"></div></div>
 <div id="toast"></div>
 <script src="/settings.js"></script>
