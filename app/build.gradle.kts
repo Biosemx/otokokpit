@@ -3,6 +3,17 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val computedVersionCode = if (ciRunNumber != null) 5 + ciRunNumber else 6
+val computedVersionName = if (ciRunNumber != null) "5.$ciRunNumber" else "5.1"
+
+val ksPath = System.getenv("KRAL_KEYSTORE_PATH")
+val ksStorePass = System.getenv("KRAL_STORE_PASS")
+val ksKeyAlias = System.getenv("KRAL_KEY_ALIAS")
+val ksKeyPass = System.getenv("KRAL_KEY_PASS")
+val hasFixedKeystore = !ksPath.isNullOrBlank() && file(ksPath).exists() &&
+    !ksStorePass.isNullOrBlank() && !ksKeyAlias.isNullOrBlank() && !ksKeyPass.isNullOrBlank()
+
 android {
     namespace = "com.otokokpit.bridge"
     compileSdk = 34
@@ -11,13 +22,32 @@ android {
         applicationId = "com.otokokpit.bridge"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "5.0"
+        versionCode = computedVersionCode
+        versionName = computedVersionName
+    }
+
+    signingConfigs {
+        if (hasFixedKeystore) {
+            create("kralFixed") {
+                storeFile = file(ksPath!!)
+                storePassword = ksStorePass
+                keyAlias = ksKeyAlias
+                keyPassword = ksKeyPass
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (hasFixedKeystore) {
+                signingConfig = signingConfigs.getByName("kralFixed")
+            }
+        }
         release {
             isMinifyEnabled = false
+            if (hasFixedKeystore) {
+                signingConfig = signingConfigs.getByName("kralFixed")
+            }
         }
     }
 

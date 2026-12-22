@@ -124,8 +124,28 @@ jobs:
         with:
           gradle-version: '8.10'
 
+      - name: Kalici Imza Anahtarini Hazirla
+        env:
+          KRAL_KEYSTORE_B64: ${{ secrets.KRAL_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KRAL_KEYSTORE_B64" ]; then
+            printf '%s' "$KRAL_KEYSTORE_B64" | base64 -d > "${RUNNER_TEMP}/kral.keystore"
+            echo "KRAL_KEYSTORE_PATH=${RUNNER_TEMP}/kral.keystore" >> "$GITHUB_ENV"
+            echo "Kalici KRAL imza anahtari hazirlandi."
+          else
+            echo "UYARI: KRAL_KEYSTORE_B64 tanimli degil, varsayilan debug imzasi kullanilacak."
+          fi
+
       - name: APK Derle
+        env:
+          KRAL_STORE_PASS: ${{ secrets.KRAL_STORE_PASS }}
+          KRAL_KEY_ALIAS: ${{ secrets.KRAL_KEY_ALIAS }}
+          KRAL_KEY_PASS: ${{ secrets.KRAL_KEY_PASS }}
         run: gradle assembleDebug --no-daemon
+
+      - name: APK Imzasini Dogrula
+        run: |
+          keytool -printcert -jarfile app/build/outputs/apk/debug/app-debug.apk | grep -E "Owner:|SHA256:" || true
 
       - name: APK Dosyasini Yayinla
         uses: actions/upload-artifact@v4
