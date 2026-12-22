@@ -46,7 +46,7 @@ var lastTvActionId = Number(localStorage.getItem('kral_ack_tv') || '0');
 var tvChannelsCache = [], tvCustomM3uCache = [], tvGroupsCache = [], activeTvGroup = null;
 var radioItemsCache = [], activeRadioCat = 'tr';
 var ytItemsCache = [], localMediaCache = [], favItemsCache = [], phoneAppsCache = [];
-var activeVideoSource = null, videoUserPaused = false;
+var activeVideoSource = null, videoUserPaused = false, activeVideoStartedAt = 0;
 
 var spMode = 0, spOpen = false, spZen = false, spDemoRunning = false, spDemoTimer = null, spDemoTick = 0;
 var idleSpeedoTimer = null, _isPhoneClient = false;
@@ -333,6 +333,13 @@ async function applyLiveState(s) {
   const wIco = document.getElementById('wIco');
   if (wIco) { const wc = Number(s.weatherCode || 0); wIco.textContent = wc === 0 ? '☀️' : wc <= 3 ? '⛅' : wc <= 48 ? '🌫️' : wc <= 67 ? '🌧️' : wc <= 77 ? '❄️' : '⛈️'; }
 
+  if (activeVideoSource && (Date.now() - activeVideoStartedAt > 1800)) {
+    const bType = s.activeMediaType || 'none';
+    if ((activeVideoSource.type === 'tv' && bType !== 'tv') || (activeVideoSource.type !== 'tv' && bType === 'radio')) {
+      closeActiveVideo(false);
+    }
+  }
+
   const hasMedia = (s.activeMediaType && s.activeMediaType !== 'none') || s.radioPlaying || !!activeVideoSource;
   const title = activeVideoSource?.title || (s.activeRadioName && s.activeRadioName !== 'Seçilmedi' ? s.activeRadioName : 'Seçilmedi');
   const isPlayingNow = activeVideoSource ? !videoUserPaused : !!s.radioPlaying;
@@ -547,7 +554,12 @@ async function openRadioCat(cat, q = '') {
 async function openRadioCountries() { const listEl = document.getElementById('radList'); if (!listEl) return; listEl.innerHTML = '<small style="color:var(--muted)">Ülkeler yükleniyor...</small>'; try { const items = (await (await fetch('/api/radio/countries')).json()).items || []; window._radCountries = items; listEl.innerHTML = items.slice(0, 60).map((c, i) => `<div class="ch-card" onclick="openRadioCat('country',window._radCountries[${i}].code||window._radCountries[${i}].name||window._radCountries[${i}])"><div class="ch-logo" style="color:var(--accent)">${goldSvg('globe')}</div><div class="ch-meta"><div class="ch-name">${esc(c.name || c.country || c)}</div><div class="ch-info">${c.stationcount ? c.stationcount + ' istasyon' : 'Ülke'}</div></div></div>`).join(''); } catch (e) {} }
 async function openRadioTags() { const listEl = document.getElementById('radList'); if (!listEl) return; listEl.innerHTML = '<small style="color:var(--muted)">Türler yükleniyor...</small>'; try { const items = (await (await fetch('/api/radio/tags')).json()).items || []; window._radTags = items; listEl.innerHTML = items.slice(0, 60).map((t, i) => `<div class="ch-card" onclick="openRadioCat('tag',window._radTags[${i}].name||window._radTags[${i}])"><div class="ch-logo" style="color:var(--accent)">${goldSvg('tag')}</div><div class="ch-meta"><div class="ch-name">${esc(t.name || t)}</div><div class="ch-info">${t.stationcount ? t.stationcount + ' istasyon' : 'Tür'}</div></div></div>`).join(''); } catch (e) {} }
 function openRadioFavs() { const listEl = document.getElementById('radList'); if (!listEl) return; radioItemsCache = getFavs().filter(x => x.type === 'radio' || x.type === 'radio_url'); if (!radioItemsCache.length) { listEl.innerHTML = '<small style="color:var(--muted)">Henüz favori radyo eklemediniz.</small>'; return; } listEl.innerHTML = radioItemsCache.map((r, i) => `<div class="ch-card${st.radioPlaying && st.activeRadioId === r.id ? ' playing' : ''}" onclick="playRadioByIdx(${i})"><div class="ch-logo">${r.logo ? `<img src="${esc(r.logo)}" onerror="this.remove()">` : '📻'}</div><div class="ch-meta"><div class="ch-name">${esc(r.name)}</div><div class="ch-info">Favori Radyo</div></div><button class="fav-ico on" onclick="event.stopPropagation();toggleRadioFavIdx(${i})">♥</button></div>`).join(''); }
-function playRadioByIdx(i) { const r = radioItemsCache[i]; if (!r) return; if (r.type === 'radio') fetch(`/api/radio/play?id=${encodeURIComponent(r.id)}`).then(() => { pollState(); openRadioCat('tr'); }); else fetch(`/api/radio/playUrl?id=${encodeURIComponent(r.id)}&name=${encodeURIComponent(r.name)}&url=${encodeURIComponent(r.url)}&logo=${encodeURIComponent(r.logo || '')}&sub=${encodeURIComponent(r.sub || 'İnternet Radyosu')}`).then(pollState); }
+function playRadioByIdx(i) {
+  const r = radioItemsCache[i]; if (!r) return;
+  switchToAudioMedia('radio', r.id, r.name, r.type === 'radio' ? 'Türk Radyosu' : (r.sub || 'İnternet Radyosu'), r.logo || '');
+  if (r.type === 'radio') fetch(`/api/radio/play?id=${encodeURIComponent(r.id)}`).then(() => { pollState(); openRadioCat('tr'); });
+  else fetch(`/api/radio/playUrl?id=${encodeURIComponent(r.id)}&name=${encodeURIComponent(r.name)}&url=${encodeURIComponent(r.url)}&logo=${encodeURIComponent(r.logo || '')}&sub=${encodeURIComponent(r.sub || 'İnternet Radyosu')}`).then(pollState);
+}
 function toggleRadioFavIdx(i) { const r = radioItemsCache[i]; if (r) toggleFavItem(r).then(() => { if (activeRadioCat === 'fav') openRadioFavs(); }); }
 
 async function renderTvView() {
@@ -590,6 +602,7 @@ async function refreshTvList() { toast('TV listesi yenileniyor...'); try { tvCha
 function selectTvChannelIdx(idx) {
   const c = tvChannelsCache[idx]; if (!c) return;
   if (prefs.hideVideoSpeed && (st.speed || 0) >= 20) {
+    switchToAudioMedia('tv', c.id, c.name, 'Canlı TV (Ses)', c.logo || '');
     fetch(`/api/tv/play?id=${encodeURIComponent(c.id)}&name=${encodeURIComponent(c.name)}&url=${encodeURIComponent(c.url)}&logo=${encodeURIComponent(c.logo || '')}&audioOnly=1`).then(pollState);
     toast(`${c.name} ses modunda açıldı (20 km/s+)`); return;
   }
@@ -623,8 +636,10 @@ async function playYtIdx(idx, audioOnly) {
   try {
     const res = await (await fetch(`/api/yt/play?url=${encodeURIComponent(it.url)}&type=${audioOnly ? 'audio' : 'video'}&logo=${encodeURIComponent(it.thumb || '')}`)).json();
     if (!res.ok) { toast(res.error || 'Oynatılamadı'); return; }
-    if (audioOnly || !res.videoUrl) { toast('🎵 Çalınıyor: ' + (res.title || it.title)); pollState(); }
-    else playVideoInView('yt', res.id, res.title || it.title, res.videoUrl, it.thumb || '', null, false);
+    if (audioOnly || !res.videoUrl) {
+      switchToAudioMedia('yt', res.id || 'yt', res.title || it.title, 'YouTube Music', it.thumb || '');
+      toast('🎵 Çalınıyor: ' + (res.title || it.title)); pollState();
+    } else playVideoInView('yt', res.id, res.title || it.title, res.videoUrl, it.thumb || '', null, false);
   } catch (e) { toast('YouTube açılamadı'); }
 }
 
@@ -718,31 +733,65 @@ function attachActiveVideoToCurrentSlot() {
   syncVideoSlotClasses(slot.id, activeVideoSource.type);
 }
 
+function switchToAudioMedia(type, id, name, sub, logo) {
+  closeActiveVideo(false);
+  st.activeMediaType = type || 'radio';
+  st.activeRadioId = id || '';
+  st.activeRadioName = name || 'Seçilmedi';
+  st.activeMediaSub = sub || 'Canlı Yayın';
+  st.activeMediaLogo = logo || '';
+  st.radioPlaying = true;
+  applyLiveState(st);
+}
+
 function playVideoInView(type, id, title, url, logo, urls, forceFs) {
   if (prefs.drivingWarn !== false && (st.speed || 0) >= 20) toast('⚠️ Sürüş güvenliği: Hareket halindeyken dikkatli olun');
   const urlList = Array.isArray(urls) && urls.length ? urls : [url];
   activeVideoSource = { type, id, title, url: urlList[0], urls: urlList, urlIdx: 0, logo };
+  activeVideoStartedAt = Date.now();
   videoUserPaused = false;
   if (engNodes && engCtx) {
     try { engNodes.master.gain.setTargetAtTime(0, engCtx.currentTime, 0.04); } catch (e) {}
   }
   if (type === 'tv') {
+    st.activeMediaType = 'tv';
+    st.activeRadioId = id;
+    st.activeRadioName = title;
+    st.activeMediaSub = 'Canlı TV';
+    st.activeMediaUrl = urlList[0];
+    st.activeMediaLogo = logo || '';
+    st.radioPlaying = true;
     updateTvGridHighlight(id);
     fetch(`/api/tv/play?id=${encodeURIComponent(id)}&name=${encodeURIComponent(title)}&url=${encodeURIComponent(urlList[0])}&logo=${encodeURIComponent(logo || '')}&audioOnly=0`).then(pollState);
+  } else {
+    if (st.radioPlaying && st.activeMediaType === 'radio') fetch('/api/radio/stop').catch(() => {});
+    st.activeMediaType = type;
+    st.activeRadioId = id;
+    st.activeRadioName = title;
+    st.activeMediaSub = type === 'yt' ? 'YouTube' : 'Telefon Medyası';
+    st.activeMediaLogo = logo || '';
+    st.radioPlaying = true;
   }
   mountVideoStage(activeVideoSource, !!forceFs);
   syncVideoPlayUi();
+  updateClockAndGreet();
 }
 
 function syncVideoPlayUi() {
   const isPlaying = activeVideoSource ? !videoUserPaused : !!st.radioPlaying;
+  const effType = activeVideoSource?.type || st.activeMediaType;
+  const hasMedia = (effType && effType !== 'none') || isPlaying || !!activeVideoSource;
   const title = activeVideoSource?.title || (st.activeRadioName && st.activeRadioName !== 'Seçilmedi' ? st.activeRadioName : 'Seçilmedi');
+  const catLbl = effType === 'tv' ? 'Canlı TV' : effType === 'yt' ? 'YouTube' : effType === 'local' ? 'Telefon' : 'Radyo';
+  const sub = activeVideoSource ? (effType === 'tv' ? 'Canlı TV' : effType === 'yt' ? 'YouTube' : 'Telefon Medyası') : (st.activeMediaSub || (isPlaying ? 'Canlı Yayın' : 'Duraklatıldı'));
+  document.getElementById('hdrMediaBar')?.classList.toggle('show', !!hasMedia);
+  document.getElementById('miniBar')?.classList.toggle('has-media', !!hasMedia);
   setTxt('hdrMediaTitle', title); setTxt('hdrPlayBtn', isPlaying ? '⏸' : '▶');
-  setTxt('ldTitle', title); setTxt('ldPlay', isPlaying ? '⏸' : '▶');
-  setTxt('mbTitle', title); setTxt('mbPlay', isPlaying ? '⏸' : '▶');
-  setTxt('fpTitle', title); setTxt('fpPlay', isPlaying ? '⏸' : '▶');
+  setTxt('ldCat', catLbl); setTxt('ldTitle', title); setTxt('ldSub', sub); setTxt('ldPlay', isPlaying ? '⏸' : '▶');
+  setTxt('mbTitle', title); setTxt('mbSub', sub); setTxt('mbPlay', isPlaying ? '⏸' : '▶');
+  setTxt('fpTitle', title); setTxt('fpSub', sub); setTxt('fpPlay', isPlaying ? '⏸' : '▶');
   setTxt('fpStatus', isPlaying ? '● CANLI' : 'DURAKLATILDI');
-  setTxt('spMediaTitle', title); setTxt('spPlayBtn', isPlaying ? '⏸' : '▶');
+  setTxt('spMediaTitle', hasMedia ? title : 'Medya seçilmedi'); setTxt('spMediaSub', hasMedia ? sub : 'Canlı yayın veya müzik'); setTxt('spPlayBtn', isPlaying ? '⏸' : '▶');
   document.getElementById('hdrAudioWave')?.classList.toggle('paused', !isPlaying);
 }
 
@@ -838,7 +887,13 @@ async function loadLocalMediaTab(type) {
     el.innerHTML = localMediaCache.map((it, i) => `<div class="ch-card" onclick="playLocalIdx(${i},'${type}')"><div class="ch-logo">${type === 'audio' ? '🎵' : '🎬'}</div><div class="ch-meta"><div class="ch-name">${esc(it.title)}</div><div class="ch-info">${esc(it.artist || (type === 'audio' ? 'Müzik' : 'Video'))}</div></div></div>`).join('');
   } catch (e) { el.innerHTML = '<small style="color:var(--muted)">Medya okunamadı.</small>'; }
 }
-function playLocalIdx(i, type) { const it = localMediaCache[i]; if (!it) return; if (type === 'audio') fetch(`/api/media/playAudio?id=${it.id}&title=${encodeURIComponent(it.title)}`).then(pollState); else playVideoInView('local', String(it.id), it.title, `/api/media/stream?type=video&id=${it.id}`, '', null, false); }
+function playLocalIdx(i, type) {
+  const it = localMediaCache[i]; if (!it) return;
+  if (type === 'audio') {
+    switchToAudioMedia('local', String(it.id), it.title, it.artist || 'Telefon Medyası', '');
+    fetch(`/api/media/playAudio?id=${it.id}&title=${encodeURIComponent(it.title)}`).then(pollState);
+  } else playVideoInView('local', String(it.id), it.title, `/api/media/stream?type=video&id=${it.id}`, '', null, false);
+}
 
 function renderWebView() {
   const box = document.getElementById('viewBox'); if (!box) return;
@@ -891,7 +946,19 @@ function renderFavView() {
     (favItemsCache.length ? `<div class="ch-grid">${favItemsCache.map((f, i) => `<div class="ch-card" onclick="playFavIdx(${i})"><div class="ch-logo">${f.logo ? `<img src="${esc(f.logo)}">` : (f.type === 'tv' ? '📺' : '📻')}</div><div class="ch-meta"><div class="ch-name">${esc(f.name)}</div><div class="ch-info">${esc((f.type || '').toUpperCase())}</div></div><button class="fav-ico on" onclick="event.stopPropagation();toggleFavItem(favItemsCache[${i}])">♥</button></div>`).join('')}</div>`
       : '<div class="set-card"><p style="color:var(--muted)">Henüz favori eklemediniz.</p></div>');
 }
-function playFavIdx(i) { const f = favItemsCache[i]; if (!f) return; if (f.type === 'radio') fetch(`/api/radio/play?id=${encodeURIComponent(f.id)}`).then(pollState); else if (f.type === 'radio_url') fetch(`/api/radio/playUrl?id=${encodeURIComponent(f.id)}&name=${encodeURIComponent(f.name)}&url=${encodeURIComponent(f.url)}&logo=${encodeURIComponent(f.logo || '')}&sub=Favori%20Radyo`).then(pollState); else if (f.type === 'tv') { goView('tv'); setTimeout(() => playVideoInView('tv', f.id, f.name, f.url, f.logo || '', f.urls || null, false), 120); } }
+function playFavIdx(i) {
+  const f = favItemsCache[i]; if (!f) return;
+  if (f.type === 'radio') {
+    switchToAudioMedia('radio', f.id, f.name, 'Favori Radyo', f.logo || '');
+    fetch(`/api/radio/play?id=${encodeURIComponent(f.id)}`).then(pollState);
+  } else if (f.type === 'radio_url') {
+    switchToAudioMedia('radio', f.id, f.name, 'Favori Radyo', f.logo || '');
+    fetch(`/api/radio/playUrl?id=${encodeURIComponent(f.id)}&name=${encodeURIComponent(f.name)}&url=${encodeURIComponent(f.url)}&logo=${encodeURIComponent(f.logo || '')}&sub=Favori%20Radyo`).then(pollState);
+  } else if (f.type === 'tv') {
+    goView('tv');
+    setTimeout(() => playVideoInView('tv', f.id, f.name, f.url, f.logo || '', f.urls || null, false), 120);
+  }
+}
 
 function renderShortcutsView() {
   const box = document.getElementById('viewBox'); if (!box) return; const list = jParse(prefs.shortcuts || '[]', []); window._scCache = list;
@@ -931,6 +998,7 @@ function mediaSkip(dir) {
     const c = tvChannelsCache[nextIdx];
     if (c) {
       if (prefs.hideVideoSpeed && (st.speed || 0) >= 20) {
+        switchToAudioMedia('tv', c.id, c.name, 'Canlı TV (Ses)', c.logo || '');
         fetch(`/api/tv/play?id=${encodeURIComponent(c.id)}&name=${encodeURIComponent(c.name)}&url=${encodeURIComponent(c.url)}&logo=${encodeURIComponent(c.logo || '')}&audioOnly=1`).then(pollState);
         toast(`${c.name} ses modunda açıldı (20 km/s+)`);
         return;
