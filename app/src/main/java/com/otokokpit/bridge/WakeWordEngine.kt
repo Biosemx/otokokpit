@@ -42,17 +42,23 @@ class WakeWordEngine(
     private var worker: Thread? = null
     private var lastTriggerMs = 0L
 
-    // Müzik çalarken bile "Kral" kelimesini şaşırmadan yakalayan odaklı gramer
+    // Tek nefeste 0ms çevrimdışı çalışan odaklı KRAL grameri
     private val fastGrammar = "[" +
         "\"hey kral\", \"kral\", \"kralım\", " +
+        "\"ana menüyü aç\", \"ana menü\", \"ana menü aç\", \"ana ekran\", \"ana ekrana dön\", \"ana sayfa\", \"ana sayfayı aç\", \"başa dön\", \"geri dön\", \"geri çık\", " +
+        "\"kadranı aç\", \"kadran aç\", \"kadranı kapat\", \"kadranı değiştir\", \"sonraki kadran\", \"kadran testi\", " +
+        "\"getz aç\", \"getz sağlık\", \"sağlık testi\", \"arıza tara\", \"arıza sil\", \"obd aç\", " +
         "\"radyo aç\", \"radyoyu aç\", \"radyo kapat\", \"radyoyu kapat\", " +
-        "\"müzik aç\", \"müziği aç\", \"durdur\", \"devam et\", " +
+        "\"tv aç\", \"televizyon aç\", \"youtube aç\", \"youtube müzik aç\", \"müzik aç\", \"müziği aç\", " +
+        "\"ayarları aç\", \"yol tarifi aç\", \"navigasyon aç\", \"arabam nerede\", \"eve git\", \"işe git\", \"benzinlik\", " +
+        "\"tam ekran\", \"tam ekran yap\", \"tam ekrandan çık\", \"küçült\", \"sadece ses\", " +
+        "\"durdur\", \"duraklat\", \"devam et\", \"oynat\", " +
         "\"sesi aç\", \"sesi kıs\", \"sonraki\", \"önceki\", " +
-        "\"hava durumu\", \"motor sıcaklığı\", \"arıza tara\", " +
+        "\"hava durumu\", \"motor sıcaklığı\", \"dinlemeyi kapat\", " +
         "\"[unk]\"" +
         "]"
 
-    private val kralRegex = Regex("\\b(kral|kıral|kralım|hey kral)\\b")
+    private val kralRegex = Regex("\\b(hey kral|kralım|kral|kıral)\\b")
 
     private fun hasModelFiles(): Boolean =
         File(modelDir, "final.mdl").exists() || File(modelDir, "am/final.mdl").exists()
@@ -77,7 +83,7 @@ class WakeWordEngine(
     fun pauseAndWait() {
         paused.set(true)
         try { activeRecorder?.stop() } catch (_: Exception) {}
-        val deadline = System.currentTimeMillis() + 180L
+        val deadline = System.currentTimeMillis() + 220L
         while (recorderActive.get() && System.currentTimeMillis() < deadline) {
             try { Thread.sleep(10) } catch (_: Exception) {}
         }
@@ -111,7 +117,9 @@ class WakeWordEngine(
         val clean = rawLow.replace("[unk]", " ").replace(Regex("\\s+"), " ").trim()
         val m = kralRegex.find(clean) ?: return Triple(false, "", hadUnk)
         val after = clean.substring(m.range.last + 1).trim()
-        if ((after == "fm" || after == "pop") && !clean.contains("aç") && !clean.contains("çal")) {
+        if ((after.startsWith("fm") || after.startsWith("pop") || after.startsWith("tv") || after.startsWith("radyo")) &&
+            !clean.contains("aç") && !clean.contains("çal")
+        ) {
             return Triple(false, "", hadUnk)
         }
         return Triple(true, after, hadUnk)
@@ -177,9 +185,15 @@ class WakeWordEngine(
 
             val shortBuf = ShortArray(512)
             var peakRms = 0.0
+            var noiseFloor = 75.0
             var lastResetMs = System.currentTimeMillis()
             var lastGateCheckMs = 0L
             var gateAllowed = false
+
+            // Çift kare doğrulama + tek nefes komut bekleme penceresi
+            var kralSeenCount = 0
+            var kralFirstSeenMs = 0L
+            var lastSpeechActiveMs = 0L
 
             while (shouldRun.get()) {
                 val gateNow = System.currentTimeMillis()
@@ -193,6 +207,8 @@ class WakeWordEngine(
                         releaseRecorder()
                         recognizer.reset()
                         peakRms = 0.0
+                        kralSeenCount = 0
+                        kralFirstSeenMs = 0L
                     }
                     Thread.sleep(250)
                     continue
@@ -213,6 +229,8 @@ class WakeWordEngine(
                     activeRecorder = rec
                     recognizer.reset()
                     peakRms = 0.0
+                    kralSeenCount = 0
+                    kralFirstSeenMs = 0L
                     lastResetMs = System.currentTimeMillis()
                     rec.startRecording()
                     recorderActive.set(true)
@@ -225,8 +243,15 @@ class WakeWordEngine(
                 }
 
                 if (read > 0) {
+                    val now = System.currentTimeMillis()
                     val rms = calcRms(shortBuf, read)
                     if (rms > peakRms) peakRms = rms
+                    // Sessiz karelerde ortam gürültü tabanını uyarlamalı güncelle
+                    if (kralSeenCount == 0 && rms < noiseFloor * 1.8) {
+                        noiseFloor = (noiseFloor * 0.96 + rms * 0.04).coerceIn(45.0, 260.0)
+                    }
+                    val speechThresh = maxOf(140.0, noiseFloor * 2.15)
+                    if (rms >= speechThresh) lastSpeechActiveMs = now
 
                     val isFinal = recognizer.acceptWaveForm(shortBuf, read)
                     val jsonStr = if (isFinal) recognizer.result else recognizer.partialResult
@@ -234,29 +259,50 @@ class WakeWordEngine(
                     val heard = try { JSONObject(jsonStr).optString(field, "") } catch (_: Exception) { "" }
 
                     val (hasKral, afterCmd, hadUnk) = extractCommand(heard)
-                    if (hasKral && peakRms >= 4.0) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastTriggerMs > 1200L) {
+                    if (hasKral && peakRms >= speechThresh) {
+                        if (kralSeenCount == 0) kralFirstSeenMs = now
+                        kralSeenCount++
+
+                        val confirmed = isFinal || (kralSeenCount >= 2 && (now - kralFirstSeenMs) >= 85L)
+                        val cleanInstantCmd = afterCmd.length >= 4 && !hadUnk && !afterCmd.contains("kral")
+
+                        // Tek nefeste komut veriliyorsa (örn. "Kral ana menüyü aç") 420ms'ye kadar cümleyi bekle;
+                        // kullanıcı sadece "Kral" deyip durduysa veya bilinmeyen kelime söylediyse hemen mikrofonu aç!
+                        val elapsedAfterKral = now - kralFirstSeenMs
+                        val userStillTalking = (now - lastSpeechActiveMs) < 240L
+                        val readyToFire = confirmed && (
+                            (cleanInstantCmd && (isFinal || !userStillTalking || elapsedAfterKral >= 420L)) ||
+                            hadUnk ||
+                            isFinal ||
+                            (!userStillTalking && elapsedAfterKral >= 340L) ||
+                            elapsedAfterKral >= 620L
+                        )
+
+                        if (readyToFire && (now - lastTriggerMs > 2200L)) {
                             lastTriggerMs = now
+                            kralSeenCount = 0
+                            kralFirstSeenMs = 0L
                             paused.set(true)
                             releaseRecorder()
                             recognizer.reset()
-                            Thread.sleep(60)
 
-                            // [unk] içermeyen, kesinleşmiş tam komut varsa direkt uygula;
-                            // aksi halde müziği hemen kısıp Google mikrofonunu aç!
-                            if (isFinal && !hadUnk && afterCmd.length >= 4 && !afterCmd.contains("kral")) {
+                            if (cleanInstantCmd) {
                                 onFullCommand(afterCmd)
                             } else {
                                 onWakeDetected()
                             }
+                            continue
                         }
+                    } else if (!hasKral && kralSeenCount > 0 && (now - kralFirstSeenMs > 900L)) {
+                        kralSeenCount = 0
+                        kralFirstSeenMs = 0L
                     }
 
-                    val now = System.currentTimeMillis()
-                    if (isFinal || now - lastResetMs > 4500L) {
+                    if (isFinal || (kralSeenCount == 0 && now - lastResetMs > 4200L)) {
                         if (!isFinal) recognizer.reset()
                         peakRms = 0.0
+                        kralSeenCount = 0
+                        kralFirstSeenMs = 0L
                         lastResetMs = now
                     }
                 } else {

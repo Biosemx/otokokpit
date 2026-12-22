@@ -41,10 +41,12 @@ class DiagVoiceHelper(
             }
             "HEALTH_VOICE" -> {
                 onUiAction(1, "")
+                val score = obd.healthReportJson.optInt("score", -1)
                 if (aiBrain.hasKey()) {
                     explainWithAi("health")
                 } else {
-                    val msg = "Getz test: Akü ${"%.1f".format(Locale.US, obd.voltage)} volt, su ${obd.coolantTemp} derece, turbo ${obd.mapKpa} kilopaskal, yakıt rayı ${obd.railBar} bar."
+                    val scTxt = if (score >= 0) "Getz sağlık puanı $score. " else ""
+                    val msg = "${scTxt}Akü ${"%.1f".format(Locale.US, obd.voltage)} volt, su ${obd.coolantTemp} derece, turbo ${obd.mapKpa} kilopaskal, yakıt rayı ${obd.railBar} bar."
                     onReplyText(msg); onSpeak(msg); onResumeWake(1500L)
                 }
             }
@@ -79,12 +81,19 @@ class DiagVoiceHelper(
         }
     }
 
+    private fun normTrCmd(raw: String): String = raw
+        .lowercase(Locale("tr", "TR"))
+        .replace(Regex("[.,!?;:'\"`’]"), " ")
+        .replace(Regex("\\b(hey|kral|kıral|kralım|lütfen|bana|hemen|şimdi)\\b"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
     fun handleSpoken(text: String, followUpEnabled: Boolean) {
         pool.execute {
-            val cleaned = text.replace(Regex("\\b(hey|kral|kıral)\\b", RegexOption.IGNORE_CASE), "").trim()
-            val query = cleaned.ifEmpty { text }
+            val cleaned = normTrCmd(text)
+            val query = cleaned.ifEmpty { text.trim() }
 
-            // Hızlı tek adım kokpit kontrolleri (0 ms gecikme)
+            // Hızlı tek adım kokpit kontrolleri (0 ms gecikme, çevrimdışı %100 garantili)
             if (tryInstantLocalControl(query)) return@execute
 
             if (aiBrain.hasKey()) {
@@ -111,7 +120,7 @@ class DiagVoiceHelper(
                     } else if (!hasAsyncDiag && !hasAsyncYt) {
                         onSpeak(res.reply)
                         if (followUpEnabled && res.expectReply) onFollowUpListen()
-                        else onResumeWake(1500L)
+                        else onResumeWake(1400L)
                     }
                     return@execute
                 }
@@ -120,33 +129,82 @@ class DiagVoiceHelper(
         }
     }
 
-    // İnternet beklemeden anında çalışması gereken kısa kokpit komutları
-    private fun tryInstantLocalControl(raw: String): Boolean {
-        val cmd = raw.lowercase(Locale("tr", "TR")).trim()
+    // İnternet beklemeden anında %100 hatasız çalışan kokpit komutları
+    private fun tryInstantLocalControl(cmd: String): Boolean {
         val exactReply = when (cmd) {
+            // Ana Menü / Ana Ekran (%100 garantili)
+            "ana menüyü aç", "ana menü aç", "ana menü", "ana menüye dön", "ana menüye git", "ana menüye geç",
+            "ana ekranı aç", "ana ekran aç", "ana ekran", "ana ekrana dön", "ana ekrana git", "ana ekrana geç",
+            "ana sayfayı aç", "ana sayfa aç", "ana sayfa", "ana sayfaya dön", "ana sayfaya git",
+            "menüyü aç", "menüye dön", "başa dön", "ev ekranı", "ev ekranını aç" -> {
+                onUiCmd("go_home"); "Ana menü açıldı"
+            }
+            "geri çık", "geri dön", "geri git" -> { onUiCmd("go_back"); "Geri dönüldü" }
+
+            // Temel Menüler
+            "getz aç", "getzi aç", "getz menüsü", "getz menüsünü aç", "getz ekranı", "obd aç", "obd menüsü", "obd ekranı" -> {
+                onUiAction(1, ""); "Hyundai Getz açılıyor"
+            }
+            "getz sağlık", "getz sağlık testi", "vgt sağlık", "sağlık testi", "sağlık testi yap", "aracı test et" -> {
+                executeAction("health_test", ""); return true
+            }
+            "arıza tara", "arızaları tara", "hata kodu tara", "arıza kodlarını tara", "arızalara bak" -> {
+                executeAction("scan_dtc", ""); return true
+            }
+            "arıza sil", "arızaları sil", "arıza kodlarını sil", "hata kodlarını sil" -> {
+                executeAction("clear_dtc", ""); return true
+            }
+            "tv aç", "televizyon aç", "tv menüsü", "kanalları aç", "canlı tv aç" -> {
+                onUiAction(2, ""); "Canlı TV açılıyor"
+            }
+            "radyo aç", "radyoyu aç", "radyo menüsü" -> {
+                onUiAction(4, ""); "Radyo açılıyor"
+            }
+            "youtube aç", "youtube u aç" -> {
+                onUiAction(3, ""); "YouTube açılıyor"
+            }
+            "youtube müzik aç", "yt müzik aç", "youtube music aç", "yt music aç" -> {
+                onUiAction(6, ""); "YouTube Music açılıyor"
+            }
+            "yol tarifi aç", "navigasyon aç", "navigasyonu aç", "haritayı aç" -> {
+                onUiAction(8, ""); "Yol tarifi açılıyor"
+            }
+            "arabam nerede", "arabam nerede aç", "park yeri", "park yerim nerede" -> {
+                onUiAction(9, ""); "Arabam nerede açılıyor"
+            }
+            "ayarları aç", "ayarlar", "ayarlar menüsü" -> {
+                onUiAction(10, ""); "Ayarlar açılıyor"
+            }
+            "ekolayzır aç", "ekolayzırı aç", "ses ayarları" -> {
+                onUiCmd("go:eq"); "Ekolayzır açılıyor"
+            }
+            "favorileri aç", "favoriler" -> {
+                onUiCmd("go:fav"); "Favoriler açılıyor"
+            }
+
+            // Video / Kadran / Medya
             "tam ekran yap", "tam ekran", "ekranı büyüt", "büyüt" -> { onUiCmd("video_fullscreen"); "Tam ekran yapıldı" }
             "tam ekrandan çık", "küçült", "normal ekran" -> { onUiCmd("video_exit_fullscreen"); "Tam ekrandan çıkıldı" }
             "sadece ses", "sadece ses yap", "görüntüyü kapat" -> { onUiCmd("tv_audio_only"); "Ses moduna geçildi" }
-            "ana ekrana dön", "ana ekran", "başa dön" -> { onUiCmd("go_home"); "Ana ekrana dönüldü" }
-            "geri çık", "geri dön" -> { onUiCmd("go_back"); "Geri dönüldü" }
-            "kadranı aç", "hız göstergesini aç", "göstergeyi aç" -> { onUiCmd("open_speedo"); "Kadran açılıyor" }
-            "kadranı kapat", "göstergeyi kapat" -> { onUiCmd("close_speedo"); "Kadran kapatıldı" }
-            "kadranı değiştir", "sonraki kadran" -> { onUiCmd("speedo_next"); "Kadran değiştirildi" }
+            "kadranı aç", "kadran aç", "hız göstergesini aç", "göstergeyi aç" -> { onUiCmd("open_speedo"); "Kadran açılıyor" }
+            "kadranı kapat", "kadran kapat", "göstergeyi kapat" -> { onUiCmd("close_speedo"); "Kadran kapatıldı" }
+            "kadranı değiştir", "sonraki kadran", "kadran değiştir" -> { onUiCmd("speedo_next"); "Kadran değiştirildi" }
             "kadran testi yap", "kadran testi" -> { onUiCmd("speedo_demo"); "Kadran testi başlatıldı" }
             "favorilere ekle", "bunu favorilere ekle" -> { onUiCmd("fav_add_current"); "Favorilere eklendi" }
-            "duraklat", "durdur" -> { onAppControl("media_pause", ""); "Duraklatıldı" }
+            "duraklat", "durdur", "radyoyu kapat", "radyo kapat" -> { onAppControl("media_pause", ""); "Duraklatıldı" }
             "devam et", "oynat" -> { onAppControl("media_play", ""); "Devam ediliyor" }
             "sonraki", "sonraki kanal", "sonraki parça", "atla" -> { onAppControl("media_next", ""); "Sonraki" }
             "önceki", "önceki kanal", "önceki parça" -> { onAppControl("media_prev", ""); "Önceki" }
             "sesi aç", "sesi artır", "sesi yükselt" -> { onAppControl("set_volume", "up"); "Ses açıldı" }
             "sesi kıs", "sesi azalt", "sesi düşür" -> { onAppControl("set_volume", "down"); "Ses kısıldı" }
+            "dinlemeyi kapat", "uyu" -> { onStopAutoListen(); "Tamam, dinlemeyi kapattım" }
             else -> null
         } ?: return false
 
         onReplyText(exactReply)
         onSpeak(exactReply)
         BridgeService.notifyCarUiChanged()
-        onResumeWake(1500L)
+        onResumeWake(1200L)
         return true
     }
 
@@ -210,31 +268,37 @@ class DiagVoiceHelper(
             cmd.contains("dinleme") || cmd.contains("uyu") -> {
                 onStopAutoListen(); onReplyText("Dinleme kapatıldı"); onSpeak("Tamam, dinlemeyi kapattım"); return
             }
+            cmd.contains("ana menü") || cmd.contains("ana ekran") || cmd.contains("ana sayfa") || cmd.contains("başa dön") -> {
+                onUiCmd("go_home"); reply = "Ana menü açıldı"
+            }
             cmd.contains("tam ekran") && (cmd.contains("çık") || cmd.contains("kapat")) -> { onUiCmd("video_exit_fullscreen"); reply = "Tam ekrandan çıkıldı" }
             cmd.contains("tam ekran") || cmd.contains("ekranı büyüt") -> { onUiCmd("video_fullscreen"); reply = "Tam ekran yapıldı" }
             cmd.contains("sadece ses") -> { onUiCmd("tv_audio_only"); reply = "Ses moduna geçildi" }
-            cmd.contains("ana ekran") -> { onUiCmd("go_home"); reply = "Ana ekrana dönüldü" }
             cmd.contains("kadran") && cmd.contains("kapat") -> { onUiCmd("close_speedo"); reply = "Kadran kapatıldı" }
             cmd.contains("kadran") && cmd.contains("test") -> { onUiCmd("speedo_demo"); reply = "Kadran testi başlatıldı" }
-            cmd.contains("kadran") && (cmd.contains("bmw") || cmd.contains("turuncu")) -> { onUiCmd("speedo_mode:2"); reply = "BMW kadranı açıldı" }
-            cmd.contains("kadran") && (cmd.contains("mor") || cmd.contains("magenta")) -> { onUiCmd("speedo_mode:3"); reply = "BMW Magenta kadranı açıldı" }
-            cmd.contains("kadran") && cmd.contains("karbon") -> { onUiCmd("speedo_mode:4"); reply = "Supercar Karbon kadranı açıldı" }
-            cmd.contains("kadran") && (cmd.contains("hyundai n") || cmd.contains("performans")) -> { onUiCmd("speedo_mode:5"); reply = "Hyundai N kadranı açıldı" }
+            cmd.contains("kadran") && (cmd.contains("bmw") || cmd.contains("turuncu")) -> { onUiCmd("speedo_mode:2"); reply = "Kadran değiştirildi" }
+            cmd.contains("kadran") && (cmd.contains("mor") || cmd.contains("magenta")) -> { onUiCmd("speedo_mode:2"); reply = "Mor kadran açıldı" }
+            cmd.contains("kadran") && cmd.contains("karbon") -> { onUiCmd("speedo_mode:3"); reply = "Karbon kadran açıldı" }
+            cmd.contains("kadran") && (cmd.contains("hyundai") || cmd.contains("performans") || cmd.contains("buz")) -> { onUiCmd("speedo_mode:5"); reply = "Buz Mavi kadran açıldı" }
             cmd.contains("kadran") && cmd.contains("değiştir") -> { onUiCmd("speedo_next"); reply = "Kadran değiştirildi" }
             cmd.contains("kadran") || cmd.contains("hız gösterge") -> { onUiCmd("open_speedo"); reply = "Kadran açılıyor" }
             cmd.contains("ekolayzır") -> { onUiCmd("go:eq"); reply = "Ekolayzır açılıyor" }
             cmd.contains("bas") && cmd.contains("aç") -> { onAppControl("eq_bass", "1"); reply = "Bas güçlendirme açıldı" }
             cmd.contains("bas") && cmd.contains("kapat") -> { onAppControl("eq_bass", "0"); reply = "Bas güçlendirme kapatıldı" }
             cmd.contains("favori") -> { onUiCmd("fav_add_current"); reply = "Favorilere eklendi" }
+            cmd.contains("ayarlar") -> { onUiAction(10, ""); reply = "Ayarlar açılıyor" }
             cmd.contains("netflix") -> { onUiCmd("open_platform:netflix"); reply = "Netflix açılıyor" }
             cmd.contains("prime") -> { onUiCmd("open_platform:prime"); reply = "Prime Video açılıyor" }
             cmd.contains("spotify") -> { onUiCmd("open_platform:spotify"); reply = "Spotify açılıyor" }
             cmd.contains("disney") -> { onUiCmd("open_platform:disney"); reply = "Disney+ açılıyor" }
+            cmd.contains("tod") -> { onUiCmd("open_platform:tod"); reply = "TOD açılıyor" }
             cmd.contains("park ettim") || cmd.contains("park yeri") -> { onAppControl("park_save", ""); reply = "Park yeriniz kaydedildi" }
+            cmd.contains("arabam nerede") -> { onUiAction(9, ""); reply = "Arabam nerede açılıyor" }
             cmd.contains("eve git") || cmd.contains("ev yolu") -> { onAppControl("nav_go", "home"); reply = "Ev yol tarifi açılıyor" }
             cmd.contains("işe git") || cmd.contains("iş yolu") -> { onAppControl("nav_go", "work"); reply = "İş yol tarifi açılıyor" }
             cmd.contains("benzinlik") || cmd.contains("akaryakıt") -> { onAppControl("nav_go", "benzinlik"); reply = "Yakındaki benzinlikler açılıyor" }
             cmd.contains("otopark") -> { onAppControl("nav_go", "otopark"); reply = "Yakındaki otoparklar açılıyor" }
+            cmd.contains("yol tarifi") || cmd.contains("navigasyon") -> { onUiAction(8, ""); reply = "Yol tarifi açılıyor" }
             cmd.contains("trt 1") || cmd.contains("trt1") || cmd.contains("star tv") || cmd.contains("show tv") || cmd.contains("habertürk") || cmd.contains("halk tv") || cmd.contains("ntv") || cmd.contains("atv") || cmd.contains("kanal d") || cmd.contains("tv") || cmd.contains("televizyon") -> {
                 onPlayTvByName(cmd)
                 if (cmd.contains("tam ekran")) onUiCmd("video_fullscreen")
@@ -251,9 +315,9 @@ class DiagVoiceHelper(
             cmd.contains("uyarı") && cmd.contains("kapat") -> { onAppControl("set_alerts", "0"); reply = "Uyarılar kapatıldı" }
             cmd.contains("uyarı") && cmd.contains("aç") -> { onAppControl("set_alerts", "1"); reply = "Uyarılar açıldı" }
             cmd.contains("video") && cmd.contains("kapat") -> { onCloseVideo(); onUiCmd("close_video"); reply = "Video kapatıldı" }
-            cmd.contains("kod") && cmd.contains("sil") -> { executeAction("clear_dtc", ""); return }
+            (cmd.contains("arıza") || cmd.contains("kod")) && cmd.contains("sil") -> { executeAction("clear_dtc", ""); return }
             cmd.contains("arıza") || cmd.contains("tarama") || cmd.contains("hata kod") -> { executeAction("scan_dtc", ""); return }
-            cmd.contains("test") || cmd.contains("vgt") || cmd.contains("sağlık") -> { executeAction("health_test", ""); return }
+            cmd.contains("sağlık") || cmd.contains("vgt") || (cmd.contains("getz") && cmd.contains("test")) -> { executeAction("health_test", ""); return }
             cmd.contains("kapat") || cmd.contains("durdur") || cmd.contains("sus") -> { onAppControl("media_pause", ""); reply = "Durduruldu" }
             cmd.contains("power türk") || cmd.contains("powertürk") -> { executeAction("play_radio", "powerturk"); reply = "PowerTürk açılıyor" }
             cmd.contains("power") -> { executeAction("play_radio", "powerfm"); reply = "Power FM açılıyor" }
@@ -279,19 +343,22 @@ class DiagVoiceHelper(
                 val stats = getStats(); executeAction("tab_obd", "")
                 reply = "Motor suyu ${stats.first} derece, hızınız ${stats.second} kilometre"
             }
-            cmd.contains("youtube music") || cmd.contains("yt music") || cmd.contains("müzik") || cmd.contains("şarkı") || cmd.contains("çal") || cmd.contains("dinle") -> {
+            cmd.contains("youtube music") || cmd.contains("yt music") || cmd.contains("yt müzik") || cmd.contains("müzik") || cmd.contains("şarkı") || cmd.contains("çal") || cmd.contains("dinle") -> {
                 val q = cmd.replace(Regex("\\b(youtube|yt|music|müziği|müziğini|müzik|şarkı|şarkısı|aç|çal|dinle|oynat|bana|bir|lütfen)\\b"), "").trim()
                 if (q.length >= 2) { onYtVoice(q, true); return }
                 executeAction("open_yt_music", ""); reply = "YouTube Music açıldı"
             }
-            cmd.contains("youtube") || cmd.contains("belgesel") || cmd.contains("video") || cmd.contains("film") || cmd.contains("izle") || cmd.contains("aç") -> {
+            cmd.contains("youtube") || cmd.contains("belgesel") || cmd.contains("video") || cmd.contains("film") || cmd.contains("izle") -> {
                 val q = cmd.replace(Regex("\\b(youtube|youtubeda|youtube'da|video|videoları|aç|izle|oynat|bana|bir|lütfen)\\b"), "").trim()
                 if (q.length >= 2) { onYtVoice(q, false); return }
                 executeAction("open_youtube", ""); reply = "YouTube açıldı"
             }
+            else -> {
+                reply = "Komutu tam anlayamadım, tekrar söyler misiniz?"
+            }
         }
         if (reply.isNotEmpty()) { onReplyText(reply); onSpeak(reply) }
         BridgeService.notifyCarUiChanged()
-        onResumeWake(1500L)
+        onResumeWake(1300L)
     }
 }

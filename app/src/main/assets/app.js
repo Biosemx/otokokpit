@@ -3,7 +3,7 @@ const EQ_FREQ = ['31', '62', '125', '250', '500', '1K', '2K', '4K', '8K', '16K']
 const DEFAULT_HIDDEN = ['media', 'mirror', 'phone_apps', 'netflix', 'prime', 'disney', 'tabii', 'exxen', 'gain', 'spotify'];
 
 const DASH_DEFS = [
-  { id: 'getz', ico: '🚗', lbl: 'Getz', sub: 'OBD2, VGT Test ve Arıza', tint: 'rgba(16, 85, 62, 0.52)', icoBg: 'rgba(16, 185, 129, 0.25)' },
+  { id: 'getz', ico: '🚗', lbl: 'Getz', sub: 'OBD2, test ve arıza sil', tint: 'rgba(16, 85, 62, 0.52)', icoBg: 'rgba(16, 185, 129, 0.25)' },
   { id: 'tv', ico: '📺', lbl: 'TV', sub: 'Canlı TV ve IPTV', tint: 'rgba(110, 82, 28, 0.48)', icoBg: 'rgba(217, 180, 91, 0.24)' },
   { id: 'yt', ico: '▶️', lbl: 'YouTube', sub: 'Kişisel m.youtube.com', tint: 'rgba(120, 28, 32, 0.50)', icoBg: 'rgba(239, 68, 68, 0.26)' },
   { id: 'ytm', ico: '🎵', lbl: 'YT Müzik', sub: 'Kişisel music.youtube.com', tint: 'rgba(122, 62, 18, 0.50)', icoBg: 'rgba(249, 115, 22, 0.24)' },
@@ -48,10 +48,11 @@ var radioItemsCache = [], activeRadioCat = 'tr';
 var ytItemsCache = [], localMediaCache = [], favItemsCache = [], phoneAppsCache = [];
 var activeVideoSource = null, videoUserPaused = false, activeVideoStartedAt = 0;
 
-var spMode = 0, spOpen = false, spZen = false, spDemoRunning = false, spDemoTimer = null, spDemoTick = 0;
+var spMode = 0, spOpen = false, spZen = true, spHudOpen = false, spHudTimer = null, spDemoRunning = false, spDemoTimer = null, spDemoTick = 0;
 var idleSpeedoTimer = null, _isPhoneClient = false, CLIENT_ID = 'aa';
 var lastSyncSeq = -1, lastPrefsVersion = 0, _prefsSyncing = false, _inSyncApply = false;
-var phoneVideoMutedForAa = false, _prevAaConnected = false;
+var phoneVideoMutedForAa = false, _prevAaConnected = false, _prevVoiceState = 'idle';
+var selectedDtcCodes = new Set(), _lastDtcSig = '', _lastHealthSig = '';
 var tripStats = { distKm: 0, sec: 0, maxSpd: 0, fuelL: 0, lastMs: Date.now() };
 
 const MODE_NAMES = [
@@ -241,7 +242,7 @@ window.kokpitBack = function () {
   if (document.getElementById('modalBg')?.classList.contains('show')) { closeModal(); return true; }
   if (document.getElementById('spSoundDrawer')?.classList.contains('show')) { closeEngineSound(); return true; }
   if (document.getElementById('spCustomDrawer')?.classList.contains('show')) { closeGaugeCustom(); return true; }
-  if (spOpen) { if (spZen) { toggleSpeedoZen(false); return true; } closeSpeedo(); return true; }
+  if (spOpen) { if (spHudOpen) { setSpeedoHud(false); return true; } closeSpeedo(); return true; }
   if (document.getElementById('fullPlayer')?.classList.contains('show')) { closeFullPlayer(); return true; }
   if (dashEditMode) { toggleEditDash(); return true; }
   if (curView === 'settings' && typeof settingsBack === 'function' && settingsBack()) return true;
@@ -320,7 +321,7 @@ function openSyncControlModal() {
   const remoteBtns = _isPhoneClient
     ? `<div class="sync-act-grid">` +
         `<button class="s-btn" onclick="closeModal();emitSync('return_cockpit',{goHome:true},'aa',true);toast('Araç ana ekrana dönüyor')">🏠 AA Ana Ekran</button>` +
-        `<button class="s-btn" onclick="closeModal();emitSync('obd_cmd',{action:'open_speedo',mode:spMode,zen:false},'aa',true);toast('Araçta kadran açılıyor')">🏎️ AA Kadran</button>` +
+        `<button class="s-btn" onclick="closeModal();emitSync('obd_cmd',{action:'open_speedo',mode:spMode,zen:true},'aa',true);toast('Araçta kadran açılıyor')">🏎️ AA Kadran</button>` +
         `<button class="s-btn" onclick="closeModal();emitSync('obd_cmd',{action:'open_getz'},'aa',true);toast('Araçta Getz OBD açılıyor')">🚗 AA Getz OBD</button>` +
         `<button class="s-btn" onclick="closeModal();emitSync('video_cmd',{action:'fs_toggle'},'aa',true);toast('Araç ekranı tam ekran değiştirildi')">⛶ AA Tam Ekran</button>` +
       `</div>`
@@ -488,17 +489,18 @@ function handleSyncEvent(ev) {
         closeModal();
         closeFullPlayer();
         if (typeof p.mode === 'number') spMode = ((p.mode % 6) + 6) % 6;
-        openSpeedo(!!p.zen);
+        openSpeedo();
+        if (p.zen === false) setSpeedoHud(true);
       } else if (act === 'close_speedo') {
         closeSpeedo();
       } else if (act === 'speedo_mode') {
-        if (!spOpen) openSpeedo(false);
+        if (!spOpen) openSpeedo();
         if (typeof p.mode === 'number') setSpeedoMode(p.mode);
       } else if (act === 'speedo_zen') {
-        if (!spOpen) openSpeedo(!!p.zen);
-        else toggleSpeedoZen(!!p.zen);
+        if (!spOpen) openSpeedo();
+        setSpeedoHud(!p.zen);
       } else if (act === 'speedo_demo') {
-        if (!spOpen) openSpeedo(false);
+        if (!spOpen) openSpeedo();
         if (!!p.on !== spDemoRunning) toggleGaugeDemo();
       } else if (act === 'reset_trip') {
         resetTripStats();
@@ -572,38 +574,52 @@ function runUiCmd(cmd) {
   if (cmd === 'video_play') { videoUserPaused = false; document.getElementById('kralVid')?.play?.()?.catch?.(() => {}); syncVideoPlayUi(); return; }
   if (cmd === 'tv_audio_only') { switchTvAudioOnly(); return; }
   if (cmd === 'close_video') { closeActiveVideo(true); return; }
-  if (cmd === 'open_speedo') { closeModal(); closeFullPlayer(); openSpeedo(true); return; }
+  if (cmd === 'open_speedo') { closeModal(); closeFullPlayer(); openSpeedo(); return; }
   if (cmd === 'close_speedo') { closeSpeedo(); return; }
-  if (cmd === 'speedo_next') { if (!spOpen) openSpeedo(true); stepSpeedoMode(1); return; }
-  if (cmd === 'speedo_prev') { if (!spOpen) openSpeedo(true); stepSpeedoMode(-1); return; }
-  if (cmd === 'speedo_demo') { if (!spOpen) openSpeedo(false); if (!spDemoRunning) toggleGaugeDemo(); return; }
-  if (cmd.startsWith('speedo_mode:')) { const m = parseInt(cmd.split(':')[1], 10); if (!spOpen) openSpeedo(true); if (!isNaN(m)) setSpeedoMode(m); return; }
+  if (cmd === 'speedo_next') { if (!spOpen) openSpeedo(); stepSpeedoMode(1); return; }
+  if (cmd === 'speedo_prev') { if (!spOpen) openSpeedo(); stepSpeedoMode(-1); return; }
+  if (cmd === 'speedo_demo') { if (!spOpen) openSpeedo(); if (!spDemoRunning) toggleGaugeDemo(); return; }
+  if (cmd.startsWith('speedo_mode:')) { const m = parseInt(cmd.split(':')[1], 10); if (!spOpen) openSpeedo(); if (!isNaN(m)) setSpeedoMode(m); return; }
   if (cmd === 'fav_add_current') { toggleCurrentFav(); return; }
-  if (cmd === 'go_home') { closeSpeedo(); closeFullPlayer(); closeModal(); setVideoFullscreen(false); goView('home'); return; }
-  if (cmd === 'go_back') { window.kokpitBack(); return; }
-  if (cmd.startsWith('go:')) { closeSpeedo(); closeFullPlayer(); openDashItem(cmd.slice(3)); return; }
-  if (cmd.startsWith('open_platform:')) { openDashItem(cmd.slice(14)); }
+  if (cmd === 'go_home') { closeSpeedo(); closeFullPlayer(); closeModal(); setVideoFullscreen(false); goView('home'); if (window._resetIdleToSpeedo) window._resetIdleToSpeedo(); return; }
+  if (cmd === 'go_back') { window.kokpitBack(); if (window._resetIdleToSpeedo) window._resetIdleToSpeedo(); return; }
+  if (cmd.startsWith('go:')) { closeSpeedo(); closeFullPlayer(); closeModal(); openDashItem(cmd.slice(3)); if (window._resetIdleToSpeedo) window._resetIdleToSpeedo(); return; }
+  if (cmd.startsWith('open_platform:')) { closeSpeedo(); closeFullPlayer(); closeModal(); openDashItem(cmd.slice(14)); if (window._resetIdleToSpeedo) window._resetIdleToSpeedo(); }
 }
 
 async function applyLiveState(s) {
   applyExtraUiToggles(); updateClockAndGreet();
-  const listening = s.voiceState === 'listening' || s.voiceState === 'processing';
+  const vState = s.voiceState || 'idle';
+  const preparing = vState === 'preparing';
+  const listening = vState === 'listening' || vState === 'processing' || preparing;
   document.getElementById('btnMic')?.classList.toggle('listening', listening);
   document.getElementById('railMic')?.classList.toggle('listening', listening);
+
+  // Sesli komut başladığında veya bittiğinde 1 dakikalık kadran sayacını sıfırla
+  if (listening) {
+    if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
+  } else if (_prevVoiceState !== 'idle' && vState === 'idle') {
+    if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
+  }
+  _prevVoiceState = vState;
 
   const aiBar = document.getElementById('aiBar');
   if (aiBar) {
     aiBar.onclick = dismissAiBar; aiBar.style.cursor = 'pointer';
     const err = isAiErrorMsg(s);
-    const curKey = `${listening ? 'L' : err ? 'E' : 'I'}|${s.lastTranscript || ''}|${s.lastAiReply || ''}`;
+    const curKey = `${vState}|${err ? 'E' : 'I'}|${s.lastTranscript || ''}|${s.lastAiReply || ''}`;
     if (curKey !== lastAiKey) { lastAiKey = curKey; if (listening || err) aiDismissedKey = ''; }
-    if (!(spOpen && spZen) && (listening || err) && aiDismissedKey !== curKey) {
-      const txt = listening
-        ? `🎤 ${s.lastTranscript && s.lastTranscript !== 'KRAL dinliyor...' ? s.lastTranscript : 'KRAL komut dinliyor...'}`
-        : `⚠️ ${s.lastAiReply || s.lastTranscript || 'Sesli asistan hatası'}`;
-      aiBar.style.borderColor = err && !listening ? '#EF4444' : '';
-      aiBar.style.background = err && !listening ? 'rgba(220, 38, 38, 0.22)' : '';
-      aiBar.style.color = err && !listening ? '#FECACA' : '';
+    if ((listening || err) && aiDismissedKey !== curKey) {
+      const txt = preparing
+        ? '⏳ Mikrofon hazırlanıyor, sinyal gelince konuşun...'
+        : vState === 'listening'
+          ? `🎤 ${s.lastTranscript && s.lastTranscript !== 'KRAL dinliyor...' ? s.lastTranscript : 'Şimdi konuşun...'}`
+          : vState === 'processing'
+            ? `⚡ ${s.lastTranscript ? '"' + s.lastTranscript + '" işleniyor...' : 'Komut işleniyor...'}`
+            : `⚠️ ${s.lastAiReply || s.lastTranscript || 'Sesli asistan hatası'}`;
+      aiBar.style.borderColor = err && !listening ? '#EF4444' : vState === 'listening' ? '#10B981' : '';
+      aiBar.style.background = err && !listening ? 'rgba(220, 38, 38, 0.25)' : vState === 'listening' ? 'rgba(16, 185, 129, 0.22)' : '';
+      aiBar.style.color = err && !listening ? '#FECACA' : vState === 'listening' ? '#D1FAE5' : '';
       aiBar.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(txt)}</span><span style="font-size:12px;opacity:0.75;flex-shrink:0">✕</span>`;
       aiBar.classList.add('show');
     } else aiBar.classList.remove('show');
@@ -643,7 +659,6 @@ async function applyLiveState(s) {
   setTxt('mbTitle', title); setTxt('mbSub', sub); setTxt('mbPlay', isPlayingNow ? '⏸' : '▶');
   setTxt('fpTitle', title); setTxt('fpSub', sub); setTxt('fpPlay', isPlayingNow ? '⏸' : '▶');
   setTxt('fpStatus', isPlayingNow ? '● CANLI' : 'DURAKLATILDI');
-  setTxt('spMediaTitle', hasMedia ? title : 'Medya seçilmedi'); setTxt('spMediaSub', hasMedia ? sub : 'Canlı yayın veya müzik'); setTxt('spPlayBtn', isPlayingNow ? '⏸' : '▶');
 
   const fpEl = document.getElementById('fullPlayer');
   if (fpEl) fpEl.classList.toggle('is-tv-audio', !activeVideoSource && s.activeMediaType === 'tv');
@@ -673,30 +688,34 @@ async function applyLiveState(s) {
     } else if (activeVideoSource.type === 'yt') { closeActiveVideo(false); toast('20 km/s üstü: Video güvenlik için kapatıldı'); }
   }
 
+  // Sesli asistan komutları kadranda olsa dahi ANINDA kadrandan çıkıp hedef menüye gider!
   if (s.pendingActionId && s.pendingActionId !== lastPendingActionId) {
     lastPendingActionId = s.pendingActionId; localStorage.setItem('kral_ack_pending', String(s.pendingActionId));
     await ackServerAction();
-    if (!(spOpen && spZen)) {
-      if (s.pendingUrl) openExternalSite(s.pendingUrl);
-      else if (s.pendingTab !== undefined && s.pendingTab !== null) {
-        const map = { 0: 'home', 1: 'getz', 2: 'tv', 3: 'yt', 4: 'radio', 5: 'media', 6: 'ytm', 7: 'web', 8: 'nav', 9: 'park', 10: 'settings' };
-        const target = map[s.pendingTab];
-        if (target && !(s.pendingTab === 0 && curView === 'home')) openDashItem(target);
-      }
+    closeSpeedo();
+    closeFullPlayer();
+    closeModal();
+    if (s.pendingUrl) openExternalSite(s.pendingUrl);
+    else if (s.pendingTab !== undefined && s.pendingTab !== null) {
+      const map = { 0: 'home', 1: 'getz', 2: 'tv', 3: 'yt', 4: 'radio', 5: 'media', 6: 'ytm', 7: 'web', 8: 'nav', 9: 'park', 10: 'settings' };
+      const target = map[s.pendingTab];
+      if (target) openDashItem(target);
     }
+    if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
   }
   if (s.pendingUiCmdId && s.pendingUiCmdId !== lastUiCmdId) {
     lastUiCmdId = s.pendingUiCmdId; localStorage.setItem('kral_ack_uicmd', String(s.pendingUiCmdId));
     ackServerAction();
-    if (!(spOpen && spZen) || s.pendingUiCmd === 'close_speedo' || (s.pendingUiCmd && s.pendingUiCmd.startsWith('speedo_'))) {
-      runUiCmd(s.pendingUiCmd);
-    }
+    runUiCmd(s.pendingUiCmd);
+    if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
   }
   if (s.ytPlayActionId && s.ytPlayActionId !== lastYtActionId) {
     lastYtActionId = s.ytPlayActionId; localStorage.setItem('kral_ack_yt', String(s.ytPlayActionId)); ackServerAction();
-    if (!(spOpen && spZen)) {
-      goView('yt'); setTimeout(() => playVideoInView('yt', s.ytPlayVideoId, s.ytPlayTitle, s.ytPlayVideoUrl, '', null, false), 120);
-    }
+    closeSpeedo();
+    closeFullPlayer();
+    closeModal();
+    goView('yt');
+    setTimeout(() => playVideoInView('yt', s.ytPlayVideoId, s.ytPlayTitle, s.ytPlayVideoUrl, '', null, false), 120);
   }
   if (s.ytCloseActionId && s.ytCloseActionId !== lastYtCloseId) {
     lastYtCloseId = s.ytCloseActionId; localStorage.setItem('kral_ack_yt_close', String(s.ytCloseActionId)); ackServerAction();
@@ -764,7 +783,7 @@ function goView(v) {
   const vb = document.getElementById('viewBox');
   if (vb) vb.classList.toggle('tv-mode', v === 'tv');
   const titles = {
-    home: 'Ana ekran', getz: 'Hyundai Getz 1.5 VGT', tv: 'Canlı TV', yt: 'YouTube', ytm: 'YouTube Music',
+    home: 'Ana ekran', getz: 'Hyundai Getz', tv: 'Canlı TV', yt: 'YouTube', ytm: 'YouTube Music',
     radio: 'Radyo', media: 'Telefon Medyası', web: 'Web Tarayıcı', nav: 'Yol Tarifi', park: 'Arabam Nerede?',
     fav: 'Favoriler', short: 'Kısayollar', phone_apps: 'Telefon Uygulamaları', mirror: 'Ekran Yansıtma', settings: 'Ayarlar'
   };
@@ -798,7 +817,6 @@ function renderHome() {
     const isHidden = hidden.includes(id);
     const editControls = dashEditMode ? `<div class="dc-edit-bar"><button class="dc-ebtn" onclick="event.stopPropagation();moveDashCard('${id}',-1)">◀</button><button class="dc-ebtn" onclick="event.stopPropagation();toggleDashHidden('${id}')">${isHidden ? '🙈' : '👁️'}</button><button class="dc-ebtn" onclick="event.stopPropagation();moveDashCard('${id}',1)">▶</button></div>` : '';
     let sub = d.sub;
-    if (id === 'getz' && st.obdStatus && !st.obdStatus.includes('Seçilmedi')) sub = st.coolantTemp ? `${st.coolantTemp}°C • ${st.voltage || 0}V` : st.obdStatus;
     if (id === 'radio' && st.radioPlaying && st.activeMediaType === 'radio') sub = st.activeRadioName;
     if (id === 'park' && st.parkSaved) sub = st.parkDistM >= 0 ? (st.parkDistM >= 1000 ? `${(st.parkDistM / 1000).toFixed(1)} km uzakta` : `${st.parkDistM} m uzakta`) : 'Konum kayıtlı';
     return `<div class="dash-card${isHidden ? ' passive' : ''}${id === 'tod' ? ' tod-card' : ''}" style="--dc-tint:${d.tint};--dc-ico-bg:${d.icoBg}" role="button" tabindex="0" onclick="${dashEditMode ? `toggleDashHidden('${id}')` : `openDashItem('${id}')`}">${editControls}<div class="dc-top"><div class="dc-ico">${id === 'tod' ? '<span class="tod-txt">TOD</span>' : d.ico}</div>${!dashEditMode ? '<span class="dc-go">›</span>' : ''}</div><div class="dc-bot"><div class="dc-lbl">${esc(d.lbl)}</div><div class="dc-sub">${esc(sub)}</div></div><div class="dc-wm">${id === 'tod' ? '' : d.ico}</div></div>`;
@@ -819,8 +837,72 @@ function openDashItem(id) {
 
 function renderGetz() {
   const box = document.getElementById('viewBox'); if (!box) return;
-  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">2006 Hyundai Getz 1.5 CRDi VGT</div><button id="getzDemoBtn" class="s-btn" onclick="toggleObdDemo()">🧪 Demo</button></div><div class="obd-top-bar"><div><b id="getzStat">Bağlanıyor...</b><div id="getzDiagMsg" style="font-size:11.5px;color:var(--muted)">Hazır</div></div><div style="display:flex;gap:6px"><button class="s-btn" onclick="obdReconnectCmd()">🔌 Bağlan</button><button class="s-btn" onclick="openSpeedo(false)">🏎️ Kadran</button></div></div><div class="obd-grid"><div class="obd-tile"><small>Hız</small><b id="gzSpd">0 km/s</b></div><div class="obd-tile"><small>Devir</small><b id="gzRpm">0 RPM</b></div><div class="obd-tile" id="gzTempBox"><small>Motor Suyu</small><b id="gzTemp">0 °C</b></div><div class="obd-tile" id="gzVoltBox"><small>Akü Voltajı</small><b id="gzVolt">0.0 V</b></div><div class="obd-tile"><small>Turbo MAP</small><b id="gzMap">0 kPa</b></div><div class="obd-tile"><small>Yakıt Rayı</small><b id="gzRail">0 bar</b></div><div class="obd-tile"><small>MAF Hava</small><b id="gzMaf">0.0 g/s</b></div><div class="obd-tile" id="gzMilBox"><small>Motor Işığı</small><b id="gzMil">Sönük</b></div></div><div class="row-actions"><button class="p-btn" onclick="obdScanCmd()">🔍 Arıza Tara</button><button class="s-btn" onclick="obdHealthCmd()">🩺 VGT Sağlık</button><button class="s-btn" onclick="obdExplainCmd('dtc')">🤖 AI Yorumla</button><button class="s-btn red" onclick="confirmClearDtc()">🧹 Arıza Sil</button></div><div id="gzDtcList" class="dtc-list"></div>`;
+  _lastDtcSig = '';
+  _lastHealthSig = '';
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Hyundai Getz</div><button id="getzDemoBtn" class="s-btn" onclick="toggleObdDemo()">🧪 Demo</button></div><div class="obd-top-bar"><div><b id="getzStat">Bağlanıyor...</b><div id="getzDiagMsg" style="font-size:11.5px;color:var(--muted)">Hazır</div></div><div style="display:flex;gap:6px"><button class="s-btn" onclick="obdReconnectCmd()">🔌 Bağlan</button><button class="s-btn" onclick="openSpeedo()">🏎️ Kadran</button></div></div><div class="obd-grid"><div class="obd-tile"><small>Hız</small><b id="gzSpd">0 km/s</b></div><div class="obd-tile"><small>Devir</small><b id="gzRpm">0 RPM</b></div><div class="obd-tile" id="gzTempBox"><small>Motor Suyu</small><b id="gzTemp">0 °C</b></div><div class="obd-tile" id="gzVoltBox"><small>Akü Voltajı</small><b id="gzVolt">0.0 V</b></div><div class="obd-tile"><small>Turbo MAP</small><b id="gzMap">0 kPa</b></div><div class="obd-tile"><small>Yakıt Rayı</small><b id="gzRail">0 bar</b></div><div class="obd-tile"><small>MAF Hava</small><b id="gzMaf">0.0 g/s</b></div><div class="obd-tile" id="gzMilBox"><small>Motor Işığı</small><b id="gzMil">Sönük</b></div></div><div class="row-actions"><button class="p-btn" onclick="obdScanCmd()">🔍 Arıza Tara</button><button class="s-btn" onclick="obdHealthCmd()">🩺 Getz Sağlık</button><button class="s-btn" onclick="obdExplainCmd('dtc')">🤖 AI Yorumla</button><button class="s-btn red" onclick="confirmClearDtc()">🧹 Arıza Sil</button></div><div id="gzHealthBox"></div><div id="gzDtcList" class="dtc-list"></div>`;
   updateGetzLive(st);
+}
+function renderGetzHealthBox(hr) {
+  const hb = document.getElementById('gzHealthBox'); if (!hb) return;
+  if (!hr || !Array.isArray(hr.checks) || !hr.checks.length) { hb.innerHTML = ''; return; }
+  const sig = JSON.stringify(hr);
+  if (sig === _lastHealthSig && hb.innerHTML.trim()) return;
+  _lastHealthSig = sig;
+  const stCls = hr.state === 'bad' ? 'bad' : hr.state === 'warn' ? 'warn' : 'ok';
+  const dot = c => c.state === 'bad' ? '🔴' : c.state === 'warn' ? '🟡' : c.state === 'ok' ? '🟢' : '🔵';
+  hb.innerHTML =
+    `<div class="gz-health-card">` +
+      `<div class="gz-h-top">` +
+        `<div><div style="font-size:13.5px;font-weight:900">🩺 Getz Sağlık Raporu</div><div style="font-size:11px;color:var(--muted)">${esc(hr.adapter || 'Vgate Pro 2S')} • ${esc(hr.protocol || 'OBD2')}</div></div>` +
+        `<div style="display:flex;align-items:center;gap:6px"><span class="gz-h-score ${stCls}">${hr.score ?? '--'} / 100</span><button class="s-btn" style="padding:5px 9px;font-size:11.5px" onclick="obdExplainCmd('health')">🤖 AI</button></div>` +
+      `</div>` +
+      `<div style="font-size:12px;color:var(--text)">${esc(hr.summary || '')}</div>` +
+      `<div class="gz-h-grid">${hr.checks.map(c => `<div class="gz-h-item ${esc(c.state || 'info')}"><div class="gz-h-row"><span>${dot(c)} ${esc(c.title)}</span><b>${esc(c.value)}</b></div><div class="gz-h-det">${esc(c.detail)}</div></div>`).join('')}</div>` +
+    `</div>`;
+}
+function renderDtcList(arr) {
+  const dl = document.getElementById('gzDtcList'); if (!dl) return;
+  const codesNow = new Set(arr.map(d => d.code));
+  for (const c of Array.from(selectedDtcCodes)) { if (!codesNow.has(c)) selectedDtcCodes.delete(c); }
+  const sig = arr.map(d => `${d.code}:${d.pending ? 1 : 0}:${d.permanent ? 1 : 0}:${selectedDtcCodes.has(d.code) ? 1 : 0}`).join('|');
+  if (sig === _lastDtcSig && dl.innerHTML.trim()) return;
+  _lastDtcSig = sig;
+  if (!arr.length) {
+    dl.innerHTML = '<div class="set-card" style="font-size:12.5px;color:#34D399">✓ Kayıtlı arıza kodu yok (Hyundai Getz temiz).</div>';
+    return;
+  }
+  const allChecked = arr.every(d => selectedDtcCodes.has(d.code));
+  const selCount = arr.filter(d => selectedDtcCodes.has(d.code)).length;
+  const toolbar =
+    `<div class="dtc-toolbar">` +
+      `<label class="dtc-sel-all"><input type="checkbox" class="dtc-chk" ${allChecked ? 'checked' : ''} onchange="toggleAllDtcs(this.checked)"><span>Tümünü Seç (${selCount}/${arr.length})</span></label>` +
+      `<div style="display:flex;gap:6px">` +
+        (selCount > 0 ? `<button class="s-btn red" style="padding:6px 10px;font-size:12px" onclick="confirmClearDtc(true)">🧹 Seçilenleri Sil (${selCount})</button>` : '') +
+        `<button class="s-btn red" style="padding:6px 10px;font-size:12px" onclick="confirmClearDtc(false)">🧹 Tümünü Sil</button>` +
+      `</div>` +
+    `</div>`;
+  const items = arr.map(d => {
+    const chk = selectedDtcCodes.has(d.code);
+    const badge = d.permanent ? '<span class="dtc-badge perm">Kalıcı</span>' : d.pending ? '<span class="dtc-badge pend">Bekleyen</span>' : '<span class="dtc-badge">Aktif</span>';
+    return `<div class="dtc-item selectable${chk ? ' checked' : ''}" onclick="toggleDtcCode('${esc(d.code)}')">` +
+      `<input type="checkbox" class="dtc-chk" ${chk ? 'checked' : ''} onclick="event.stopPropagation();toggleDtcCode('${esc(d.code)}')">` +
+      `<div style="flex:1;min-width:0"><b>${esc(d.code)}</b>${badge}<div style="font-size:12px;color:var(--muted)">${esc(d.desc)}</div></div>` +
+      `<button class="s-btn" onclick="event.stopPropagation();obdExplainCmd('dtc')" title="Yapay Zeka Yorumu">🤖</button>` +
+    `</div>`;
+  }).join('');
+  dl.innerHTML = toolbar + items;
+}
+function toggleDtcCode(code) {
+  if (selectedDtcCodes.has(code)) selectedDtcCodes.delete(code);
+  else selectedDtcCodes.add(code);
+  _lastDtcSig = '';
+  renderDtcList(st.dtcs || []);
+}
+function toggleAllDtcs(checked) {
+  selectedDtcCodes.clear();
+  if (checked) (st.dtcs || []).forEach(d => selectedDtcCodes.add(d.code));
+  _lastDtcSig = '';
+  renderDtcList(st.dtcs || []);
 }
 function updateGetzLive(s) {
   if (!s || curView !== 'getz') return;
@@ -832,39 +914,47 @@ function updateGetzLive(s) {
   document.getElementById('gzTempBox')?.classList.toggle('warn', (s.coolantTemp || 0) >= (s.maxTemp || 102));
   const vNum = parseFloat(s.voltage || '0'); document.getElementById('gzVoltBox')?.classList.toggle('warn', vNum > 0.5 && vNum < 11.7);
   const mBox = document.getElementById('gzMilBox'); if (mBox) { mBox.classList.toggle('warn', !!s.milOn); mBox.classList.toggle('ok', !s.milOn); }
-  const dl = document.getElementById('gzDtcList');
-  if (dl) {
-    const arr = s.dtcs || [];
-    dl.innerHTML = arr.length ? arr.map(d => `<div class="dtc-item"><div><b>${esc(d.code)}</b>${d.pending ? ' <small>(Bekleyen)</small>' : ''}<div style="font-size:12px;color:var(--muted)">${esc(d.desc)}</div></div><button class="s-btn" onclick="obdExplainCmd('dtc')">🤖</button></div>`).join('') : '<div class="set-card" style="font-size:12.5px;color:#34D399">✓ Kayıtlı arıza kodu yok (D4FA temiz).</div>';
-  }
+  renderGetzHealthBox(s.healthReport);
+  renderDtcList(s.dtcs || []);
 }
 function obdReconnectCmd() {
-  fetch('/api/obd/reconnect').then(() => { toast('Vgate bağlanıyor...'); pollState(); });
-  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Vgate bağlanıyor...' });
+  fetch('/api/obd/reconnect').then(() => { toast('Vgate Pro 2S bağlanıyor...'); pollState(); });
+  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Vgate Pro 2S bağlanıyor...' });
 }
 function obdScanCmd() {
-  fetch('/api/obd/scan').then(() => { toast('Arıza taranıyor...'); pollState(); });
-  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Arıza taranıyor...' });
+  fetch('/api/obd/scan').then(() => { toast('Arıza kodları taranıyor...'); pollState(); });
+  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Arıza kodları taranıyor...' });
 }
 function obdHealthCmd() {
-  fetch('/api/obd/health').then(() => { toast('VGT sağlık testi başladı'); pollState(); });
-  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'VGT sağlık testi başladı' });
+  fetch('/api/obd/health').then(() => { toast('Getz Sağlık testi başladı...'); pollState(); });
+  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Getz Sağlık testi başladı...' });
 }
 function obdExplainCmd(mode = 'dtc') {
   fetch(`/api/obd/explain?mode=${encodeURIComponent(mode)}`).then(() => { toast('Yapay zeka yorumluyor...'); pollState(); });
   if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Yapay zeka yorumluyor...' });
 }
-function obdClearCmd() {
+function obdClearCmd(onlySelected = false) {
   closeModal();
-  fetch('/api/obd/clear').then(() => { toast('Arıza kodları siliniyor...'); pollState(); });
-  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Arıza kodları siliniyor...' });
+  const codes = onlySelected ? Array.from(selectedDtcCodes) : [];
+  const q = codes.length ? `?codes=${encodeURIComponent(codes.join(','))}` : '';
+  selectedDtcCodes.clear();
+  _lastDtcSig = '';
+  fetch(`/api/obd/clear${q}`).then(() => { toast('Arıza kodları araç beyninden siliniyor...'); pollState(); });
+  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Arıza kodları araç beyninden siliniyor...' });
 }
 function toggleObdDemo() {
   const next = !st.demoMode;
   fetch(`/api/demo?on=${next ? 1 : 0}`).then(() => { toast(next ? 'OBD Demo açıldı' : 'OBD Demo kapatıldı'); pollState(); });
   if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: next ? 'OBD Demo açıldı' : 'OBD Demo kapatıldı' });
 }
-function confirmClearDtc() { showModal(`<h3>Arıza Kodlarını Sil?</h3><p style="font-size:12px;color:var(--muted)">Getz ECU hafızasındaki arıza kodları ve motor arıza ışığı sıfırlanacaktır.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="s-btn" onclick="closeModal()">İptal</button><button class="p-btn" onclick="obdClearCmd()">Evet, Sil</button></div>`); }
+function confirmClearDtc(preferSelected) {
+  const sel = Array.from(selectedDtcCodes);
+  const useSel = (preferSelected === true) || (preferSelected === undefined && sel.length > 0 && sel.length < (st.dtcs || []).length);
+  const desc = useSel
+    ? `Seçili kodlar (<b>${esc(sel.join(', '))}</b>) Vgate Pro 2S üzerinden araç beyninden (OBD2 Mode 04) temizlenecektir.`
+    : 'Hyundai Getz motor beynindeki (ECU) tüm kayıtlı arıza kodları ve motor arıza ışığı Vgate Pro 2S üzerinden sıfırlanacaktır.';
+  showModal(`<h3>Arıza Kodlarını Sil?</h3><p style="font-size:12px;color:var(--muted)">${desc}</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="s-btn" onclick="closeModal()">İptal</button><button class="p-btn" onclick="obdClearCmd(${useSel ? 'true' : 'false'})">Evet, Araç Beyninden Sil</button></div>`);
+}
 
 function renderRadioView() {
   const box = document.getElementById('viewBox'); if (!box) return;
@@ -1837,40 +1927,81 @@ function saveGaugeConfigs(persistRemote = true) { const str = JSON.stringify(gau
 function initIdleToSpeedo() {
   const reset = () => {
     clearTimeout(idleSpeedoTimer);
-    if (_isPhoneClient || spOpen) return;
+    if (spOpen) return;
     idleSpeedoTimer = setTimeout(() => {
-      if (!spOpen && !activeVideoSource && !document.getElementById('modalBg')?.classList.contains('show')) {
-        openSpeedo(true);
+      const voiceBusy = st.voiceState === 'preparing' || st.voiceState === 'listening' || st.voiceState === 'processing';
+      const mediaPlaying = !!activeVideoSource ||
+        !!document.querySelector('.video-stage.fs') ||
+        document.hidden ||
+        (isFullPlayerOpen() && (st.activeMediaType === 'tv' || st.activeMediaType === 'yt' || st.activeMediaType === 'local')) ||
+        curView === 'yt';
+      const modalOpen = !!document.getElementById('modalBg')?.classList.contains('show');
+      if (!spOpen && !mediaPlaying && !modalOpen && !voiceBusy) {
+        openSpeedo();
+      } else if (!spOpen) {
+        reset();
       }
-    }, 45000);
+    }, 60000);
   };
-  ['pointerdown', 'touchstart', 'keydown'].forEach(ev => document.addEventListener(ev, reset, { passive: true }));
+  ['pointerdown', 'touchstart', 'keydown', 'scroll'].forEach(ev => document.addEventListener(ev, reset, { passive: true }));
   window._resetIdleToSpeedo = reset;
   reset();
 }
 
-function toggleSpeedoZen(force) {
-  spZen = (typeof force === 'boolean') ? force : !spZen;
-  document.getElementById('speedoOverlay')?.classList.toggle('zen', spZen);
+function resetSpeedoHudTimer() {
+  clearTimeout(spHudTimer);
+  if (!spOpen || !spHudOpen) return;
+  const drawerOpen = document.getElementById('spCustomDrawer')?.classList.contains('show') ||
+    document.getElementById('spSoundDrawer')?.classList.contains('show');
+  if (drawerOpen) return;
+  spHudTimer = setTimeout(() => {
+    if (spOpen && spHudOpen &&
+      !document.getElementById('spCustomDrawer')?.classList.contains('show') &&
+      !document.getElementById('spSoundDrawer')?.classList.contains('show')) {
+      setSpeedoHud(false);
+    }
+  }, 15000);
+}
+
+function setSpeedoHud(open) {
+  spHudOpen = !!open;
+  spZen = !spHudOpen;
+  const ov = document.getElementById('speedoOverlay');
+  ov?.classList.toggle('hud-open', spHudOpen);
+  clearTimeout(spHudTimer);
+  if (spHudOpen) resetSpeedoHudTimer();
   if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'speedo_zen', zen: spZen });
 }
 
-function openSpeedo(startZen) {
+function toggleSpeedoZen(force) {
+  const nextZen = (typeof force === 'boolean') ? force : !spZen;
+  setSpeedoHud(!nextZen);
+}
+
+function openSpeedo() {
   clearTimeout(idleSpeedoTimer);
   spOpen = true;
-  spZen = (typeof startZen === 'boolean') ? startZen : false;
+  spHudOpen = false;
+  spZen = true;
   const ov = document.getElementById('speedoOverlay');
   ov?.classList.add('show');
-  ov?.classList.toggle('zen', spZen);
+  ov?.classList.remove('hud-open');
+  document.body.classList.add('speedo-active');
   document.getElementById('spMapBg')?.classList.toggle('on', cfgGet('spMapAnim', false));
   const prevSync = _inSyncApply;
   _inSyncApply = true;
   try { setSpeedoMode(spMode); } finally { _inSyncApply = prevSync; }
-  if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'open_speedo', zen: spZen, mode: spMode });
+  if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'open_speedo', zen: true, mode: spMode });
+}
+
+function exitSpeedoToHome() {
+  closeSpeedo();
+  goView('home');
 }
 
 function closeSpeedo() {
   const wasOpen = spOpen;
+  clearTimeout(spHudTimer);
   if (spDemoRunning) {
     const prevSync = _inSyncApply;
     _inSyncApply = true;
@@ -1878,8 +2009,10 @@ function closeSpeedo() {
   }
   stopRevTest();
   spOpen = false;
-  spZen = false;
-  document.getElementById('speedoOverlay')?.classList.remove('show', 'zen');
+  spHudOpen = false;
+  spZen = true;
+  document.getElementById('speedoOverlay')?.classList.remove('show', 'hud-open', 'zen');
+  document.body.classList.remove('speedo-active');
   closeGaugeCustom();
   closeEngineSound();
   if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
@@ -1897,6 +2030,12 @@ function initSpeedoSwipe() {
   const zone = document.getElementById('spSwipeZone');
   if (!zone) return;
 
+  const hudTop = document.getElementById('spHudTop');
+  if (hudTop) {
+    hudTop.addEventListener('pointerdown', () => { if (spOpen && spHudOpen) resetSpeedoHudTimer(); }, { passive: true });
+    hudTop.addEventListener('click', () => { if (spOpen && spHudOpen) resetSpeedoHudTimer(); });
+  }
+
   if (!window._kralGhostShieldReady) {
     window._kralGhostShieldReady = true;
     window._blockGhostClickUntil = 0;
@@ -1912,40 +2051,39 @@ function initSpeedoSwipe() {
   let sx = 0, sy = 0, moved = false, lastActMs = 0;
   const handleTap = (clientX, clientY) => {
     const now = Date.now();
-    if (now - lastActMs < 350) return;
+    if (now - lastActMs < 320) return;
     lastActMs = now;
 
     const rect = zone.getBoundingClientRect();
     const relX = (clientX - rect.left) / Math.max(1, rect.width);
-    const localY = clientY - rect.top;
-    const topStripPx = Math.max(76, Math.min(115, rect.height * 0.22));
+    const relY = (clientY - rect.top) / Math.max(1, rect.height);
 
-    if (spZen) {
-      if (localY <= topStripPx) {
-        window._blockGhostClickUntil = now + 450;
-        toggleSpeedoZen(false);
-        return;
-      }
-      if (relX < 0.14) { stepSpeedoMode(-1); return; }
-      if (relX > 0.86) { stepSpeedoMode(1); return; }
-      window._blockGhostClickUntil = now + 500;
-      setTimeout(() => {
-        closeSpeedo();
-        goView('home');
-      }, 40);
+    // Üst kenara dokunma iptal (eski özelleştirme açma bölgesi kaldırıldı)
+    if (relY < 0.16) return;
+
+    // Orta alan (sol/sağ kadran arası): HUD butonlarını + yuvarlak Home ikonunu aç/kapat (15 sn oto-gizle)
+    if (relX >= 0.22 && relX <= 0.78 && relY <= 0.88) {
+      window._blockGhostClickUntil = now + 350;
+      setSpeedoHud(!spHudOpen);
       return;
     }
 
-    if (relX < 0.14) { stepSpeedoMode(-1); return; }
-    if (relX > 0.86) { stepSpeedoMode(1); return; }
-    toggleSpeedoZen(true);
+    // Sağ / sol kenar alanları: HUD açıkken kadranı değiştirir ve 15 sn sayacını sıfırlar
+    if (spHudOpen) {
+      if (relX < 0.22) { stepSpeedoMode(-1); resetSpeedoHudTimer(); return; }
+      if (relX > 0.78) { stepSpeedoMode(1); resetSpeedoHudTimer(); return; }
+    }
   };
 
   zone.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; moved = false; }, { passive: true });
   zone.addEventListener('touchmove', e => { if (Math.abs(e.touches[0].clientX - sx) > 14 || Math.abs(e.touches[0].clientY - sy) > 14) moved = true; }, { passive: true });
   zone.addEventListener('touchend', e => {
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
-    if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy)) { stepSpeedoMode(dx < 0 ? 1 : -1); return; }
+    if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy)) {
+      stepSpeedoMode(dx < 0 ? 1 : -1);
+      if (spHudOpen) resetSpeedoHudTimer();
+      return;
+    }
     if (!moved && Math.abs(dx) < 18 && Math.abs(dy) < 18) {
       if (e.cancelable) e.preventDefault();
       e.stopPropagation();
@@ -1962,8 +2100,6 @@ function initSpeedoSwipe() {
 function stepSpeedoMode(dir) { setSpeedoMode((spMode + dir + 6) % 6); }
 function setSpeedoMode(m) {
   spMode = ((m % 6) + 6) % 6; localStorage.setItem('kral_sp_mode', String(spMode));
-  setTxt('spModeHint', `${spMode + 1} / 6 • ${MODE_NAMES[spMode]}`);
-  for (let i = 0; i < 6; i++) document.getElementById('spDot' + i)?.classList.toggle('on', i === spMode);
   renderGaugeFrame(spDemoRunning ? getDemoSample() : st);
   if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'speedo_mode', mode: spMode });
 }
@@ -2259,8 +2395,8 @@ function renderGaugeFrame(s) {
 
 const ACCENT_PALETTE = ['#22D3EE', '#EF4444', '#F97316', '#EC4899', '#FACC15', '#22C55E', '#D9B45B', '#A855F7'];
 const NEEDLE_PALETTE = ['#E0F2FE', '#FF3B30', '#FACC15', '#38BDF8', '#22C55E', '#F43F5E'];
-function openGaugeCustom() { closeEngineSound(); document.getElementById('spCustomDrawer')?.classList.add('show'); setTxt('spCdSub', MODE_NAMES[spMode]); renderGaugeCustomControls(); }
-function closeGaugeCustom() { document.getElementById('spCustomDrawer')?.classList.remove('show'); }
+function openGaugeCustom() { closeEngineSound(); clearTimeout(spHudTimer); document.getElementById('spCustomDrawer')?.classList.add('show'); setTxt('spCdSub', MODE_NAMES[spMode]); renderGaugeCustomControls(); }
+function closeGaugeCustom() { document.getElementById('spCustomDrawer')?.classList.remove('show'); if (spOpen && spHudOpen) resetSpeedoHudTimer(); }
 function renderGaugeCustomControls() {
   const cfg = gaugeCfgs[spMode];
   document.getElementById('gcAccentRow').innerHTML = ACCENT_PALETTE.map(c => `<div class="gc-swatch${cfg.accent === c ? ' on' : ''}" style="background:${c}" onclick="setGaugeField('accent','${c}')"></div>`).join('');
@@ -2342,12 +2478,14 @@ function saveEngineSoundCfg(persistRemote = true) {
 
 function openEngineSound() {
   closeGaugeCustom();
+  clearTimeout(spHudTimer);
   document.getElementById('spSoundDrawer')?.classList.add('show');
   renderEngineSoundUI();
 }
 function closeEngineSound() {
   stopRevTest();
   document.getElementById('spSoundDrawer')?.classList.remove('show');
+  if (spOpen && spHudOpen) resetSpeedoHudTimer();
 }
 function renderEngineSoundUI() {
   document.getElementById('engTogOn')?.classList.toggle('on', !!engCfg.enabled);

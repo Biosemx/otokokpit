@@ -832,8 +832,13 @@ class BridgeService : Service() {
                     }
                     "/api/demo" -> { obd.demoMode = query["on"] == "1"; obd.statusText = if (obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."; diagLogger.write("OBD", "Demo=${obd.demoMode}"); notifyCarUiChanged(); writeJsonOk(out) }
                     "/api/obd/scan" -> { diagLogger.write("OBD", "Arıza tara"); obd.requestDiag("SCAN", false); writeJsonOk(out) }
-                    "/api/obd/clear" -> { diagLogger.write("OBD", "Arıza sil"); obd.requestDiag("CLEAR", false); writeJsonOk(out) }
-                    "/api/obd/health" -> { diagLogger.write("OBD", "VGT sağlık testi"); obd.requestDiag("HEALTH", false); writeJsonOk(out) }
+                    "/api/obd/clear" -> {
+                        val codes = (query["codes"] ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                        diagLogger.write("OBD", if (codes.isEmpty()) "Tüm arızaları sil" else "Seçili arızaları sil: ${codes.joinToString(",")}")
+                        obd.requestDiag("CLEAR", false, codes)
+                        writeJsonOk(out)
+                    }
+                    "/api/obd/health" -> { diagLogger.write("OBD", "Getz sağlık testi"); obd.requestDiag("HEALTH", false); writeJsonOk(out) }
                     "/api/obd/explain" -> { diagLogger.write("AI", "OBD açıklama: ${query["mode"]}"); mwv.explainWithAi(query["mode"] ?: "dtc"); writeJsonOk(out) }
                     "/api/obd/reconnect" -> { reconnectObd(); writeJsonOk(out) }
                     "/api/tv/proxy" -> HlsProxy.stream(out, query["u"] ?: "")
@@ -1095,7 +1100,7 @@ class BridgeService : Service() {
         if (obd.voltage in 0.1..11.6) alerts.put("DÜŞÜK AKÜ VOLTAJI: ${"%.1f".format(Locale.US, obd.voltage)} V!")
 
         val stationsArr = JSONArray(); for (st in radioDir.stations) stationsArr.put(JSONObject().apply { put("id", st.id); put("name", st.name); put("color", st.color) })
-        val dtcsArr = JSONArray(); for (d in obd.dtcList) dtcsArr.put(JSONObject().apply { put("code", d.code); put("desc", d.desc); put("pending", d.pending) })
+        val dtcsArr = JSONArray(); for (d in obd.dtcList) dtcsArr.put(JSONObject().apply { put("code", d.code); put("desc", d.desc); put("pending", d.pending); put("permanent", d.permanent) })
 
         val pLat = prefs.getString("park_lat", "") ?: ""; val pLon = prefs.getString("park_lon", "") ?: ""; val pTime = prefs.getLong("park_time", 0L)
         val pAddr = prefs.getString("park_addr", "") ?: ""; val pNote = prefs.getString("park_note", "") ?: ""
@@ -1108,7 +1113,8 @@ class BridgeService : Service() {
             put("obdStatus", obd.statusText); put("demoMode", obd.demoMode); put("speed", obd.speed); put("rpm", obd.rpm)
             put("coolantTemp", obd.coolantTemp); put("throttle", obd.throttle); put("voltage", "%.1f".format(Locale.US, obd.voltage))
             put("mapKpa", obd.mapKpa); put("mafGs", "%.1f".format(Locale.US, obd.mafGs)); put("railBar", obd.railBar); put("iatTemp", obd.iatTemp)
-            put("milOn", obd.milOn); put("protocolName", obd.protocolName); put("diagBusy", obd.diagBusy); put("diagMessage", obd.diagMessage); put("dtcs", dtcsArr)
+            put("milOn", obd.milOn); put("protocolName", obd.protocolName); put("adapterId", obd.adapterId); put("diagBusy", obd.diagBusy); put("diagMessage", obd.diagMessage); put("dtcs", dtcsArr)
+            put("healthReport", obd.healthReportJson)
             put("maxTemp", maxTemp); put("maxSpeed", maxSpeed); put("voiceAlerts", voiceAlertsEnabled); put("alerts", alerts)
             put("activeMediaType", mwv.activeMediaType); put("radioPlaying", mwv.radioPlaying); put("activeRadioId", mwv.activeRadioId)
             put("activeRadioName", mwv.activeRadioName); put("activeMediaSub", mwv.activeMediaSub); put("activeMediaLogo", mwv.activeMediaLogo); put("activeMediaUrl", mwv.activeMediaUrl)

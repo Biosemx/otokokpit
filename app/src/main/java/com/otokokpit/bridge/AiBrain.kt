@@ -74,18 +74,18 @@ Kullanılabilir Aksiyonlar (actions dizisi içinde bir veya birden fazla kullana
 - Video Tam Ekran / Çıkış / Sadece Ses: video_fullscreen, video_exit_fullscreen, tv_audio_only, close_video
 - Şarkı/müzik çal (YT Music üzerinden ses): play_yt_music (target=şarkı/sanatçı/tür)
 - Video/belgesel/film izle (YouTube): play_yt_video (target=aranacak konu)
-- Sadece ekran aç: tab_home, tab_obd (Getz), tab_tv, tab_radio, tab_media, open_youtube, open_yt_music, tab_web, tab_nav, tab_park, tab_settings, tab_eq
+- Sadece ekran aç: tab_home ("ana menüyü aç" / "ana ekrana dön"), tab_obd (Hyundai Getz), tab_tv, tab_radio, tab_media, open_youtube, open_yt_music, tab_web, tab_nav, tab_park, tab_settings, tab_eq
 - Platform aç: open_platform (target="netflix"|"prime"|"disney"|"tod"|"spotify"|"tabii"|"exxen"|"gain")
 - Telefondan uygulama aç: launch_app (target=uygulama adı, örn "WhatsApp", "Waze")
 - Medya kontrol: media_pause, media_play, media_next, media_prev, fav_add_current
-- Kadranlar: open_speedo, close_speedo, speedo_next, speedo_prev, speedo_demo, speedo_mode (target="0" Hyundai Cyan | "1" Kırmızı Halo | "2" BMW Amber | "3" BMW Magenta | "4" Supercar Karbon | "5" Hyundai N)
+- Kadranlar: open_speedo, close_speedo, speedo_next, speedo_prev, speedo_demo, speedo_mode (target="0" Neon Mavi V12 | "1" Kırmızı Spor | "2" Mor Perspektif | "3" Karbon Kırmızı | "4" Modern Köşeli | "5" Buz Mavi Konsol)
 - Ekolayzır: eq_preset (target="Düz"|"Pop"|"Rock"|"Klasik"|"Dans"), eq_bass (target="1"|"0")
 - Navigasyon & Park: nav_go (target="home"|"work"|"benzinlik"|"otopark"|"dinlenme"|"sarj"|adres), park_save
 - Ayarlar: set_max_speed, set_max_temp, set_alerts ("1"/"0"), set_demo ("1"/"0"), set_volume ("up"|"down"|"mute"|"0-100"), refresh_radios, refresh_weather, stop_auto_listen
-- Getz OBD2 Arıza/Test: scan_dtc (arıza tara; sesli tarama bitince otomatik yapay zeka yorumlar), health_test (VGT sensör testi + yorum), explain_dtc (mevcut arızayı yorumla), clear_dtc (arıza sil)
+- Getz OBD2 Arıza/Test: scan_dtc (arıza tara; sesli tarama bitince otomatik yapay zeka yorumlar), health_test (Getz sağlık testi + yorum), explain_dtc (mevcut arızayı yorumla), clear_dtc (arıza sil)
 - Sadece sohbet / bilgi verme: none
 
-Eğer sürücüye soru sorup cevap bekliyorsan "expectReply":true yap, aksi halde false yap.
+Komut yerine getirildiyse "expectReply":false yap; SADECE sürücüye açık bir soru sorup devam cevabı bekliyorsan "expectReply":true yap.
 SADECE şu JSON formatında yanıt ver:
 {"actions":[{"action":"...","target":"..."}],"reply":"Türkçe sesli yanıt","expectReply":false}
         """.trimIndent()
@@ -128,7 +128,7 @@ SADECE şu JSON formatında yanıt ver:
         try {
             val enc = URLEncoder.encode(key, "UTF-8")
             val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models?key=$enc").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 7000; readTimeout = 8000
+                connectTimeout = 5000; readTimeout = 6000
             }
             if (conn.responseCode !in 200..299) { conn.disconnect(); return found }
             val arr = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("models") ?: return found
@@ -158,8 +158,8 @@ SADECE şu JSON formatında yanıt ver:
         val saved = (prefs.getString("ai_discovered_model", "") ?: "").trim()
         val candidates = LinkedHashSet<String>()
         if (customModel.isNotEmpty()) candidates.add(customModel.removePrefix("models/"))
-        if (saved.isNotEmpty()) candidates.add(saved)
-        candidates.addAll(listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash"))
+        if (saved.isNotEmpty() && !saved.startsWith("gemini-3.")) candidates.add(saved)
+        candidates.addAll(listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"))
 
         fun tryModel(model: String): String? {
             return try {
@@ -169,11 +169,11 @@ SADECE şu JSON formatında yanıt ver:
                         put("parts", JSONArray().put(JSONObject().put("text", "$systemPrompt\n\nSürücü: $userText")))
                     }))
                     put("generationConfig", JSONObject().apply {
-                        put("temperature", 0.3)
+                        put("temperature", 0.25)
                         put("responseMimeType", "application/json")
                     })
                 }
-                val resp = postJson(url, body.toString(), null, 12000)
+                val resp = postJson(url, body.toString(), null, 9000)
                 val cand = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
                 val text = cand.getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
                 prefs.edit().putString("ai_discovered_model", model).apply()
@@ -185,11 +185,11 @@ SADECE şu JSON formatında yanıt ver:
         }
 
         for (model in candidates) tryModel(model)?.let { return it }
-        for (model in discoverGeminiModels(key, false).take(6)) {
+        for (model in discoverGeminiModels(key, false).take(4)) {
             if (model in candidates) continue
             tryModel(model)?.let { return it }
         }
-        for (model in listOf("gemini-3.5-flash-lite", "gemini-2.5-flash")) {
+        for (model in listOf("gemini-2.5-flash-lite", "gemini-2.5-flash")) {
             try {
                 return callOpenAiStyle("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", key, model, systemPrompt, userText)
             } catch (e: Exception) {
@@ -210,9 +210,8 @@ SADECE şu JSON formatında yanıt ver:
         val voiceName = prefs.getString("ai_voice_name", "Kore") ?: "Kore"
         val ttsModels = LinkedHashSet<String>()
         cachedTtsModel?.let { ttsModels.add(it) }
-        ttsModels.add("gemini-3.8-flash-tts")
-        ttsModels.add("gemini-3.8-flash-lite-tts")
-        ttsModels.addAll(discoverGeminiModels(key, true).take(4))
+        ttsModels.add("gemini-2.5-flash-preview-tts")
+        ttsModels.addAll(discoverGeminiModels(key, true).take(2))
 
         for (model in ttsModels) {
             try {
@@ -222,7 +221,7 @@ SADECE şu JSON formatında yanıt ver:
                         put("parts", JSONArray().put(JSONObject().put("text", text)))
                     }))
                     put("generationConfig", JSONObject().apply {
-                        put("temperature", 0.7)
+                        put("temperature", 0.6)
                         put("responseModalities", JSONArray().put("AUDIO"))
                         put("speechConfig", JSONObject().apply {
                             put("voiceConfig", JSONObject().apply {
@@ -231,7 +230,7 @@ SADECE şu JSON formatında yanıt ver:
                         })
                     })
                 }
-                val resp = postJson(url, body.toString(), null, 18000)
+                val resp = postJson(url, body.toString(), null, 8500)
                 val parts = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
                     .getJSONObject("content").getJSONArray("parts")
                 var b64 = ""

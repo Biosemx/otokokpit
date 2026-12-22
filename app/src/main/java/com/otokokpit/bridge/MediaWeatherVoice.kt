@@ -121,20 +121,29 @@ class MediaWeatherVoice(
     private var speechRecognizer: SpeechRecognizer? = null
     private var duckFocusReq: AudioFocusRequest? = null
     private val dummyFocusListener = AudioManager.OnAudioFocusChangeListener {}
+    @Volatile private var lastPartialSpoken = ""
 
     private val listenTimeoutRunnable = Runnable {
-        if (captureBusy.get() || voiceState == "listening" || voiceState == "processing") {
+        if (captureBusy.get() || voiceState == "preparing" || voiceState == "listening" || voiceState == "processing") {
+            val rescued = lastPartialSpoken.trim()
+            lastPartialSpoken = ""
             try { speechRecognizer?.cancel() } catch (_: Exception) {}
             captureBusy.set(false)
-            voiceState = "idle"
-            restoreMediaAudio()
-            scheduleWakeResume(400L)
+            if (rescued.length >= 2) {
+                voiceState = "processing"
+                lastTranscript = rescued
+                diagHelper.handleSpoken(rescued, prefs.getBoolean("ai_followup", true))
+            } else {
+                voiceState = "idle"
+                restoreMediaAudio()
+                scheduleWakeResume(600L)
+            }
         }
     }
 
     private val resumeRunnable = Runnable {
-        if (isAnySpeaking() || speakingActive.get() || captureBusy.get() || voiceState == "listening" || voiceState == "processing") {
-            scheduleWakeResume(600L)
+        if (isAnySpeaking() || speakingActive.get() || captureBusy.get() || voiceState == "preparing" || voiceState == "listening" || voiceState == "processing") {
+            scheduleWakeResume(650L)
         } else {
             restoreMediaAudio()
             if (autoListen) {
@@ -224,37 +233,81 @@ class MediaWeatherVoice(
         }
     }
 
+    private fun playCueTone(tone: Int, durMs: Int) {
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 58)
+            tg.startTone(tone, durMs)
+            mainHandler.postDelayed({ try { tg.release() } catch (_: Exception) {} }, (durMs + 120).toLong())
+        } catch (_: Exception) {}
+    }
+
     private fun createRecognizer(): SpeechRecognizer? {
         if (!hasPerm(Manifest.permission.RECORD_AUDIO) || !SpeechRecognizer.isRecognitionAvailable(context)) return null
         return try {
             SpeechRecognizer.createSpeechRecognizer(context).apply {
                 setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { voiceState = "listening" }
-                    override fun onBeginningOfSpeech() {}
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        lastPartialSpoken = ""
+                        voiceState = "listening"
+                        lastTranscript = "Şimdi konuşun..."
+                        lastAiReply = "Dinliyorum..."
+                        playCueTone(ToneGenerator.TONE_PROP_BEEP, 55)
+                        mainHandler.removeCallbacks(listenTimeoutRunnable)
+                        mainHandler.postDelayed(listenTimeoutRunnable, 11_000L)
+                    }
+                    override fun onBeginningOfSpeech() {
+                        mainHandler.removeCallbacks(listenTimeoutRunnable)
+                        mainHandler.postDelayed(listenTimeoutRunnable, 12_000L)
+                    }
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { voiceState = "processing" }
+                    override fun onEndOfSpeech() {
+                        voiceState = "processing"
+                        mainHandler.removeCallbacks(listenTimeoutRunnable)
+                        mainHandler.postDelayed(listenTimeoutRunnable, 6_000L)
+                    }
                     override fun onError(error: Int) {
                         mainHandler.removeCallbacks(listenTimeoutRunnable)
+                        val rescued = lastPartialSpoken.trim()
+                        lastPartialSpoken = ""
                         captureBusy.set(false)
+                        if ((error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) && rescued.length >= 2) {
+                            voiceState = "processing"
+                            lastTranscript = rescued
+                            diagHelper.handleSpoken(rescued, prefs.getBoolean("ai_followup", true))
+                            return
+                        }
                         voiceState = "idle"
+                        if (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                            lastAiReply = "Mikrofon meşgul, tekrar deneyin"
+                        }
                         restoreMediaAudio()
-                        scheduleWakeResume(650L)
+                        scheduleWakeResume(900L)
                     }
                     override fun onResults(results: Bundle?) {
                         mainHandler.removeCallbacks(listenTimeoutRunnable)
                         captureBusy.set(false)
-                        voiceState = "idle"
-                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                        val spoken = (results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "")
+                            .ifBlank { lastPartialSpoken }
+                            .trim()
+                        lastPartialSpoken = ""
                         lastTranscript = spoken
                         if (spoken.isBlank()) {
+                            voiceState = "idle"
                             restoreMediaAudio()
-                            scheduleWakeResume(650L)
+                            scheduleWakeResume(750L)
                         } else {
-                            diagHelper.handleSpoken(spoken, prefs.getBoolean("ai_followup", false))
+                            voiceState = "processing"
+                            diagHelper.handleSpoken(spoken, prefs.getBoolean("ai_followup", true))
                         }
                     }
-                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val part = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
+                        if (part.isNotEmpty()) {
+                            lastPartialSpoken = part
+                            lastTranscript = part
+                        }
+                    }
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
             }
@@ -286,7 +339,8 @@ class MediaWeatherVoice(
             } finally {
                 if (speechToken == myToken) {
                     speakingActive.set(false)
-                    scheduleWakeResume(1000L)
+                    if (!captureBusy.get() && voiceState == "processing") voiceState = "idle"
+                    scheduleWakeResume(900L)
                 }
             }
         }
@@ -770,7 +824,7 @@ class MediaWeatherVoice(
             if (wakeEngine == null) {
                 wakeEngine = WakeWordEngine(
                     context = context,
-                    isMuted = { isAnySpeaking() || speakingActive.get() || captureBusy.get() || voiceState == "listening" || voiceState == "processing" },
+                    isMuted = { isAnySpeaking() || speakingActive.get() || captureBusy.get() || voiceState == "preparing" || voiceState == "listening" || voiceState == "processing" },
                     onStatus = { lastAiReply = it },
                     onWakeDetected = { mainHandler.post { onKralWakeDetected() } },
                     onFullCommand = { cmd -> mainHandler.post { onKralFullCommand(cmd) } }
@@ -792,11 +846,12 @@ class MediaWeatherVoice(
     private fun onKralFullCommand(cmd: String) {
         mainHandler.removeCallbacks(resumeRunnable)
         duckMediaAudio()
+        voiceState = "processing"
         lastTranscript = "Kral $cmd"
-        lastAiReply = "İşleniyor..."
-        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45).startTone(ToneGenerator.TONE_PROP_ACK, 35) } catch (_: Exception) {}
-        diagHelper.handleSpoken(cmd, prefs.getBoolean("ai_followup", false))
-        scheduleWakeResume(2800L)
+        lastAiReply = "Uygulanıyor..."
+        playCueTone(ToneGenerator.TONE_PROP_ACK, 40)
+        diagHelper.handleSpoken(cmd, prefs.getBoolean("ai_followup", true))
+        scheduleWakeResume(2200L)
     }
 
     private fun onKralWakeDetected() {
@@ -804,10 +859,10 @@ class MediaWeatherVoice(
         if (!captureBusy.compareAndSet(false, true)) return
         mainHandler.removeCallbacks(resumeRunnable)
         duckMediaAudio()
-        lastTranscript = "KRAL dinliyor..."
-        lastAiReply = "Sizi dinliyorum..."
-        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 48).startTone(ToneGenerator.TONE_PROP_BEEP, 35) } catch (_: Exception) {}
-        mainHandler.postDelayed({ startActiveListeningImmediate() }, 70L)
+        voiceState = "preparing"
+        lastTranscript = "Mikrofon açılıyor..."
+        lastAiReply = "Sinyal gelince konuşun..."
+        startActiveListeningImmediate()
     }
 
     fun startVoiceRecognition(fromAuto: Boolean = false) {
@@ -821,12 +876,15 @@ class MediaWeatherVoice(
                 captureBusy.set(false)
                 voiceState = "idle"
                 restoreMediaAudio()
-                scheduleWakeResume(400L)
+                scheduleWakeResume(450L)
             }
             return
         }
         mainHandler.removeCallbacks(resumeRunnable)
         duckMediaAudio()
+        voiceState = "preparing"
+        lastTranscript = "Mikrofon açılıyor..."
+        lastAiReply = "Sinyal gelince konuşun..."
         pool.execute {
             wakeEngine?.pauseAndWait()
             mainHandler.post { startActiveListeningImmediate() }
@@ -835,8 +893,13 @@ class MediaWeatherVoice(
 
     private fun triggerFollowUpCapture() {
         mainHandler.postDelayed({
-            if (isAnySpeaking() || speakingActive.get()) triggerFollowUpCapture() else startVoiceRecognition(false)
-        }, 500L)
+            if (isAnySpeaking() || speakingActive.get()) {
+                triggerFollowUpCapture()
+            } else {
+                // Hoparlör yankısı tamamen sönsün diye kısa bekleme, ardından mikrofonu aç
+                mainHandler.postDelayed({ startVoiceRecognition(false) }, 350L)
+            }
+        }, 400L)
     }
 
     private fun startActiveListeningImmediate() {
@@ -846,19 +909,27 @@ class MediaWeatherVoice(
         }
         try {
             duckMediaAudio()
+            lastPartialSpoken = ""
             try { speechRecognizer?.destroy() } catch (_: Exception) {}
             speechRecognizer = createRecognizer()
+            if (speechRecognizer == null) {
+                captureBusy.set(false); voiceState = "error"; restoreMediaAudio()
+                lastAiReply = "Ses tanıma servisi bulunamadı"; scheduleWakeResume(1200L); return
+            }
 
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2800L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
             }
-            voiceState = "listening"
+            voiceState = "preparing"
             mainHandler.removeCallbacks(listenTimeoutRunnable)
-            mainHandler.postDelayed(listenTimeoutRunnable, 9500L)
+            mainHandler.postDelayed(listenTimeoutRunnable, 11_000L)
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
             mainHandler.removeCallbacks(listenTimeoutRunnable)

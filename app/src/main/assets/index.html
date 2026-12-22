@@ -112,55 +112,35 @@
   </main>
 </div>
 
-<!-- 6 Modlu Yeni Fotogerçekçi Dijital Gösterge Kokpiti -->
+<!-- 6 Modlu Tam Ekran Dijital Gösterge Kokpiti -->
 <div id="speedoOverlay">
   <div id="spMapBg" class="sp-map-bg"></div>
 
-  <div class="sp-top">
+  <div id="spHudTop" class="sp-hud-top">
     <div class="sp-top-left">
-      <button class="back-btn" onclick="closeSpeedo()" title="Geri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/><path d="M9 12h10"/></svg></button>
+      <button id="spHomeBtn" class="sp-home-circle" onclick="exitSpeedoToHome()" title="Ana Menü">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5L12 3l9 7.5"/>
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/>
+        </svg>
+      </button>
       <span id="spClock" class="sp-clock">--:--</span>
       <span id="spGps" class="sp-gps">KONUM BEKLENİYOR</span>
     </div>
-    <div id="spTopCenterTitle" class="sp-center-title"></div>
     <div class="sp-top-right">
-      <button id="spTestGasBtn" class="sp-reset sp-test-btn" onclick="toggleGaugeDemo()">▶ Test</button>
-      <button id="spSoundBtn" class="sp-reset sp-sound-btn" onclick="openEngineSound()">🔊 Motor Sesi</button>
-      <button class="sp-reset sp-cust-btn" onclick="openGaugeCustom()">🎨 Özelleştir</button>
-      <button class="sp-reset" onclick="resetTripStats()">🔄</button>
+      <button id="spTestGasBtn" class="sp-reset sp-test-btn" onclick="resetSpeedoHudTimer();toggleGaugeDemo()">▶ Test</button>
+      <button id="spSoundBtn" class="sp-reset sp-sound-btn" onclick="resetSpeedoHudTimer();openEngineSound()">🔊 Motor Sesi</button>
+      <button class="sp-reset sp-cust-btn" onclick="resetSpeedoHudTimer();openGaugeCustom()">🎨 Özelleştir</button>
+      <button class="sp-reset" onclick="resetSpeedoHudTimer();resetTripStats()" title="Yolculuk Sıfırla">🔄</button>
       <span id="spMotorPill" class="sp-pill">Motor Kapalı</span>
     </div>
   </div>
 
+  <button id="spHudPrev" class="sp-hud-side left" onclick="stepSpeedoMode(-1);resetSpeedoHudTimer()" title="Önceki Kadran" aria-label="Önceki Kadran">‹</button>
+  <button id="spHudNext" class="sp-hud-side right" onclick="stepSpeedoMode(1);resetSpeedoHudTimer()" title="Sonraki Kadran" aria-label="Sonraki Kadran">›</button>
+
   <div class="sp-body" id="spSwipeZone" style="z-index:2">
     <div id="spClusterStage" class="sp-cluster-stage"></div>
-  </div>
-
-  <div class="sp-dots-wrap" style="z-index:2">
-    <div class="sp-dots-row">
-      <button class="sp-nav-arr" onclick="stepSpeedoMode(-1)">‹</button>
-      <span id="spDot0" class="sp-dot on" onclick="setSpeedoMode(0)"></span>
-      <span id="spDot1" class="sp-dot" onclick="setSpeedoMode(1)"></span>
-      <span id="spDot2" class="sp-dot" onclick="setSpeedoMode(2)"></span>
-      <span id="spDot3" class="sp-dot" onclick="setSpeedoMode(3)"></span>
-      <span id="spDot4" class="sp-dot" onclick="setSpeedoMode(4)"></span>
-      <span id="spDot5" class="sp-dot" onclick="setSpeedoMode(5)"></span>
-      <button class="sp-nav-arr" onclick="stepSpeedoMode(1)">›</button>
-    </div>
-    <div id="spModeHint" class="sp-mode-hint">1 / 6 • Neon Mavi V12</div>
-  </div>
-
-  <div class="sp-media" style="z-index:2">
-    <div class="sp-media-left" onclick="closeSpeedo();openChannelsFromDock()">
-      <span class="sp-med-live">●</span>
-      <div class="sp-minfo"><b id="spMediaTitle">Medya seçilmedi</b><small id="spMediaSub">Canlı yayın veya müzik</small></div>
-    </div>
-    <div class="sp-media-ctrls">
-      <button class="sp-mbtn" onclick="mediaSkip(-1)">⏮</button>
-      <button id="spPlayBtn" class="sp-mbtn big" onclick="mediaToggle()">▶</button>
-      <button class="sp-mbtn" onclick="mediaSkip(1)">⏭</button>
-    </div>
-    <div class="sp-media-prog"><div class="sp-prog-bg"><div id="spProgBar" class="sp-prog-fill"></div></div></div>
   </div>
 
   <div id="spCustomDrawer" onclick="if(event.target.id==='spCustomDrawer')closeGaugeCustom()">

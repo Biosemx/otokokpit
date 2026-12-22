@@ -506,3 +506,167 @@ body:not(.is-phone) #hdr { padding-right: 74px; }
 @media (max-width: 600px) {
   .sync-pill { height:30px; padding:0 8px; font-size:11px; }
 }
+
+/* ============ TAM EKRAN KADRAN + YÜZEN HUD + EV BUTONU ============ */
+#speedoOverlay {
+  padding: 0 !important;
+  justify-content: center !important;
+  background: #020307;
+}
+#speedoOverlay .sp-body,
+#speedoOverlay .sp-cluster-stage {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+#speedoOverlay .sp-cluster-stage svg {
+  max-width: none !important;
+  max-height: none !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+.sp-hud-top {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: rgba(7, 11, 20, 0.84);
+  border: 1px solid rgba(217, 180, 91, 0.34);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-10px);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+#speedoOverlay.hud-open .sp-hud-top {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+@media (min-width: 720px) {
+  body:not(.is-phone) .sp-hud-top { right: 78px; }
+}
+.sp-home-circle {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 30% 30%, rgba(217, 180, 91, 0.34), rgba(217, 180, 91, 0.14));
+  border: 1.5px solid var(--accent);
+  color: #FEF3C7;
+  box-shadow: 0 0 16px rgba(217, 180, 91, 0.28);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.sp-home-circle:active { transform: scale(0.93); background: rgba(217, 180, 91, 0.42); }
+.sp-home-circle svg { width: 21px; height: 21px; }
+
+.sp-hud-side {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 12;
+  width: 48px;
+  height: 68px;
+  border-radius: 99px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  font-weight: 700;
+  color: #FEF3C7;
+  background: rgba(7, 11, 20, 0.72);
+  border: 1px solid rgba(217, 180, 91, 0.36);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.48);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.16s ease;
+}
+.sp-hud-side.left { left: 10px; }
+.sp-hud-side.right { right: 10px; }
+#speedoOverlay.hud-open .sp-hud-side { opacity: 1; pointer-events: auto; }
+.sp-hud-side:active { transform: translateY(-50%) scale(0.92); background: rgba(217, 180, 91, 0.28); }
+
+@media (max-width: 600px) {
+  .sp-hud-top { flex-wrap: wrap; padding: 8px 10px; top: 8px; left: 8px; right: 8px; }
+  .sp-hud-top .sp-top-left { width: 100%; }
+  .sp-hud-top .sp-top-right { width: 100%; justify-content: center; flex-wrap: wrap; gap: 5px; }
+  .sp-hud-side { width: 40px; height: 56px; font-size: 26px; }
+}
+
+/* Sesli asistan barı kadran üstünde de her zaman görünür olsun */
+#aiBar {
+  position: relative;
+  z-index: 7850;
+}
+body.speedo-active #aiBar.show {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 620px);
+  z-index: 7850;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+}
+
+/* ============ GETZ SAĞLIK RAPORU & KUTUCUKLU ARIZA LİSTESİ ============ */
+.gz-health-card {
+  margin-top: 10px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: linear-gradient(155deg, rgba(16, 24, 40, 0.92), rgba(9, 13, 24, 0.94));
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gz-h-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.gz-h-score {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px; border-radius: 99px; font-size: 13px; font-weight: 900;
+  background: rgba(16, 185, 129, 0.18); border: 1px solid rgba(16, 185, 129, 0.5); color: #6EE7B7;
+}
+.gz-h-score.warn { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.55); color: #FCD34D; }
+.gz-h-score.bad { background: rgba(239, 68, 68, 0.2); border-color: rgba(239, 68, 68, 0.55); color: #FCA5A5; }
+.gz-h-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gz-h-item {
+  padding: 9px 11px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex; flex-direction: column; gap: 3px;
+}
+.gz-h-item.ok { border-color: rgba(16, 185, 129, 0.3); }
+.gz-h-item.warn { border-color: rgba(245, 158, 11, 0.42); background: rgba(245, 158, 11, 0.07); }
+.gz-h-item.bad { border-color: rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.09); }
+.gz-h-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
+.gz-h-row b { font-size: 12.5px; color: var(--text); }
+.gz-h-det { font-size: 11px; color: var(--muted); line-height: 1.3; }
+
+.dtc-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 9px 12px; border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.dtc-sel-all { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 800; cursor: pointer; user-select: none; }
+.dtc-chk {
+  width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0;
+}
+.dtc-item.selectable { cursor: pointer; gap: 10px; align-items: center; }
+.dtc-item.checked { border-color: rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.1); }
+.dtc-badge {
+  display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 10px; font-weight: 800; margin-left: 5px;
+  background: rgba(239, 68, 68, 0.22); color: #FCA5A5;
+}
+.dtc-badge.pend { background: rgba(245, 158, 11, 0.22); color: #FCD34D; }
+.dtc-badge.perm { background: rgba(168, 85, 247, 0.22); color: #D8B4FE; }
+@media (max-width: 600px) {
+  .gz-h-grid { grid-template-columns: 1fr; }
+}
