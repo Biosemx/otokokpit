@@ -296,8 +296,16 @@ body.is-phone #btnSpeedoHdr { display:none !important; }
 }
 @media (max-width:720px), (max-height:460px) {
   #leftDock { display:none; }
-  #miniBar.has-media { display:flex; }
   .dash-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+}
+/* Yatay telefon & Android Auto: alttaki medya bilgi barı gizli, sadece üstteki bar kalsın */
+@media (orientation: landscape) and (min-width: 561px) {
+  #miniBar, #miniBar.has-media, #miniBar.show { display:none !important; }
+}
+/* Dikey telefon: üstteki medya barı gizli, sadece alttaki bilgi barı kalsın */
+@media (orientation: portrait), (max-width: 560px) {
+  #hdrMediaBar, .hdr-media-bar.show { display:none !important; }
+  #miniBar.has-media { display:flex; }
 }
 /* Dikey Telefon — 3 sabit düzenli satır, her kadranda sıfır taşma */
 @media (max-width:600px) {
