@@ -285,9 +285,14 @@ function settingsBack() {
 function renderSettings() {
   const ttl = curSetTab === 'key_detail' ? (KEY_DEFS[selKeyIdx]?.[0] || 'Tuş') : (SET_TITLES[curSetTab] || 'Ayarlar');
   document.getElementById('botTitle').textContent = ttl;
+  const backHtml = typeof uiBackBtn === 'function'
+    ? uiBackBtn(curSetTab === 'menu' ? "goView('home')" : 'settingsBack()', 'Geri')
+    : '<button class="back-btn" onclick="' + (curSetTab === 'menu' ? "goView('home')" : 'settingsBack()') + '">←</button>';
 
   if (curSetTab === 'menu') {
-    document.getElementById('viewBox').innerHTML = '<div class="set-menu-list">' +
+    document.getElementById('viewBox').innerHTML =
+      '<div class="sub-hdr sticky">' + backHtml + '<div class="sub-ttl">Ayarlar</div></div>' +
+      '<div class="set-menu-list">' +
       setCardHtml('⚙️', 'Görünüm', 'Tema, kokpit deseni, araç ekranı ve dil', 'rgba(59,130,246,0.16)', 'rgba(59,130,246,0.28)', "openSetSection('ui')") +
       setCardHtml('🧭', 'Sürüş uyarıları', 'Uyarılar, park, harita uygulaması ve sürüş tarzı', 'rgba(34,197,94,0.16)', 'rgba(34,197,94,0.28)', "openSetSection('drive')") +
       setCardHtml('🎤', 'Asistan', 'KRAL Asistan, yapay zekâ ve karşılama sesi', 'rgba(217,119,6,0.18)', 'rgba(217,119,6,0.28)', "openSetSection('ai')") +
@@ -301,7 +306,7 @@ function renderSettings() {
   }
 
   document.getElementById('viewBox').innerHTML =
-    '<div class="sub-hdr"><button class="back-btn" onclick="settingsBack()">←</button><div class="sub-ttl">' + esc(ttl) + '</div></div>' +
+    '<div class="sub-hdr sticky">' + backHtml + '<div class="sub-ttl">' + esc(ttl) + '</div></div>' +
     '<div id="setBody" class="set-body"></div>';
   renderSetBody();
 }
@@ -475,11 +480,10 @@ async function renderSetBody() {
   } else if (curSetTab === 'home_cfg') {
     b.innerHTML =
       setCardHtml('▦', 'Araç Uygulamaları', 'Araç ekranında görünecek uygulamaları seçin', 'rgba(14,165,233,0.16)', 'rgba(14,165,233,0.26)', "openSetSection('car_apps')") +
-      togHtml('Hızlı adres kısayolları', 'Ana ekranda Ev, İş, Benzinlik, Otopark ve Şarj kısayollarını göster', eGet('showPoiBar', true), "eSet('showPoiBar',!eGet('showPoiBar',true)).then(renderSetBody)") +
       togHtml('Kaydırma sesi', 'Kartlar kaydırılırken hafif bir tık sesi çal', eGet('scrollSound', true), "eSet('scrollSound',!eGet('scrollSound',true)).then(renderSetBody)") +
       togHtml('Kokpit ana ekran (telefon)', 'Telefonda da araçtaki Kokpit görünümü: selamlama, saat, büyük kartlar.', eGet('phoneCockpit', true), "eSet('phoneCockpit',!eGet('phoneCockpit',true)).then(renderSetBody)") +
       setCardHtml('✏️', 'Gösterge tablosunu düzenle', '', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.26)', "toggleEditDash()") +
-      setCardHtml('🔄', 'Ana ekran sırasını sıfırla', '', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.24)', "savePrefs({dashOrder:'[]',dashHidden:JSON.stringify(['__init__',...DEFAULT_HIDDEN])}).then(()=>toast('Sıfırlandı'))");
+      setCardHtml('🔄', 'Ana ekran sırasını sıfırla', '', 'rgba(148,163,184,0.14)', 'rgba(148,163,184,0.24)', "savePrefs({dashOrder:'[]',dashHidden:JSON.stringify(['__init__','__v3_plat__','__v4_media__',...DEFAULT_HIDDEN])}).then(()=>toast('Sıfırlandı'))");
   } else if (curSetTab === 'car_apps') {
     b.innerHTML =
       '<div class="set-card" style="border-color:rgba(16,185,129,0.45);padding:10px 14px"><b style="color:#34D399;font-size:13px">● Shizuku aktif ve çalışıyor</b><p style="font-size:11px;color:var(--muted)">Araç ekranında görünecek uygulamaları seçin</p></div>' +

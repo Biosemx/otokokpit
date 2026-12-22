@@ -265,60 +265,216 @@ class BridgeService : Service() {
         } catch (_: Exception) {}
     }
 
-    private fun openNavigation(dest: String, customQuery: String = "") {
-        diagLogger.write("NAV", "Yol tarifi: $dest $customQuery")
+    private fun launchUriPlan(plan: JSONObject) {
+        val primaryUri = plan.optString("primaryUri", "")
+        val fallbackUri = plan.optString("fallbackUri", "")
+        val webUri = plan.optString("webUri", "")
+        val pkg = plan.optString("pkg", "")
+        mainHandler.post {
+            val tries = mutableListOf<Intent>()
+            if (primaryUri.isNotBlank()) {
+                if (pkg.isNotBlank()) {
+                    tries.add(Intent(Intent.ACTION_VIEW, Uri.parse(primaryUri)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); setPackage(pkg)
+                    })
+                }
+                tries.add(Intent(Intent.ACTION_VIEW, Uri.parse(primaryUri)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            }
+            if (fallbackUri.isNotBlank()) {
+                if (pkg.isNotBlank()) {
+                    tries.add(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUri)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); setPackage(pkg)
+                    })
+                }
+                tries.add(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUri)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            }
+            if (webUri.isNotBlank()) {
+                tries.add(Intent(Intent.ACTION_VIEW, Uri.parse(webUri)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            }
+            for (i in tries) {
+                try { startActivity(i); return@post } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private fun buildNavLaunchPlan(dest: String, customQuery: String = "", customLat: String = "", customLon: String = ""): JSONObject {
         val navApp = prefs.getString("nav_app", "auto") ?: "auto"
+        val isPoi = dest in listOf("benzinlik", "otopark", "dinlenme", "sarj")
+        val savedCoord = when (dest) {
+            "home" -> prefs.getString("nav_home_coord", "") ?: ""
+            "work" -> prefs.getString("nav_work_coord", "") ?: ""
+            else -> if (customLat.isNotBlank() && customLon.isNotBlank()) "${customLat.trim()},${customLon.trim()}" else ""
+        }.trim()
         val q = when (dest) {
             "home" -> (prefs.getString("nav_home", "") ?: "").ifBlank { "Ev" }
             "work" -> (prefs.getString("nav_work", "") ?: "").ifBlank { "İş" }
-            "benzinlik" -> "akaryakıt istasyonu benzinlik"
+            "benzinlik" -> "benzinlik"
             "otopark" -> "otopark"
             "dinlenme" -> "dinlenme tesisi"
             "sarj" -> "elektrikli araç şarj istasyonu"
             else -> customQuery.ifBlank { dest }
+        }.trim()
+
+        val coordRegex = Regex("^-?\\d+\\.\\d+,\\s*-?\\d+\\.\\d+$")
+        val targetCoord = when {
+            coordRegex.matches(savedCoord) -> savedCoord.replace(" ", "")
+            coordRegex.matches(q) -> q.replace(" ", "")
+            else -> ""
         }
-        try {
-            val isCoord = Regex("^-?\\d+\\.\\d+,\\s*-?\\d+\\.\\d+$").matches(q.trim())
-            val uri = when {
-                navApp == "yandex" -> Uri.parse("yandexnavi://map_search?text=${URLEncoder.encode(q, "UTF-8")}")
-                isCoord -> Uri.parse("google.navigation:q=${q.trim()}")
-                dest in listOf("benzinlik", "otopark", "dinlenme", "sarj") -> Uri.parse("geo:${mwv.lat},${mwv.lon}?q=${URLEncoder.encode(q, "UTF-8")}")
-                else -> Uri.parse("google.navigation:q=${URLEncoder.encode(q, "UTF-8")}")
+        val encQ = URLEncoder.encode(q, "UTF-8")
+        val geoBase = if (mwv.hasRealGps) "${mwv.lat},${mwv.lon}" else "0,0"
+        val pkg = when (navApp) {
+            "yandex" -> "ru.yandex.yandexnavi"
+            "maps", "auto" -> "com.google.android.apps.maps"
+            else -> ""
+        }
+
+        val primaryUri: String
+        val fallbackUri: String
+        val webUri: String
+        if (navApp == "yandex") {
+            if (targetCoord.isNotEmpty() && !isPoi) {
+                val parts = targetCoord.split(",")
+                primaryUri = "yandexnavi://build_route_on_map?lat_to=${parts[0]}&lon_to=${parts[1]}"
+                fallbackUri = "yandexnavi://map_search?text=$encQ"
+            } else {
+                primaryUri = "yandexnavi://map_search?text=$encQ"
+                fallbackUri = "geo:$geoBase?q=$encQ"
             }
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (navApp == "maps") setPackage("com.google.android.apps.maps")
-                else if (navApp == "yandex") setPackage("ru.yandex.yandexnavi")
-            }
-            startActivity(intent)
-        } catch (_: Exception) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${URLEncoder.encode(q, "UTF-8")}")).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                })
-            } catch (_: Exception) {}
+            webUri = if (targetCoord.isNotEmpty() && !isPoi) "https://www.google.com/maps/dir/?api=1&destination=$targetCoord&travelmode=driving"
+            else "https://www.google.com/maps/search/?api=1&query=$encQ"
+        } else if (isPoi) {
+            primaryUri = "geo:$geoBase?q=$encQ"
+            fallbackUri = "geo:0,0?q=$encQ"
+            webUri = "https://www.google.com/maps/search/?api=1&query=$encQ"
+        } else if (targetCoord.isNotEmpty()) {
+            primaryUri = "google.navigation:q=$targetCoord&mode=d"
+            fallbackUri = "geo:$targetCoord?q=$targetCoord(${URLEncoder.encode(q, "UTF-8")})"
+            webUri = "https://www.google.com/maps/dir/?api=1&destination=$targetCoord&travelmode=driving"
+        } else {
+            primaryUri = "google.navigation:q=$encQ&mode=d"
+            fallbackUri = "geo:$geoBase?q=$encQ"
+            webUri = "https://www.google.com/maps/dir/?api=1&destination=$encQ&travelmode=driving"
+        }
+        return JSONObject().apply {
+            put("ok", true)
+            put("query", q)
+            put("primaryUri", primaryUri)
+            put("fallbackUri", fallbackUri)
+            put("webUri", webUri)
+            put("pkg", pkg)
         }
     }
 
-    private fun saveParkingLocation(): Boolean {
+    private fun openNavigation(dest: String, customQuery: String = "", customLat: String = "", customLon: String = "", doLaunch: Boolean = true): JSONObject {
+        diagLogger.write("NAV", "Yol tarifi: $dest $customQuery $customLat,$customLon")
+        val plan = buildNavLaunchPlan(dest, customQuery, customLat, customLon)
+        if (doLaunch) launchUriPlan(plan)
+        return plan
+    }
+
+    private fun saveParkingLocation(manualLat: String = "", manualLon: String = "", manualAddr: String = "", note: String? = null): Boolean {
+        if (manualLat.isNotBlank() && manualLon.isNotBlank()) {
+            val ed = prefs.edit()
+                .putString("park_lat", manualLat.trim())
+                .putString("park_lon", manualLon.trim())
+                .putLong("park_time", System.currentTimeMillis())
+                .putString("park_addr", manualAddr.trim())
+            if (note != null) ed.putString("park_note", note.trim())
+            ed.apply()
+            diagLogger.write("PARK", "Park konumu kaydedildi: $manualLat,$manualLon")
+            return true
+        }
+        if (!mwv.hasRealGps) {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            mwv.refreshLocationNow { _, _ -> latch.countDown() }
+            try { latch.await(2200L, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) {}
+        }
         if (!mwv.hasRealGps) {
             mwv.refreshLocationNow { lat, lon ->
-                prefs.edit().putString("park_lat", lat.toString()).putString("park_lon", lon.toString()).putLong("park_time", System.currentTimeMillis()).apply()
+                prefs.edit()
+                    .putString("park_lat", lat.toString())
+                    .putString("park_lon", lon.toString())
+                    .putLong("park_time", System.currentTimeMillis())
+                    .apply()
+                pool.execute {
+                    val addr = mwv.reverseGeocodeDetailed(lat, lon)
+                    prefs.edit().putString("park_addr", addr).apply()
+                }
                 diagLogger.write("PARK", "Gecikmeli konum kaydedildi: $lat,$lon")
             }
             return false
         }
-        prefs.edit().putString("park_lat", mwv.lat.toString()).putString("park_lon", mwv.lon.toString()).putLong("park_time", System.currentTimeMillis()).apply()
-        diagLogger.write("PARK", "Park konumu kaydedildi: ${mwv.lat},${mwv.lon}")
+        val curLat = mwv.lat
+        val curLon = mwv.lon
+        val initAddr = manualAddr.ifBlank {
+            mwv.cityName.takeIf { it.isNotBlank() && !it.contains("alınıyor") && !it.contains("aranıyor") } ?: ""
+        }
+        val ed = prefs.edit()
+            .putString("park_lat", curLat.toString())
+            .putString("park_lon", curLon.toString())
+            .putLong("park_time", System.currentTimeMillis())
+            .putString("park_addr", initAddr)
+        if (note != null) ed.putString("park_note", note.trim())
+        ed.apply()
+        pool.execute {
+            val detailed = mwv.reverseGeocodeDetailed(curLat, curLon)
+            if (detailed.isNotBlank()) prefs.edit().putString("park_addr", detailed).apply()
+        }
+        diagLogger.write("PARK", "Park konumu kaydedildi: $curLat,$curLon")
         return true
     }
 
-    private fun openParkingInMap(mode: String) {
+    private fun buildParkLaunchPlan(mode: String): JSONObject {
         val pLat = prefs.getString("park_lat", "") ?: ""
         val pLon = prefs.getString("park_lon", "") ?: ""
-        if (pLat.isEmpty() || pLon.isEmpty()) return
-        val uri = if (mode == "walk") Uri.parse("google.navigation:q=$pLat,$pLon&mode=w") else Uri.parse("geo:$pLat,$pLon?q=$pLat,$pLon(Arabam)")
-        try { startActivity(Intent(Intent.ACTION_VIEW, uri).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) } catch (_: Exception) {}
+        if (pLat.isEmpty() || pLon.isEmpty()) return JSONObject().put("ok", false).put("error", "Kayıtlı park konumu yok")
+        val navApp = prefs.getString("nav_app", "auto") ?: "auto"
+        val pkg = when (navApp) {
+            "yandex" -> "ru.yandex.yandexnavi"
+            "maps", "auto" -> "com.google.android.apps.maps"
+            else -> ""
+        }
+        val label = URLEncoder.encode("Arabam", "UTF-8")
+        val primaryUri: String
+        val fallbackUri: String
+        val webUri: String
+        when (mode) {
+            "walk" -> {
+                primaryUri = "google.navigation:q=$pLat,$pLon&mode=w"
+                fallbackUri = "geo:$pLat,$pLon?q=$pLat,$pLon($label)"
+                webUri = "https://www.google.com/maps/dir/?api=1&destination=$pLat,$pLon&travelmode=walking"
+            }
+            "drive" -> {
+                primaryUri = if (navApp == "yandex") "yandexnavi://build_route_on_map?lat_to=$pLat&lon_to=$pLon" else "google.navigation:q=$pLat,$pLon&mode=d"
+                fallbackUri = "geo:$pLat,$pLon?q=$pLat,$pLon($label)"
+                webUri = "https://www.google.com/maps/dir/?api=1&destination=$pLat,$pLon&travelmode=driving"
+            }
+            else -> {
+                primaryUri = "geo:$pLat,$pLon?q=$pLat,$pLon($label)"
+                fallbackUri = "geo:0,0?q=$pLat,$pLon($label)"
+                webUri = "https://www.google.com/maps/search/?api=1&query=$pLat,$pLon"
+            }
+        }
+        return JSONObject().apply {
+            put("ok", true)
+            put("primaryUri", primaryUri)
+            put("fallbackUri", fallbackUri)
+            put("webUri", webUri)
+            put("pkg", if (mode == "walk") "com.google.android.apps.maps" else pkg)
+        }
+    }
+
+    private fun openParkingInMap(mode: String, doLaunch: Boolean = true): JSONObject {
+        val plan = buildParkLaunchPlan(mode)
+        if (doLaunch && plan.optBoolean("ok", false)) launchUriPlan(plan)
+        return plan
     }
 
     private fun sendFarewellNotification() {
@@ -600,13 +756,43 @@ class BridgeService : Service() {
                     "/api/media/stream" -> streamLocalMedia(out, query["type"] ?: "video", query["id"]?.toLongOrNull() ?: 0L, headers["range"])
                     "/api/eq/get" -> writeJson(out, eqManager.toJson())
                     "/api/eq/set" -> { applyEqJson(bodyStr); writeJson(out, eqManager.toJson()) }
-                    "/api/nav/go" -> { openNavigation(query["dest"] ?: "custom", query["q"] ?: ""); writeJsonOk(out) }
-                    "/api/park/save" -> {
-                        if (saveParkingLocation()) writeJson(out, JSONObject().put("ok", true).put("lat", mwv.lat).put("lon", mwv.lon).put("city", mwv.cityName))
-                        else writeJson(out, JSONObject().put("ok", false).put("error", "Gerçek GPS konumu aranıyor... 3 saniye sonra tekrar deneyin."))
+                    "/api/nav/go" -> {
+                        val doLaunch = query["launch"] != "0"
+                        val plan = openNavigation(query["dest"] ?: "custom", query["q"] ?: "", query["lat"] ?: "", query["lon"] ?: "", doLaunch)
+                        writeJson(out, plan)
                     }
-                    "/api/park/forget" -> { prefs.edit().remove("park_lat").remove("park_lon").remove("park_time").apply(); diagLogger.write("PARK", "Park yeri silindi"); writeJsonOk(out) }
-                    "/api/park/open" -> { openParkingInMap(query["mode"] ?: "map"); writeJsonOk(out) }
+                    "/api/nav/currentLoc" -> {
+                        if (!mwv.hasRealGps) {
+                            val latch = java.util.concurrent.CountDownLatch(1)
+                            mwv.refreshLocationNow { _, _ -> latch.countDown() }
+                            try { latch.await(2500L, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) {}
+                        }
+                        if (mwv.hasRealGps) {
+                            val addr = mwv.reverseGeocodeDetailed(mwv.lat, mwv.lon)
+                            writeJson(out, JSONObject().put("ok", true).put("lat", mwv.lat).put("lon", mwv.lon).put("addr", addr).put("city", mwv.cityName))
+                        } else {
+                            writeJson(out, JSONObject().put("ok", false).put("error", "Konum alınamadı. Konum izninin ve GPS'in açık olduğundan emin olun."))
+                        }
+                    }
+                    "/api/nav/search" -> {
+                        val items = mwv.searchPlaces(query["q"] ?: "")
+                        writeJson(out, JSONObject().put("ok", true).put("items", items))
+                    }
+                    "/api/park/save" -> {
+                        val ok = saveParkingLocation(query["lat"] ?: "", query["lon"] ?: "", query["addr"] ?: "", query["note"])
+                        if (ok) writeJson(out, JSONObject().put("ok", true).put("lat", prefs.getString("park_lat", "")).put("lon", prefs.getString("park_lon", "")).put("addr", prefs.getString("park_addr", "")).put("city", mwv.cityName))
+                        else writeJson(out, JSONObject().put("ok", false).put("error", "GPS sinyali aranıyor... Konum iznini kontrol edin veya adres arayarak kaydedin."))
+                    }
+                    "/api/park/note" -> {
+                        prefs.edit().putString("park_note", (query["note"] ?: "").trim()).apply()
+                        writeJsonOk(out)
+                    }
+                    "/api/park/forget" -> { prefs.edit().remove("park_lat").remove("park_lon").remove("park_time").remove("park_addr").remove("park_note").apply(); diagLogger.write("PARK", "Park yeri silindi"); writeJsonOk(out) }
+                    "/api/park/open" -> {
+                        val doLaunch = query["launch"] != "0"
+                        val plan = openParkingInMap(query["mode"] ?: "map", doLaunch)
+                        writeJson(out, plan)
+                    }
                     "/api/greet/test" -> writeJson(out, JSONObject().put("ok", true).put("msg", mwv.speakGreeting(true)))
                     "/api/greet/auto" -> writeJson(out, JSONObject().put("ok", true).put("msg", mwv.speakGreeting(false)))
                     "/api/ai/clear" -> { aiBrain.clearMemory(); diagLogger.write("AI", "Hafıza temizlendi"); writeJsonOk(out) }
@@ -689,7 +875,7 @@ class BridgeService : Service() {
         put("greetOnce", prefs.getBoolean("greet_once_day", false)); put("greetSmartAi", prefs.getBoolean("greet_smart_ai", true)); put("greetFarewell", prefs.getBoolean("greet_farewell", true))
         put("aiProvider", prefs.getString("ai_provider", "auto")); put("aiKey", prefs.getString("ai_key", "")); put("aiModel", prefs.getString("ai_model", "")); put("aiCustomUrl", prefs.getString("ai_custom_url", ""))
         put("aiNaturalVoice", prefs.getBoolean("ai_natural_voice", true)); put("aiVoiceName", prefs.getString("ai_voice_name", "Kore")); put("aiFollowUp", prefs.getBoolean("ai_followup", true))
-        put("navHome", prefs.getString("nav_home", "")); put("navWork", prefs.getString("nav_work", "")); put("navApp", prefs.getString("nav_app", "auto")); put("navPlaces", prefs.getString("nav_places", "[]"))
+        put("navHome", prefs.getString("nav_home", "")); put("navWork", prefs.getString("nav_work", "")); put("navHomeCoord", prefs.getString("nav_home_coord", "")); put("navWorkCoord", prefs.getString("nav_work_coord", "")); put("navApp", prefs.getString("nav_app", "auto")); put("navPlaces", prefs.getString("nav_places", "[]"))
         put("favorites", prefs.getString("favorites_json", "[]")); put("shortcuts", prefs.getString("shortcuts_json", "[]"))
         put("dashOrder", prefs.getString("dash_order_json", "[]")); put("dashHidden", prefs.getString("dash_hidden_json", "[]"))
         put("extraCfg", prefs.getString("extra_cfg", "{}")); put("obdMac", prefs.getString("obd_mac", "")); put("eq", eqManager.toJson())
@@ -707,7 +893,7 @@ class BridgeService : Service() {
             bool("greetOnce", "greet_once_day"); bool("greetSmartAi", "greet_smart_ai"); bool("greetFarewell", "greet_farewell")
             str("aiProvider", "ai_provider"); str("aiKey", "ai_key"); str("aiModel", "ai_model"); str("aiCustomUrl", "ai_custom_url")
             bool("aiNaturalVoice", "ai_natural_voice"); str("aiVoiceName", "ai_voice_name"); bool("aiFollowUp", "ai_followup")
-            str("navHome", "nav_home"); str("navWork", "nav_work"); str("navApp", "nav_app"); str("navPlaces", "nav_places")
+            str("navHome", "nav_home"); str("navWork", "nav_work"); str("navHomeCoord", "nav_home_coord"); str("navWorkCoord", "nav_work_coord"); str("navApp", "nav_app"); str("navPlaces", "nav_places")
             str("favorites", "favorites_json"); str("shortcuts", "shortcuts_json"); str("dashOrder", "dash_order_json"); str("dashHidden", "dash_hidden_json")
             str("extraCfg", "extra_cfg"); str("obdMac", "obd_mac"); ed.apply()
             if (j.has("eq")) applyEqJson(j.getJSONObject("eq").toString())
@@ -763,6 +949,7 @@ class BridgeService : Service() {
         val dtcsArr = JSONArray(); for (d in obd.dtcList) dtcsArr.put(JSONObject().apply { put("code", d.code); put("desc", d.desc); put("pending", d.pending) })
 
         val pLat = prefs.getString("park_lat", "") ?: ""; val pLon = prefs.getString("park_lon", "") ?: ""; val pTime = prefs.getLong("park_time", 0L)
+        val pAddr = prefs.getString("park_addr", "") ?: ""; val pNote = prefs.getString("park_note", "") ?: ""
         var parkDist = -1
         if (pLat.isNotEmpty() && pLon.isNotEmpty() && mwv.hasRealGps) {
             try { val res = FloatArray(1); Location.distanceBetween(mwv.lat, mwv.lon, pLat.toDouble(), pLon.toDouble(), res); parkDist = res[0].roundToInt() } catch (_: Exception) {}
@@ -778,6 +965,7 @@ class BridgeService : Service() {
             put("activeRadioName", mwv.activeRadioName); put("activeMediaSub", mwv.activeMediaSub); put("activeMediaLogo", mwv.activeMediaLogo); put("activeMediaUrl", mwv.activeMediaUrl)
             put("stations", stationsArr); put("lat", mwv.lat); put("lon", mwv.lon); put("hasRealGps", mwv.hasRealGps)
             put("parkSaved", pLat.isNotEmpty()); put("parkTime", pTime); put("parkDistM", parkDist)
+            put("parkLat", pLat); put("parkLon", pLon); put("parkAddr", pAddr); put("parkNote", pNote)
             put("city", mwv.cityName); put("weatherTemp", mwv.weatherTemp); put("weatherFeels", mwv.weatherFeels)
             put("weatherHumidity", mwv.weatherHumidity); put("weatherWind", mwv.weatherWind); put("weatherCode", mwv.weatherCode); put("weatherDesc", mwv.weatherDesc)
             put("voiceState", mwv.voiceState); put("autoListen", mwv.autoListen); put("lastTranscript", mwv.lastTranscript); put("lastAiReply", mwv.lastAiReply)

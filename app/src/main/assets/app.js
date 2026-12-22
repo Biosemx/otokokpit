@@ -1,6 +1,6 @@
 /* ============ KRAL (OTOKOKPİT PRO) • ÇEKİRDEK MOTOR ============ */
 const EQ_FREQ = ['31', '62', '125', '250', '500', '1K', '2K', '4K', '8K', '16K'];
-const DEFAULT_HIDDEN = ['mirror', 'phone_apps', 'netflix', 'prime', 'disney', 'tabii', 'exxen', 'gain', 'spotify'];
+const DEFAULT_HIDDEN = ['media', 'mirror', 'phone_apps', 'netflix', 'prime', 'disney', 'tabii', 'exxen', 'gain', 'spotify'];
 
 const DASH_DEFS = [
   { id: 'getz', ico: '🚗', lbl: 'Getz', sub: 'OBD2, VGT Test ve Arıza', tint: 'rgba(16, 85, 62, 0.52)', icoBg: 'rgba(16, 185, 129, 0.25)' },
@@ -100,14 +100,14 @@ async function loadPrefs() {
     prefs = await (await fetch('/api/prefs/get')).json();
     const curHidden = jParse(prefs.dashHidden || '[]', []);
     if (!Array.isArray(curHidden) || curHidden.length === 0) {
-      prefs.dashHidden = JSON.stringify(['__init__', '__v3_plat__', ...DEFAULT_HIDDEN]);
-    } else if (!curHidden.includes('__v3_plat__')) {
-      const merged = Array.from(new Set([...curHidden, '__init__', '__v3_plat__', ...DEFAULT_HIDDEN]));
+      prefs.dashHidden = JSON.stringify(['__init__', '__v3_plat__', '__v4_media__', ...DEFAULT_HIDDEN]);
+    } else if (!curHidden.includes('__v4_media__')) {
+      const merged = Array.from(new Set([...curHidden, '__init__', '__v3_plat__', '__v4_media__', 'media', ...(!curHidden.includes('__v3_plat__') ? DEFAULT_HIDDEN : [])]));
       prefs.dashHidden = JSON.stringify(merged);
       savePrefs({ dashHidden: prefs.dashHidden });
     }
   } catch (e) {
-    prefs = { dashHidden: JSON.stringify(['__init__', '__v3_plat__', ...DEFAULT_HIDDEN]) };
+    prefs = { dashHidden: JSON.stringify(['__init__', '__v3_plat__', '__v4_media__', ...DEFAULT_HIDDEN]) };
   }
 }
 
@@ -119,7 +119,14 @@ async function savePrefs(patch) {
 function applyExtraUiToggles() {
   const rail = document.getElementById('rail'); if (rail) rail.style.display = cfgGet('showLeftMenu', false) ? 'flex' : 'none';
   const shell = document.getElementById('shell'); if (shell) shell.style.paddingLeft = cfgGet('aaBetaBar', false) ? '14px' : '0';
-  const poi = document.getElementById('poiBar'); if (poi) poi.style.display = (curView === 'home' && cfgGet('showPoiBar', true)) ? 'flex' : 'none';
+}
+
+function uiBackBtn(onclickExpr = "goView('home')", title = 'Geri') {
+  return `<button class="back-btn" onclick="${onclickExpr}" title="${esc(title)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/><path d="M9 12h10"/></svg></button>`;
+}
+
+function uiRefreshBtn(onclickExpr, label = '', id = '') {
+  return `<button${id ? ` id="${id}"` : ''} class="refresh-btn" onclick="${onclickExpr}" title="Yenile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>${label ? `<span>${esc(label)}</span>` : ''}</button>`;
 }
 
 function goldSvg(type) {
@@ -438,6 +445,7 @@ async function applyLiveState(s) {
 
   if (engCfg && engCfg.enabled && !spDemoRunning) feedEngineSample(s);
   if (curView === 'getz') updateGetzLive(s);
+  if (curView === 'park') updateParkLive(s);
   if (spOpen && !spDemoRunning) updateSpeedoLive(s);
 }
 
@@ -481,14 +489,14 @@ function renderHome() {
     let sub = d.sub;
     if (id === 'getz' && st.obdStatus && !st.obdStatus.includes('Seçilmedi')) sub = st.coolantTemp ? `${st.coolantTemp}°C • ${st.voltage || 0}V` : st.obdStatus;
     if (id === 'radio' && st.radioPlaying && st.activeMediaType === 'radio') sub = st.activeRadioName;
-    if (id === 'park' && st.parkSaved) sub = st.parkDistM >= 0 ? `${st.parkDistM} m uzakta` : 'Konum kayıtlı';
+    if (id === 'park' && st.parkSaved) sub = st.parkDistM >= 0 ? (st.parkDistM >= 1000 ? `${(st.parkDistM / 1000).toFixed(1)} km uzakta` : `${st.parkDistM} m uzakta`) : 'Konum kayıtlı';
     return `<div class="dash-card${isHidden ? ' passive' : ''}${id === 'tod' ? ' tod-card' : ''}" style="--dc-tint:${d.tint};--dc-ico-bg:${d.icoBg}" role="button" tabindex="0" onclick="${dashEditMode ? `toggleDashHidden('${id}')` : `openDashItem('${id}')`}">${editControls}<div class="dc-top"><div class="dc-ico">${id === 'tod' ? '<span class="tod-txt">TOD</span>' : d.ico}</div>${!dashEditMode ? '<span class="dc-go">›</span>' : ''}</div><div class="dc-bot"><div class="dc-lbl">${esc(d.lbl)}</div><div class="dc-sub">${esc(sub)}</div></div><div class="dc-wm">${id === 'tod' ? '' : d.ico}</div></div>`;
   }).join('');
   box.innerHTML = `<div class="dash-grid">${cards}</div>`;
 }
 function toggleEditDash() { dashEditMode = !dashEditMode; document.getElementById('btnEditDash')?.classList.toggle('active', dashEditMode); if (curView !== 'home') goView('home'); else renderHome(); toast(dashEditMode ? 'Düzenleme modu: 🙈 ile pasif kartları açabilirsiniz' : 'Düzen kaydedildi ✓'); }
 async function moveDashCard(id, dir) { const { sorted } = getDashLayout(), i = sorted.indexOf(id), j = i + dir; if (i < 0 || j < 0 || j >= sorted.length) return; [sorted[i], sorted[j]] = [sorted[j], sorted[i]]; await savePrefs({ dashOrder: JSON.stringify(sorted) }); renderHome(); }
-async function toggleDashHidden(id) { const { hidden } = getDashLayout(), clean = hidden.filter(x => x !== '__init__' && x !== '__v3_plat__'), next = clean.includes(id) ? clean.filter(x => x !== id) : [...clean, id]; await savePrefs({ dashHidden: JSON.stringify(['__init__', '__v3_plat__', ...next]) }); renderHome(); }
+async function toggleDashHidden(id) { const { hidden } = getDashLayout(), clean = hidden.filter(x => x !== '__init__' && x !== '__v3_plat__' && x !== '__v4_media__'), next = clean.includes(id) ? clean.filter(x => x !== id) : [...clean, id]; await savePrefs({ dashHidden: JSON.stringify(['__init__', '__v3_plat__', '__v4_media__', ...next]) }); renderHome(); }
 function openDashItem(id) {
   if (PLATFORM_URLS[id]) { openExternalSite(PLATFORM_URLS[id]); return; }
   if (id === 'ytm') { if (!cfgGet('ytTurbo', false)) openExternalSite('https://music.youtube.com'); else goView('ytm'); return; }
@@ -500,7 +508,7 @@ function openDashItem(id) {
 
 function renderGetz() {
   const box = document.getElementById('viewBox'); if (!box) return;
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">2006 Hyundai Getz 1.5 CRDi VGT</div><button id="getzDemoBtn" class="s-btn" onclick="toggleObdDemo()">🧪 Demo</button></div><div class="obd-top-bar"><div><b id="getzStat">Bağlanıyor...</b><div id="getzDiagMsg" style="font-size:11.5px;color:var(--muted)">Hazır</div></div><div style="display:flex;gap:6px"><button class="s-btn" onclick="fetch('/api/obd/reconnect').then(()=>toast('Vgate bağlanıyor...'))">🔌 Bağlan</button><button class="s-btn" onclick="openSpeedo(false)">🏎️ Kadran</button></div></div><div class="obd-grid"><div class="obd-tile"><small>Hız</small><b id="gzSpd">0 km/s</b></div><div class="obd-tile"><small>Devir</small><b id="gzRpm">0 RPM</b></div><div class="obd-tile" id="gzTempBox"><small>Motor Suyu</small><b id="gzTemp">0 °C</b></div><div class="obd-tile" id="gzVoltBox"><small>Akü Voltajı</small><b id="gzVolt">0.0 V</b></div><div class="obd-tile"><small>Turbo MAP</small><b id="gzMap">0 kPa</b></div><div class="obd-tile"><small>Yakıt Rayı</small><b id="gzRail">0 bar</b></div><div class="obd-tile"><small>MAF Hava</small><b id="gzMaf">0.0 g/s</b></div><div class="obd-tile" id="gzMilBox"><small>Motor Işığı</small><b id="gzMil">Sönük</b></div></div><div class="row-actions"><button class="p-btn" onclick="fetch('/api/obd/scan').then(()=>toast('Arıza taranıyor...'))">🔍 Arıza Tara</button><button class="s-btn" onclick="fetch('/api/obd/health').then(()=>toast('VGT sağlık testi başladı'))">🩺 VGT Sağlık</button><button class="s-btn" onclick="fetch('/api/obd/explain?mode=dtc').then(()=>toast('Yapay zeka yorumluyor...'))">🤖 AI Yorumla</button><button class="s-btn red" onclick="confirmClearDtc()">🧹 Arıza Sil</button></div><div id="gzDtcList" class="dtc-list"></div>`;
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">2006 Hyundai Getz 1.5 CRDi VGT</div><button id="getzDemoBtn" class="s-btn" onclick="toggleObdDemo()">🧪 Demo</button></div><div class="obd-top-bar"><div><b id="getzStat">Bağlanıyor...</b><div id="getzDiagMsg" style="font-size:11.5px;color:var(--muted)">Hazır</div></div><div style="display:flex;gap:6px"><button class="s-btn" onclick="fetch('/api/obd/reconnect').then(()=>toast('Vgate bağlanıyor...'))">🔌 Bağlan</button><button class="s-btn" onclick="openSpeedo(false)">🏎️ Kadran</button></div></div><div class="obd-grid"><div class="obd-tile"><small>Hız</small><b id="gzSpd">0 km/s</b></div><div class="obd-tile"><small>Devir</small><b id="gzRpm">0 RPM</b></div><div class="obd-tile" id="gzTempBox"><small>Motor Suyu</small><b id="gzTemp">0 °C</b></div><div class="obd-tile" id="gzVoltBox"><small>Akü Voltajı</small><b id="gzVolt">0.0 V</b></div><div class="obd-tile"><small>Turbo MAP</small><b id="gzMap">0 kPa</b></div><div class="obd-tile"><small>Yakıt Rayı</small><b id="gzRail">0 bar</b></div><div class="obd-tile"><small>MAF Hava</small><b id="gzMaf">0.0 g/s</b></div><div class="obd-tile" id="gzMilBox"><small>Motor Işığı</small><b id="gzMil">Sönük</b></div></div><div class="row-actions"><button class="p-btn" onclick="fetch('/api/obd/scan').then(()=>toast('Arıza taranıyor...'))">🔍 Arıza Tara</button><button class="s-btn" onclick="fetch('/api/obd/health').then(()=>toast('VGT sağlık testi başladı'))">🩺 VGT Sağlık</button><button class="s-btn" onclick="fetch('/api/obd/explain?mode=dtc').then(()=>toast('Yapay zeka yorumluyor...'))">🤖 AI Yorumla</button><button class="s-btn red" onclick="confirmClearDtc()">🧹 Arıza Sil</button></div><div id="gzDtcList" class="dtc-list"></div>`;
   updateGetzLive(st);
 }
 function updateGetzLive(s) {
@@ -531,8 +539,13 @@ function renderRadioView() {
     { id: 'haber', lbl: 'Haber / Spor', cnt: '', ico: goldSvg('news') }, { id: 'countries', lbl: 'Ülkeler', cnt: '', ico: goldSvg('globe') },
     { id: 'tags', lbl: 'Türler', cnt: '', ico: goldSvg('tag') }, { id: 'fav', lbl: 'Favoriler', cnt: favCnt, ico: goldSvg('heart') }
   ];
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Canlı Radyo</div><button class="s-btn" onclick="fetch('/api/radio/refresh').then(()=>toast('Linkler taranıyor...'))">🔄 Yenile</button></div><div class="row-actions"><input id="radSearchIn" class="inp" style="flex:1" placeholder="Radyo veya tür ara..." onkeydown="if(event.key==='Enter')openRadioCat('search',this.value)"><button class="p-btn" onclick="openRadioCat('search',document.getElementById('radSearchIn').value)">Ara</button></div><div id="radTabs" class="tab-strip">${tabs.map(t => `<button class="tab-pill${activeRadioCat === t.id ? ' on' : ''}" data-cat="${t.id}" onclick="selectRadioTab('${t.id}',this)"><span class="tp-ico">${t.ico}</span><span class="tp-txt">${esc(t.lbl)}</span>${t.cnt !== '' ? `<span class="tp-cnt">${t.cnt}</span>` : ''}</button>`).join('')}</div><div id="radList" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Canlı Radyo</div>${uiRefreshBtn('refreshRadioList(this)', 'Yenile', 'btnRadRefresh')}</div><div class="row-actions"><input id="radSearchIn" class="inp" style="flex:1" placeholder="Radyo veya tür ara..." onkeydown="if(event.key==='Enter')openRadioCat('search',this.value)"><button class="p-btn" onclick="openRadioCat('search',document.getElementById('radSearchIn').value)">Ara</button></div><div id="radTabs" class="tab-strip">${tabs.map(t => `<button class="tab-pill${activeRadioCat === t.id ? ' on' : ''}" data-cat="${t.id}" onclick="selectRadioTab('${t.id}',this)"><span class="tp-ico">${t.ico}</span><span class="tp-txt">${esc(t.lbl)}</span>${t.cnt !== '' ? `<span class="tp-cnt">${t.cnt}</span>` : ''}</button>`).join('')}</div><div id="radList" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
   if (activeRadioCat === 'countries') openRadioCountries(); else if (activeRadioCat === 'tags') openRadioTags(); else if (activeRadioCat === 'fav') openRadioFavs(); else openRadioCat(activeRadioCat);
+}
+function refreshRadioList(btn) {
+  btn?.classList.add('spinning');
+  toast('Radyo linkleri taranıyor...');
+  fetch('/api/radio/refresh').finally(() => setTimeout(() => { btn?.classList.remove('spinning'); if (curView === 'radio') openRadioCat(activeRadioCat); }, 900));
 }
 function selectRadioTab(cat, el) { activeRadioCat = cat; document.querySelectorAll('#radTabs .tab-pill').forEach(p => p.classList.toggle('on', p.dataset.cat === cat)); el?.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' }); if (cat === 'countries') openRadioCountries(); else if (cat === 'tags') openRadioTags(); else if (cat === 'fav') openRadioFavs(); else openRadioCat(cat); }
 async function openRadioCat(cat, q = '') {
@@ -565,7 +578,7 @@ function toggleRadioFavIdx(i) { const r = radioItemsCache[i]; if (r) toggleFavIt
 async function renderTvView() {
   const box = document.getElementById('viewBox'); if (!box) return;
   box.classList.add('tv-mode');
-  box.innerHTML = `<div id="tvLayout" class="tv-layout"><div id="tvPlayerPane" class="tv-player-pane"><div id="tvVideoSlot" class="tv-video-slot"></div></div><div class="tv-channels-pane"><div class="tv-ctrl-bar"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl tv-ttl">Canlı TV</div><input id="tvFilter" class="inp tv-search" placeholder="Kanal ara..." oninput="drawTvGrid(this.value)"><button class="s-btn tv-act-btn" onclick="openM3uModal()">+ M3U</button><button class="s-btn tv-act-btn" onclick="refreshTvList()">🔄</button></div><div id="tvTabs" class="tab-strip tv-tabs"></div><div id="tvGrid" class="ch-grid tv-grid"><small style="color:var(--muted)">Kanallar yükleniyor...</small></div></div></div>`;
+  box.innerHTML = `<div id="tvLayout" class="tv-layout"><div id="tvPlayerPane" class="tv-player-pane"><div id="tvVideoSlot" class="tv-video-slot"></div></div><div class="tv-channels-pane"><div class="tv-ctrl-bar">${uiBackBtn()}<div class="sub-ttl tv-ttl">Canlı TV</div><input id="tvFilter" class="inp tv-search" placeholder="Kanal ara..." oninput="drawTvGrid(this.value)"><button class="s-btn tv-act-btn" onclick="openM3uModal()">+ M3U</button>${uiRefreshBtn('refreshTvList(this)', '', 'btnTvRefresh')}</div><div id="tvTabs" class="tab-strip tv-tabs"></div><div id="tvGrid" class="ch-grid tv-grid"><small style="color:var(--muted)">Kanallar yükleniyor...</small></div></div></div>`;
   if (activeVideoSource && activeVideoSource.type === 'tv') attachActiveVideoToCurrentSlot();
   if (!tvChannelsCache.length) {
     try { const res = await (await fetch('/api/tv/list')).json(); tvChannelsCache = res.channels || []; tvCustomM3uCache = res.customM3u || []; }
@@ -598,7 +611,13 @@ function drawTvGrid(q) {
 function updateTvGridHighlight(activeId) {
   document.querySelectorAll('#tvGrid .ch-card').forEach(el => el.classList.toggle('playing', !!activeId && el.dataset.chId === activeId));
 }
-async function refreshTvList() { toast('TV listesi yenileniyor...'); try { tvChannelsCache = (await (await fetch('/api/tv/refresh')).json()).channels || []; buildTvTabs(); drawTvGrid((document.getElementById('tvFilter') || {}).value || ''); } catch (e) { toast('TV listesi yenilenemedi'); } }
+async function refreshTvList(btn) {
+  btn?.classList.add('spinning');
+  toast('TV listesi yenileniyor...');
+  try { tvChannelsCache = (await (await fetch('/api/tv/refresh')).json()).channels || []; buildTvTabs(); drawTvGrid((document.getElementById('tvFilter') || {}).value || ''); toast('TV listesi yenilendi ✓'); }
+  catch (e) { toast('TV listesi yenilenemedi'); }
+  finally { setTimeout(() => btn?.classList.remove('spinning'), 350); }
+}
 function selectTvChannelIdx(idx) {
   const c = tvChannelsCache[idx]; if (!c) return;
   if (prefs.hideVideoSpeed && (st.speed || 0) >= 20) {
@@ -619,7 +638,7 @@ async function delM3uIdx(i) { const u = tvCustomM3uCache[i]; if (!u) return; clo
 function renderYtView(audioOnly) {
   const box = document.getElementById('viewBox'); if (!box) return;
   if (!cfgGet('ytTurbo', false)) { openExternalSite(audioOnly ? 'https://music.youtube.com' : 'https://m.youtube.com'); return; }
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">${audioOnly ? 'YouTube Music' : 'YouTube Turbo'}</div><button class="s-btn" onclick="openExternalSite('${audioOnly ? 'https://music.youtube.com' : 'https://m.youtube.com'}')">🌐 Kişisel Hesap</button></div><div id="ytVideoSlot"></div><div class="row-actions"><input id="ytSearchIn" class="inp" style="flex:1" placeholder="${audioOnly ? 'Şarkı veya sanatçı ara...' : 'Video ara...'}" onkeydown="if(event.key==='Enter')searchYt(${audioOnly})"><button class="p-btn" onclick="searchYt(${audioOnly})">🔍 Ara</button></div><div id="ytResults" class="ch-grid"><small style="color:var(--muted)">Arama yapın veya sesli "Kral ... çal" deyin.</small></div>`;
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">${audioOnly ? 'YouTube Music' : 'YouTube Turbo'}</div><button class="s-btn" onclick="openExternalSite('${audioOnly ? 'https://music.youtube.com' : 'https://m.youtube.com'}')">🌐 Kişisel Hesap</button></div><div id="ytVideoSlot"></div><div class="row-actions"><input id="ytSearchIn" class="inp" style="flex:1" placeholder="${audioOnly ? 'Şarkı veya sanatçı ara...' : 'Video ara...'}" onkeydown="if(event.key==='Enter')searchYt(${audioOnly})"><button class="p-btn" onclick="searchYt(${audioOnly})">🔍 Ara</button></div><div id="ytResults" class="ch-grid"><small style="color:var(--muted)">Arama yapın veya sesli "Kral ... çal" deyin.</small></div>`;
   if (!audioOnly && activeVideoSource && activeVideoSource.type === 'yt') attachActiveVideoToCurrentSlot();
 }
 async function searchYt(audioOnly) {
@@ -875,7 +894,7 @@ function closeActiveVideo(stopBackend) {
 
 function renderMediaView() {
   const box = document.getElementById('viewBox'); if (!box) return;
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Telefon Medyası</div></div><div id="mediaVideoSlot"></div><div class="chip-row"><button class="chip on" id="mTabAud" onclick="loadLocalMediaTab('audio')">🎵 Müzikler</button><button class="chip" id="mTabVid" onclick="loadLocalMediaTab('video')">🎬 Videolar</button></div><div id="localMediaList" class="ch-grid"><small style="color:var(--muted)">Taranıyor...</small></div>`;
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Telefon Medyası</div></div><div id="mediaVideoSlot"></div><div class="chip-row"><button class="chip on" id="mTabAud" onclick="loadLocalMediaTab('audio')">🎵 Müzikler</button><button class="chip" id="mTabVid" onclick="loadLocalMediaTab('video')">🎬 Videolar</button></div><div id="localMediaList" class="ch-grid"><small style="color:var(--muted)">Taranıyor...</small></div>`;
   loadLocalMediaTab('audio');
 }
 async function loadLocalMediaTab(type) {
@@ -904,25 +923,381 @@ function renderWebView() {
     { name: 'TOD TV', url: 'https://www.todtv.com.tr', ico: '⚽' }, { name: 'tabii', url: 'https://www.tabii.com', ico: '📡' },
     { name: 'Spotify', url: 'https://open.spotify.com', ico: '🎧' }
   ];
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Web Tarayıcı</div></div><div class="row-actions"><input id="webUrlIn" class="inp" style="flex:1" placeholder="https://..." onkeydown="if(event.key==='Enter')openExternalSite(this.value)"><button class="p-btn" onclick="openExternalSite(document.getElementById('webUrlIn').value)">Git</button></div><div class="ch-grid">${links.map(l => `<div class="ch-card" onclick="openExternalSite('${l.url}')"><div class="ch-logo">${l.ico}</div><div class="ch-meta"><div class="ch-name">${l.name}</div><div class="ch-info">${l.url}</div></div></div>`).join('')}</div>`;
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Web Tarayıcı</div></div><div class="row-actions"><input id="webUrlIn" class="inp" style="flex:1" placeholder="https://..." onkeydown="if(event.key==='Enter')openExternalSite(this.value)"><button class="p-btn" onclick="openExternalSite(document.getElementById('webUrlIn').value)">Git</button></div><div class="ch-grid">${links.map(l => `<div class="ch-card" onclick="openExternalSite('${l.url}')"><div class="ch-logo">${l.ico}</div><div class="ch-meta"><div class="ch-name">${l.name}</div><div class="ch-info">${l.url}</div></div></div>`).join('')}</div>`;
 }
 function openExternalSite(url) { if (!url) return; const full = url.startsWith('http://') || url.startsWith('https://') ? url : 'https://' + url; if (window.AndroidHost?.openExternalWeb) window.AndroidHost.openExternalWeb(full); else window.open(full, '_blank'); }
 
+const NAV_PLACE_ICONS = ['⭐', '👨‍👩‍👧', '🏥', '🛒', '🍽️', '🏖️', '🎓', '⚽', '🏋️', '🔧', '🏢', '📍'];
+function getNavPlaces() {
+  const arr = jParse(prefs.navPlaces || '[]', []);
+  return Array.isArray(arr) ? arr : [];
+}
+function formatDistTr(m) {
+  if (m === undefined || m === null || m < 0) return 'Hesaplanıyor';
+  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`;
+}
+
 function renderNavView() {
   const box = document.getElementById('viewBox'); if (!box) return;
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Yol Tarifi & Navigasyon</div></div><div class="row-actions"><input id="navQ" class="inp" style="flex:1" placeholder="Hedef, ilçe veya mekan yaz..." onkeydown="if(event.key==='Enter')navGo('custom',this.value)"><button class="p-btn" onclick="navGo('custom',document.getElementById('navQ').value)">🧭 Başlat</button></div><div class="set-card"><div class="set-row"><div><h4>🏠 Ev Adresi</h4><p>${esc(prefs.navHome || 'Kaydedilmedi')}</p></div><div style="display:flex;gap:6px"><button class="s-btn" onclick="editNavAddr('home')">Düzenle</button><button class="p-btn" onclick="poiClick('home')">Git</button></div></div><div class="set-row"><div><h4>💼 İş Adresi</h4><p>${esc(prefs.navWork || 'Kaydedilmedi')}</p></div><div style="display:flex;gap:6px"><button class="s-btn" onclick="editNavAddr('work')">Düzenle</button><button class="p-btn" onclick="poiClick('work')">Git</button></div></div></div><div class="ch-grid" style="margin-top:8px"><div class="ch-card" onclick="navGo('benzinlik')"><div class="ch-logo">⛽</div><div class="ch-meta"><div class="ch-name">Benzinlik</div><div class="ch-info">Akaryakıt</div></div></div><div class="ch-card" onclick="navGo('otopark')"><div class="ch-logo">🅿️</div><div class="ch-meta"><div class="ch-name">Otopark</div><div class="ch-info">Park alanı</div></div></div><div class="ch-card" onclick="navGo('dinlenme')"><div class="ch-logo">☕</div><div class="ch-meta"><div class="ch-name">Dinlenme</div><div class="ch-info">Mola noktası</div></div></div><div class="ch-card" onclick="navGo('sarj')"><div class="ch-logo">⚡</div><div class="ch-meta"><div class="ch-name">Şarj / Mola</div><div class="ch-info">İstasyon bul</div></div></div></div>`;
+  const places = getNavPlaces();
+  window._navPlacesCache = places;
+  const homeAddr = (prefs.navHome || '').trim();
+  const workAddr = (prefs.navWork || '').trim();
+  const homeHasCoord = !!(prefs.navHomeCoord || '').trim();
+  const workHasCoord = !!(prefs.navWorkCoord || '').trim();
+
+  const favHtml = places.length
+    ? `<div class="nav-fav-list">${places.map((p, i) => `<div class="nav-place-card"><div class="nav-place-ico">${esc(p.ico || '⭐')}</div><div class="nav-place-meta"><div class="nav-place-name">${esc(p.name || 'Kayıtlı Yer')}</div><div class="nav-place-addr">${p.lat && p.lon ? '📍 ' : ''}${esc(p.addr || `${p.lat}, ${p.lon}`)}</div></div><div class="nav-place-acts"><button class="nav-go-btn" onclick="goNavFavIdx(${i})">🧭 Git</button><button class="nav-mini-btn" onclick="openNavPlaceModal(${i})" title="Düzenle">✏️</button><button class="nav-mini-btn red" onclick="deleteNavPlace(${i})" title="Sil">✕</button></div></div>`).join('')}</div>`
+    : `<div class="set-card" style="padding:11px 13px"><p style="font-size:12px;color:var(--muted)">Ev ve İş dışında sık gittiğiniz yerleri (aile, yazlık, spor salonu, AVM vb.) ekleyip tek dokunuşla navigasyon başlatabilirsiniz.</p></div>`;
+
+  box.innerHTML =
+    `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Yol Tarifi &amp; Navigasyon</div></div>` +
+    `<div class="row-actions"><input id="navQ" class="inp" style="flex:1" placeholder="Hedef, ilçe veya mekan yaz..." onkeydown="if(event.key==='Enter')navGo('custom',this.value)"><button class="p-btn" onclick="navGo('custom',document.getElementById('navQ').value)">🧭 Başlat</button></div>` +
+    `<div class="nav-sec-hdr"><span class="nav-sec-ttl">🏠 Ev &amp; İş</span></div>` +
+    `<div class="nav-hw-grid">` +
+      `<div class="nav-place-card"><div class="nav-place-ico">🏠</div><div class="nav-place-meta"><div class="nav-place-name">Ev Adresi</div><div class="nav-place-addr">${homeAddr ? `${homeHasCoord ? '📍 ' : ''}${esc(homeAddr)}` : 'Ayarlanmadı'}</div></div><div class="nav-place-acts"><button class="nav-mini-btn" onclick="editNavAddr('home')" title="Ayarla">✏️</button><button class="nav-go-btn" onclick="poiClick('home')">🧭 Git</button></div></div>` +
+      `<div class="nav-place-card"><div class="nav-place-ico">💼</div><div class="nav-place-meta"><div class="nav-place-name">İş Adresi</div><div class="nav-place-addr">${workAddr ? `${workHasCoord ? '📍 ' : ''}${esc(workAddr)}` : 'Ayarlanmadı'}</div></div><div class="nav-place-acts"><button class="nav-mini-btn" onclick="editNavAddr('work')" title="Ayarla">✏️</button><button class="nav-go-btn" onclick="poiClick('work')">🧭 Git</button></div></div>` +
+    `</div>` +
+    `<div class="nav-sec-hdr"><span class="nav-sec-ttl">⭐ Favori Adresler (${places.length})</span><button class="p-btn" style="padding:6px 11px;font-size:12px" onclick="openNavPlaceModal(-1)">+ Yeni Yer Ekle</button></div>` +
+    favHtml +
+    `<div class="nav-sec-hdr"><span class="nav-sec-ttl">📍 Yakındaki Yerler</span></div>` +
+    `<div class="ch-grid">` +
+      `<div class="ch-card" onclick="navGo('benzinlik')"><div class="ch-logo">⛽</div><div class="ch-meta"><div class="ch-name">Benzinlik</div><div class="ch-info">En yakın akaryakıt</div></div></div>` +
+      `<div class="ch-card" onclick="navGo('dinlenme')"><div class="ch-logo">☕</div><div class="ch-meta"><div class="ch-name">Dinlenme Tesisi</div><div class="ch-info">Mola noktası</div></div></div>` +
+      `<div class="ch-card" onclick="navGo('otopark')"><div class="ch-logo">🅿️</div><div class="ch-meta"><div class="ch-name">Otopark</div><div class="ch-info">Yakındaki park alanı</div></div></div>` +
+      `<div class="ch-card" onclick="navGo('sarj')"><div class="ch-logo">⚡</div><div class="ch-meta"><div class="ch-name">Şarj İstasyonu</div><div class="ch-info">EV şarj noktası</div></div></div>` +
+    `</div>`;
 }
-function poiClick(kind) { const val = kind === 'home' ? prefs.navHome : prefs.navWork; if (!val) editNavAddr(kind); else navGo(kind); }
-function editNavAddr(kind) { const cur = kind === 'home' ? (prefs.navHome || '') : (prefs.navWork || ''); showModal(`<h3>${kind === 'home' ? 'Ev' : 'İş'} Adresi</h3><input id="addrIn" class="inp" value="${esc(cur)}"><div style="display:flex;gap:8px;justify-content:flex-end"><button class="s-btn" onclick="closeModal()">İptal</button><button class="p-btn" onclick="saveNavAddr('${kind}')">Kaydet</button></div>`); }
-async function saveNavAddr(kind) { const v = (document.getElementById('addrIn') || {}).value?.trim() || ''; closeModal(); await savePrefs(kind === 'home' ? { navHome: v } : { navWork: v }); toast('Adres kaydedildi ✓'); if (curView === 'nav') renderNavView(); }
-function navGo(dest, q = '') { fetch(`/api/nav/go?dest=${encodeURIComponent(dest)}&q=${encodeURIComponent(q)}`).then(() => toast('Navigasyon başlatılıyor...')); }
+
+function poiClick(kind) {
+  const val = kind === 'home' ? (prefs.navHome || '').trim() : (prefs.navWork || '').trim();
+  const coord = kind === 'home' ? (prefs.navHomeCoord || '').trim() : (prefs.navWorkCoord || '').trim();
+  if (!val && !coord) editNavAddr(kind);
+  else navGo(kind);
+}
+
+function editNavAddr(kind) {
+  const isHome = kind === 'home';
+  const coordRaw = isHome ? (prefs.navHomeCoord || '') : (prefs.navWorkCoord || '');
+  const parts = coordRaw.split(',').map(x => x.trim());
+  openPlacePickerModal({
+    mode: kind,
+    title: isHome ? '🏠 Ev Adresi Ayarla' : '💼 İş Adresi Ayarla',
+    showName: false,
+    addr: isHome ? (prefs.navHome || '') : (prefs.navWork || ''),
+    lat: parts.length === 2 ? parts[0] : '',
+    lon: parts.length === 2 ? parts[1] : ''
+  });
+}
+
+function openNavPlaceModal(idx) {
+  const places = getNavPlaces();
+  const p = idx >= 0 ? places[idx] : null;
+  openPlacePickerModal({
+    mode: 'fav',
+    idx,
+    title: p ? '✏️ Favori Adresi Düzenle' : '⭐ Yeni Favori Adres Ekle',
+    showName: true,
+    name: p?.name || '',
+    ico: p?.ico || '⭐',
+    addr: p?.addr || '',
+    lat: p?.lat || '',
+    lon: p?.lon || ''
+  });
+}
+
+function openManualParkPicker() {
+  openPlacePickerModal({
+    mode: 'park',
+    title: '🅿️ Park Konumunu Manuel Seç',
+    showName: false,
+    addr: st.parkAddr || '',
+    lat: st.parkLat || '',
+    lon: st.parkLon || ''
+  });
+}
+
+function openPlacePickerModal(opts) {
+  window._placePick = {
+    mode: opts.mode,
+    idx: opts.idx ?? -1,
+    ico: opts.ico || '⭐',
+    lat: opts.lat || '',
+    lon: opts.lon || '',
+    results: []
+  };
+  const icoHtml = opts.showName
+    ? `<div class="nav-ico-row">${NAV_PLACE_ICONS.map(ic => `<button type="button" class="nav-ico-pick${window._placePick.ico === ic ? ' sel' : ''}" onclick="pickPlaceIcon(this,'${ic}')">${ic}</button>`).join('')}</div>` +
+      `<input id="ppNameIn" class="inp" value="${esc(opts.name || '')}" placeholder="Yer adı (örn. Annemler, Spor Salonu, Yazlık)">`
+    : '';
+  const hasCoord = !!(opts.lat && opts.lon);
+  showModal(
+    `<h3>${esc(opts.title)}</h3>` +
+    icoHtml +
+    `<div style="display:flex;gap:7px;flex-wrap:wrap">` +
+      `<button type="button" class="p-btn" style="flex:1" onclick="fillPlaceFromGps()">📍 Şu Anki Konumu Kullan (GPS)</button>` +
+    `</div>` +
+    `<div style="display:flex;gap:6px">` +
+      `<input id="ppSearchIn" class="inp" style="flex:1" placeholder="Adres, mahalle veya mekan ara..." onkeydown="if(event.key==='Enter')searchPlaceModal()">` +
+      `<button type="button" class="s-btn" onclick="searchPlaceModal()">🔍 Ara</button>` +
+    `</div>` +
+    `<div id="ppResults" class="nav-res-list"></div>` +
+    `<input id="ppAddrIn" class="inp" value="${esc(opts.addr || '')}" placeholder="Seçilen adres veya manuel adres / koordinat" oninput="onPlaceAddrManualInput(this.value)">` +
+    `<div id="ppCoordStat">${hasCoord ? `<span class="nav-coord-badge">📍 Kesin GPS koordinatı kayıtlı (${esc(opts.lat)}, ${esc(opts.lon)})</span>` : '<small style="color:var(--muted)">İpucu: GPS veya Arama ile seçerseniz nokta atışı rota açılır.</small>'}</div>` +
+    `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">` +
+      (opts.mode === 'home' || opts.mode === 'work' ? `<button type="button" class="s-btn red" style="margin-right:auto" onclick="clearHomeWorkAddr('${opts.mode}')">Temizle</button>` : '') +
+      `<button type="button" class="s-btn" onclick="closeModal()">İptal</button>` +
+      `<button type="button" class="p-btn" onclick="savePlacePickerModal()">✓ Kaydet</button>` +
+    `</div>`
+  );
+}
+
+function pickPlaceIcon(btn, ic) {
+  if (!window._placePick) return;
+  window._placePick.ico = ic;
+  document.querySelectorAll('.nav-ico-pick').forEach(b => b.classList.remove('sel'));
+  btn?.classList.add('sel');
+}
+
+function onPlaceAddrManualInput(val) {
+  if (!window._placePick) return;
+  const m = String(val || '').trim().match(/^(-?\d+\.\d+),\s*(-?\d+\.\d+)$/);
+  if (m) {
+    window._placePick.lat = m[1];
+    window._placePick.lon = m[2];
+    const cs = document.getElementById('ppCoordStat');
+    if (cs) cs.innerHTML = `<span class="nav-coord-badge">📍 Koordinat algılandı (${esc(m[1])}, ${esc(m[2])})</span>`;
+  } else {
+    window._placePick.lat = '';
+    window._placePick.lon = '';
+    const cs = document.getElementById('ppCoordStat');
+    if (cs) cs.innerHTML = '<small style="color:var(--muted)">Manuel adres olarak kaydedilecek.</small>';
+  }
+}
+
+async function fillPlaceFromGps() {
+  const cs = document.getElementById('ppCoordStat');
+  if (cs) cs.innerHTML = '<small style="color:var(--accent)">📍 GPS konumu ve adres alınıyor...</small>';
+  try {
+    const res = await (await fetch('/api/nav/currentLoc')).json();
+    if (!res.ok) {
+      if (cs) cs.innerHTML = `<small style="color:#FCA5A5">${esc(res.error || 'Konum alınamadı')}</small>`;
+      toast(res.error || 'GPS konumu alınamadı');
+      return;
+    }
+    const lat = Number(res.lat).toFixed(6), lon = Number(res.lon).toFixed(6);
+    const addr = (res.addr || res.city || `${lat}, ${lon}`).trim();
+    if (window._placePick) { window._placePick.lat = lat; window._placePick.lon = lon; }
+    const addrIn = document.getElementById('ppAddrIn');
+    if (addrIn) addrIn.value = addr;
+    if (cs) cs.innerHTML = `<span class="nav-coord-badge">📍 GPS konumu alındı (${esc(lat)}, ${esc(lon)})</span>`;
+    toast('Mevcut konum dolduruldu ✓');
+  } catch (e) {
+    if (cs) cs.innerHTML = '<small style="color:#FCA5A5">Konum alınırken hata oluştu.</small>';
+  }
+}
+
+async function searchPlaceModal() {
+  const q = (document.getElementById('ppSearchIn') || {}).value?.trim() || '';
+  const box = document.getElementById('ppResults');
+  if (q.length < 2) { toast('En az 2 karakter yazın'); return; }
+  if (box) box.innerHTML = '<small style="color:var(--muted)">Aranıyor...</small>';
+  try {
+    const res = await (await fetch(`/api/nav/search?q=${encodeURIComponent(q)}`)).json();
+    const items = res.items || [];
+    if (window._placePick) window._placePick.results = items;
+    if (!items.length) {
+      if (box) box.innerHTML = '<small style="color:var(--muted)">Sonuç bulunamadı. Daha genel bir adres veya ilçe adı deneyin.</small>';
+      return;
+    }
+    if (box) {
+      box.innerHTML = items.map((it, i) => `<button type="button" class="nav-res-item" onclick="selectPlaceResult(${i},this)"><b>${esc(it.name)}</b><small>${esc(it.addr)}</small></button>`).join('');
+    }
+  } catch (e) {
+    if (box) box.innerHTML = '<small style="color:#FCA5A5">Adres araması yapılamadı (internet bağlantısını kontrol edin).</small>';
+  }
+}
+
+function selectPlaceResult(i, btn) {
+  const it = window._placePick?.results?.[i];
+  if (!it) return;
+  const lat = Number(it.lat).toFixed(6), lon = Number(it.lon).toFixed(6);
+  window._placePick.lat = lat;
+  window._placePick.lon = lon;
+  const addrIn = document.getElementById('ppAddrIn');
+  if (addrIn) addrIn.value = it.addr || it.name;
+  const nameIn = document.getElementById('ppNameIn');
+  if (nameIn && !nameIn.value.trim()) nameIn.value = it.name;
+  document.querySelectorAll('.nav-res-item').forEach(el => el.classList.remove('sel'));
+  btn?.classList.add('sel');
+  const cs = document.getElementById('ppCoordStat');
+  if (cs) cs.innerHTML = `<span class="nav-coord-badge">📍 Seçildi (${esc(lat)}, ${esc(lon)})</span>`;
+}
+
+async function clearHomeWorkAddr(kind) {
+  closeModal();
+  await savePrefs(kind === 'home' ? { navHome: '', navHomeCoord: '' } : { navWork: '', navWorkCoord: '' });
+  toast('Adres temizlendi');
+  if (curView === 'nav') renderNavView();
+}
+
+async function savePlacePickerModal() {
+  const pp = window._placePick; if (!pp) return;
+  const addr = (document.getElementById('ppAddrIn') || {}).value?.trim() || '';
+  const coord = (pp.lat && pp.lon) ? `${pp.lat},${pp.lon}` : '';
+  if (!addr && !coord) { toast('Önce konum seçin veya adres yazın'); return; }
+
+  if (pp.mode === 'home' || pp.mode === 'work') {
+    closeModal();
+    await savePrefs(pp.mode === 'home'
+      ? { navHome: addr || coord, navHomeCoord: coord }
+      : { navWork: addr || coord, navWorkCoord: coord });
+    toast(`${pp.mode === 'home' ? 'Ev' : 'İş'} adresi kaydedildi ✓`);
+    if (curView === 'nav') renderNavView();
+    return;
+  }
+
+  if (pp.mode === 'park') {
+    if (!pp.lat || !pp.lon) { toast('Park yeri için GPS veya listeden bir konum seçin'); return; }
+    closeModal();
+    const res = await (await fetch(`/api/park/save?lat=${encodeURIComponent(pp.lat)}&lon=${encodeURIComponent(pp.lon)}&addr=${encodeURIComponent(addr)}`)).json();
+    toast(res.ok ? 'Park konumu kaydedildi ✓' : (res.error || 'Kaydedilemedi'));
+    await pollState();
+    if (curView === 'park') renderParkView();
+    return;
+  }
+
+  const name = (document.getElementById('ppNameIn') || {}).value?.trim() || addr.split(',')[0].trim() || 'Favori Yer';
+  const places = getNavPlaces();
+  const entry = { id: 'p_' + Date.now(), name, ico: pp.ico || '⭐', addr: addr || coord, lat: pp.lat || '', lon: pp.lon || '' };
+  if (pp.idx >= 0 && pp.idx < places.length) {
+    entry.id = places[pp.idx].id || entry.id;
+    places[pp.idx] = entry;
+  } else {
+    places.push(entry);
+  }
+  closeModal();
+  await savePrefs({ navPlaces: JSON.stringify(places) });
+  toast('Favori adres kaydedildi ✓');
+  if (curView === 'nav') renderNavView();
+}
+
+async function deleteNavPlace(idx) {
+  const places = getNavPlaces();
+  if (idx < 0 || idx >= places.length) return;
+  places.splice(idx, 1);
+  await savePrefs({ navPlaces: JSON.stringify(places) });
+  toast('Adres silindi');
+  if (curView === 'nav') renderNavView();
+}
+
+function goNavFavIdx(idx) {
+  const p = (window._navPlacesCache || getNavPlaces())[idx];
+  if (!p) return;
+  navGo('custom', p.addr || p.name, p.lat || '', p.lon || '');
+}
+
+async function navGo(dest, q = '', lat = '', lon = '') {
+  if (dest === 'custom' && !String(q || '').trim() && !lat) { toast('Lütfen bir hedef veya adres yazın'); return; }
+  const hasHost = !!(window.AndroidHost && typeof window.AndroidHost.openNavigationUri === 'function');
+  toast('Navigasyon başlatılıyor...');
+  try {
+    const url = `/api/nav/go?dest=${encodeURIComponent(dest)}&q=${encodeURIComponent(q || '')}&lat=${encodeURIComponent(lat || '')}&lon=${encodeURIComponent(lon || '')}&launch=${hasHost ? '0' : '1'}`;
+    const res = await (await fetch(url)).json();
+    if (hasHost && res && res.ok) {
+      window.AndroidHost.openNavigationUri(res.primaryUri || '', res.fallbackUri || '', res.webUri || '', res.pkg || '');
+    }
+  } catch (e) {
+    toast('Navigasyon başlatılamadı');
+  }
+}
 
 function renderParkView() {
   const box = document.getElementById('viewBox'); if (!box) return;
-  const saved = !!st.parkSaved, tStr = st.parkTime ? new Date(st.parkTime).toLocaleString('tr-TR') : '-';
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Arabam Nerede?</div></div><div class="set-card"><h4>${saved ? '🅿️ Araç Konumu Kayıtlı' : 'Konum Kaydedilmedi'}</h4><p style="font-size:12px;color:var(--muted)">${saved ? `Kayıt zamanı: ${esc(tStr)}${st.parkDistM >= 0 ? ' • Mesafe: ' + st.parkDistM + ' m' : ''}` : 'Tek dokunuşla GPS konumunu kaydedin.'}</p><div class="row-actions" style="margin-top:6px"><button class="p-btn" onclick="saveParkNow()">📍 Şu Anki Konumu Kaydet</button>${saved ? `<button class="s-btn" onclick="fetch('/api/park/open?mode=walk')">🚶 Yürüyerek Git</button><button class="s-btn" onclick="fetch('/api/park/open?mode=map')">🗺️ Haritada Gör</button><button class="s-btn red" onclick="fetch('/api/park/forget').then(()=>{toast('Silindi');pollState().then(renderParkView)})">🗑️ Sil</button>` : ''}</div></div>`;
+  const saved = !!st.parkSaved;
+  const tStr = st.parkTime ? new Date(st.parkTime).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-';
+  const gpsOk = !!st.hasRealGps;
+  const gpsTxt = gpsOk ? `● GPS Hazır${st.city ? ' • ' + st.city : ''}` : `○ ${st.city || 'GPS bekleniyor...'}`;
+  const addrTxt = (st.parkAddr || '').trim() || (st.parkLat && st.parkLon ? `${Number(st.parkLat).toFixed(5)}, ${Number(st.parkLon).toFixed(5)}` : 'Konum kaydedildi');
+
+  box.innerHTML =
+    `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Arabam Nerede?</div><span id="parkGpsPill" class="park-gps-pill${gpsOk ? ' ok' : ''}">${esc(gpsTxt)}</span></div>` +
+    `<div class="set-card">` +
+      `<div class="set-row"><div><h4>${saved ? '🅿️ Araç Konumu Kayıtlı' : '🅿️ Park Konumu Kaydedilmedi'}</h4><p id="parkAddrSub">${saved ? esc(addrTxt) : 'Park ettiğinizde tek dokunuşla GPS konumunu veya manuel adresi kaydedin.'}</p></div>${!gpsOk ? '<button class="s-btn" style="padding:6px 10px;font-size:11.5px" onclick="refreshWeather()">📍 GPS Yenile</button>' : ''}</div>` +
+      (saved
+        ? `<div class="park-stat-row">` +
+            `<div class="park-stat"><small>Mesafe</small><b id="parkDistVal">${esc(formatDistTr(st.parkDistM))}</b></div>` +
+            `<div class="park-stat"><small>Kayıt Zamanı</small><b id="parkTimeVal">${esc(tStr)}</b></div>` +
+            `<div class="park-stat"><small>Koordinat</small><b>${st.parkLat && st.parkLon ? `${Number(st.parkLat).toFixed(4)}, ${Number(st.parkLon).toFixed(4)}` : '-'}</b></div>` +
+          `</div>` +
+          `<div style="display:flex;gap:6px;margin-top:2px">` +
+            `<input id="parkNoteIn" class="inp" style="flex:1" value="${esc(st.parkNote || '')}" placeholder="Park notu ekle (örn. AVM -2. Kat, C14 sütunu)" onkeydown="if(event.key==='Enter')saveParkNote()">` +
+            `<button class="s-btn" onclick="saveParkNote()">💾 Notu Kaydet</button>` +
+          `</div>`
+        : '') +
+      `<div class="row-actions" style="margin-top:6px;margin-bottom:0">` +
+        `<button class="p-btn" onclick="saveParkNow()">📍 ${saved ? 'Konumu Güncelle (GPS)' : 'Şu Anki Konumu Kaydet'}</button>` +
+        `<button class="s-btn" onclick="openManualParkPicker()">🔍 Manuel Konum Seç</button>` +
+        (saved
+          ? `<button class="p-btn" onclick="parkOpen('walk')">🚶 Yürüyerek Git</button>` +
+            `<button class="s-btn" onclick="parkOpen('drive')">🚗 Araçla Git</button>` +
+            `<button class="s-btn" onclick="parkOpen('map')">🗺️ Haritada Gör</button>` +
+            `<button class="s-btn red" onclick="forgetParkLoc()">🗑️ Sil</button>`
+          : '') +
+      `</div>` +
+    `</div>`;
 }
-async function saveParkNow() { const res = await (await fetch('/api/park/save')).json(); toast(res.ok ? 'Park konumu kaydedildi ✓' : (res.error || 'GPS bekleniyor...')); await pollState(); if (curView === 'park') renderParkView(); }
+
+function updateParkLive(s) {
+  if (!s || curView !== 'park') return;
+  const pill = document.getElementById('parkGpsPill');
+  if (pill) {
+    pill.classList.toggle('ok', !!s.hasRealGps);
+    pill.textContent = s.hasRealGps ? `● GPS Hazır${s.city ? ' • ' + s.city : ''}` : `○ ${s.city || 'GPS bekleniyor...'}`;
+  }
+  const distEl = document.getElementById('parkDistVal');
+  if (distEl && s.parkSaved) distEl.textContent = formatDistTr(s.parkDistM);
+  const addrEl = document.getElementById('parkAddrSub');
+  if (addrEl && s.parkSaved && s.parkAddr) addrEl.textContent = s.parkAddr;
+}
+
+async function saveParkNow() {
+  toast('Park konumu alınıyor...');
+  try {
+    const res = await (await fetch('/api/park/save')).json();
+    toast(res.ok ? 'Park konumu kaydedildi ✓' : (res.error || 'GPS bekleniyor...'));
+    await pollState();
+    if (curView === 'park') renderParkView();
+  } catch (e) { toast('Park konumu kaydedilemedi'); }
+}
+
+async function saveParkNote() {
+  const note = (document.getElementById('parkNoteIn') || {}).value?.trim() || '';
+  try {
+    await fetch(`/api/park/note?note=${encodeURIComponent(note)}`);
+    st.parkNote = note;
+    toast('Park notu kaydedildi ✓');
+  } catch (e) { toast('Not kaydedilemedi'); }
+}
+
+async function forgetParkLoc() {
+  await fetch('/api/park/forget');
+  toast('Park konumu silindi');
+  await pollState();
+  if (curView === 'park') renderParkView();
+}
+
+async function parkOpen(mode) {
+  const hasHost = !!(window.AndroidHost && typeof window.AndroidHost.openNavigationUri === 'function');
+  toast(mode === 'walk' ? 'Yürüyüş rotası açılıyor...' : mode === 'drive' ? 'Sürüş rotası açılıyor...' : 'Haritada açılıyor...');
+  try {
+    const res = await (await fetch(`/api/park/open?mode=${encodeURIComponent(mode)}&launch=${hasHost ? '0' : '1'}`)).json();
+    if (!res.ok) { toast(res.error || 'Kayıtlı park konumu yok'); return; }
+    if (hasHost) {
+      window.AndroidHost.openNavigationUri(res.primaryUri || '', res.fallbackUri || '', res.webUri || '', res.pkg || '');
+    }
+  } catch (e) { toast('Harita açılamadı'); }
+}
 
 function getFavs() { return jParse(prefs.favorites || '[]', []); }
 function isFav(type, id) { return getFavs().some(x => x.type === type && x.id === id); }
@@ -942,7 +1317,7 @@ function toggleCurrentFav() {
 }
 function renderFavView() {
   const box = document.getElementById('viewBox'); if (!box) return; favItemsCache = getFavs();
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Favoriler</div></div>` +
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Favoriler</div></div>` +
     (favItemsCache.length ? `<div class="ch-grid">${favItemsCache.map((f, i) => `<div class="ch-card" onclick="playFavIdx(${i})"><div class="ch-logo">${f.logo ? `<img src="${esc(f.logo)}">` : (f.type === 'tv' ? '📺' : '📻')}</div><div class="ch-meta"><div class="ch-name">${esc(f.name)}</div><div class="ch-info">${esc((f.type || '').toUpperCase())}</div></div><button class="fav-ico on" onclick="event.stopPropagation();toggleFavItem(favItemsCache[${i}])">♥</button></div>`).join('')}</div>`
       : '<div class="set-card"><p style="color:var(--muted)">Henüz favori eklemediniz.</p></div>');
 }
@@ -962,7 +1337,7 @@ function playFavIdx(i) {
 
 function renderShortcutsView() {
   const box = document.getElementById('viewBox'); if (!box) return; const list = jParse(prefs.shortcuts || '[]', []); window._scCache = list;
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Kısayollar</div><button class="p-btn" onclick="addShortcutModal()">+ Ekle</button></div>${list.length ? `<div class="ch-grid">${list.map((s, i) => `<div class="ch-card" onclick="openExternalSite(window._scCache[${i}].url)"><div class="ch-logo">⚡</div><div class="ch-meta"><div class="ch-name">${esc(s.name)}</div><div class="ch-info">${esc(s.url)}</div></div><button class="s-btn red" style="padding:5px 8px" onclick="event.stopPropagation();delShortcut(${i})">✕</button></div>`).join('')}</div>` : '<div class="set-card"><p style="color:var(--muted)">Kısayol ekleyin.</p></div>'}`;
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Kısayollar</div><button class="p-btn" onclick="addShortcutModal()">+ Ekle</button></div>${list.length ? `<div class="ch-grid">${list.map((s, i) => `<div class="ch-card" onclick="openExternalSite(window._scCache[${i}].url)"><div class="ch-logo">⚡</div><div class="ch-meta"><div class="ch-name">${esc(s.name)}</div><div class="ch-info">${esc(s.url)}</div></div><button class="s-btn red" style="padding:5px 8px" onclick="event.stopPropagation();delShortcut(${i})">✕</button></div>`).join('')}</div>` : '<div class="set-card"><p style="color:var(--muted)">Kısayol ekleyin.</p></div>'}`;
 }
 function addShortcutModal() { showModal(`<h3>Yeni Kısayol</h3><input id="scName" class="inp" placeholder="Ad"><input id="scUrl" class="inp" placeholder="https://..."><div style="display:flex;gap:8px;justify-content:flex-end"><button class="s-btn" onclick="closeModal()">İptal</button><button class="p-btn" onclick="saveNewShortcut()">Kaydet</button></div>`); }
 async function saveNewShortcut() { const name = (document.getElementById('scName') || {}).value?.trim(), url = (document.getElementById('scUrl') || {}).value?.trim(); if (!name || !url) return; const list = jParse(prefs.shortcuts || '[]', []); list.push({ name, url }); closeModal(); await savePrefs({ shortcuts: JSON.stringify(list) }); renderShortcutsView(); }
@@ -970,12 +1345,12 @@ async function delShortcut(idx) { const list = jParse(prefs.shortcuts || '[]', [
 
 async function renderPhoneAppsView() {
   const box = document.getElementById('viewBox'); if (!box) return;
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Telefon Uygulamaları</div></div><div id="paGrid" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Telefon Uygulamaları</div></div><div id="paGrid" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
   try { phoneAppsCache = (await (await fetch('/api/apps/list')).json()).items || []; document.getElementById('paGrid').innerHTML = phoneAppsCache.slice(0, 80).map((a, i) => `<div class="ch-card" onclick="hostCall('launchAppPkg',phoneAppsCache[${i}].pkg)"><div class="ch-logo">📱</div><div class="ch-meta"><div class="ch-name">${esc(a.name)}</div><div class="ch-info">${esc(a.pkg)}</div></div></div>`).join(''); } catch (e) {}
 }
 function renderMirrorView() {
   const box = document.getElementById('viewBox'); if (!box) return;
-  box.innerHTML = `<div class="sub-hdr"><button class="back-btn" onclick="goView('home')">←</button><div class="sub-ttl">Ekran Yansıtma</div></div><div class="set-card"><h4>Android Auto Ekran Yansıtma</h4><p style="font-size:12px;color:var(--muted)">Torima Android Auto ekranında KRAL Tam Ekran (Fermata Fork) üzerinden tam yetkili kokpit projeksiyonu aktiftir.</p><div class="row-actions" style="margin-top:6px"><button class="p-btn" onclick="openSettings('repair_root')">🔧 Onarım & Kurulum</button><button class="s-btn" onclick="hostCall('openOverlaySettings')">🪟 Üstte Göster İzni</button></div></div>`;
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Ekran Yansıtma</div></div><div class="set-card"><h4>Android Auto Ekran Yansıtma</h4><p style="font-size:12px;color:var(--muted)">Torima Android Auto ekranında KRAL Tam Ekran (Fermata Fork) üzerinden tam yetkili kokpit projeksiyonu aktiftir.</p><div class="row-actions" style="margin-top:6px"><button class="p-btn" onclick="openSettings('repair_root')">🔧 Onarım &amp; Kurulum</button><button class="s-btn" onclick="hostCall('openOverlaySettings')">🪟 Üstte Göster İzni</button></div></div>`;
 }
 
 function triggerVoice() { fetch('/api/voice/start').then(() => pollState()); }

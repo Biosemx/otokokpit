@@ -28,13 +28,16 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -112,6 +115,7 @@ class MediaWeatherVoice(
     private var locationRegistered = false
     private val captureBusy = AtomicBoolean(false)
     @Volatile private var lastWeatherFetch = 0L
+    private val pendingFixCallbacks = CopyOnWriteArrayList<(Double, Double) -> Unit>()
     private val locationListener = LocationListener { loc -> updateLocation(loc) }
 
     private var speechRecognizer: SpeechRecognizer? = null
@@ -602,23 +606,38 @@ class MediaWeatherVoice(
             if (!fine && !coarse) { cityName = "Konum İzni Gerekli"; weatherDesc = "Ayarlardan izin verin"; return@post }
             try {
                 val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-                val providers = ArrayList<String>()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lm.allProviders.contains(LocationManager.FUSED_PROVIDER)) providers.add(LocationManager.FUSED_PROVIDER)
-                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) providers.add(LocationManager.GPS_PROVIDER)
-                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) providers.add(LocationManager.NETWORK_PROVIDER)
+                val activeProviders = ArrayList<String>()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lm.allProviders.contains(LocationManager.FUSED_PROVIDER)) activeProviders.add(LocationManager.FUSED_PROVIDER)
+                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) activeProviders.add(LocationManager.GPS_PROVIDER)
+                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) activeProviders.add(LocationManager.NETWORK_PROVIDER)
+
+                val allLookup = ArrayList(activeProviders)
+                if (lm.allProviders.contains(LocationManager.PASSIVE_PROVIDER)) allLookup.add(LocationManager.PASSIVE_PROVIDER)
 
                 var bestLast: Location? = null
-                for (p in providers) {
+                for (p in allLookup) {
                     val loc = try { lm.getLastKnownLocation(p) } catch (_: Exception) { null }
                     if (loc != null && (bestLast == null || loc.time > bestLast.time)) bestLast = loc
                 }
                 if (bestLast != null) {
                     updateLocation(bestLast)
-                    if (onFix != null && System.currentTimeMillis() - bestLast.time < 90_000L) onFix(bestLast.latitude, bestLast.longitude)
-                } else cityName = "GPS / Konum aranıyor..."
+                    onFix?.invoke(bestLast.latitude, bestLast.longitude)
+                } else {
+                    cityName = "GPS / Konum aranıyor..."
+                    if (onFix != null) pendingFixCallbacks.add(onFix)
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && activeProviders.isNotEmpty() &&
+                    (bestLast == null || System.currentTimeMillis() - bestLast.time > 60_000L)) {
+                    try {
+                        lm.getCurrentLocation(activeProviders[0], null, pool) { loc ->
+                            if (loc != null) updateLocation(loc)
+                        }
+                    } catch (_: Exception) {}
+                }
 
                 if (!locationRegistered) {
-                    for (p in providers) {
+                    for (p in activeProviders) {
                         try { lm.requestLocationUpdates(p, 15000L, 25f, locationListener, Looper.getMainLooper()); locationRegistered = true }
                         catch (_: Exception) {}
                     }
@@ -630,6 +649,11 @@ class MediaWeatherVoice(
     private fun updateLocation(loc: Location) {
         val movedFar = !hasRealGps || (Math.abs(lat - loc.latitude) > 0.005 || Math.abs(lon - loc.longitude) > 0.005)
         lat = loc.latitude; lon = loc.longitude; hasRealGps = true
+        if (pendingFixCallbacks.isNotEmpty()) {
+            val cbs = ArrayList(pendingFixCallbacks)
+            pendingFixCallbacks.clear()
+            for (cb in cbs) { try { cb(lat, lon) } catch (_: Exception) {} }
+        }
         if (movedFar || System.currentTimeMillis() - lastWeatherFetch > 120000L) pool.execute { fetchWeatherAndCity(movedFar) }
     }
 
@@ -659,8 +683,76 @@ class MediaWeatherVoice(
         BridgeService.notifyCarUiChanged()
     }
 
+    fun reverseGeocodeDetailed(qLat: Double, qLon: Double): String {
+        try {
+            val url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$qLat&lon=$qLon&accept-language=tr&addressdetails=1"
+            val j = JSONObject(httpGet(url))
+            val a = j.optJSONObject("address")
+            if (a != null) {
+                val road = a.optString("road", "").ifEmpty { a.optString("pedestrian", "") }
+                val house = a.optString("house_number", "")
+                val hood = a.optString("neighbourhood", "").ifEmpty { a.optString("suburb", "").ifEmpty { a.optString("quarter", "") } }
+                val dist = a.optString("town", "").ifEmpty { a.optString("county", "").ifEmpty { a.optString("city_district", "") } }
+                val prov = a.optString("province", "").ifEmpty { a.optString("city", "").ifEmpty { a.optString("state", "") } }
+                val parts = ArrayList<String>()
+                if (road.isNotEmpty()) parts.add(if (house.isNotEmpty()) "$road No:$house" else road)
+                if (hood.isNotEmpty() && !parts.contains(hood)) parts.add(hood)
+                if (dist.isNotEmpty() && !parts.contains(dist)) parts.add(dist)
+                if (prov.isNotEmpty() && !parts.contains(prov) && prov != dist) parts.add(prov)
+                if (parts.isNotEmpty()) return parts.joinToString(", ")
+            }
+            val disp = j.optString("display_name", "")
+            if (disp.isNotEmpty()) return disp.split(",").take(3).joinToString(",").trim()
+        } catch (_: Exception) {}
+        try {
+            val gUrl = "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=$qLat&longitude=$qLon&localityLanguage=tr"
+            val gJson = JSONObject(httpGet(gUrl))
+            val loc = gJson.optString("locality", "")
+            val city = gJson.optString("city", "").ifEmpty { gJson.optString("principalSubdivision", "") }
+            val parts = listOf(loc, city).filter { it.isNotEmpty() }.distinct()
+            if (parts.isNotEmpty()) return parts.joinToString(", ")
+        } catch (_: Exception) {}
+        return cityName.takeIf { it.isNotBlank() && !it.contains("alınıyor") && !it.contains("aranıyor") }
+            ?: "%.5f, %.5f".format(Locale.US, qLat, qLon)
+    }
+
+    fun searchPlaces(query: String): JSONArray {
+        val out = JSONArray()
+        val clean = query.trim()
+        if (clean.length < 2) return out
+        try {
+            val enc = URLEncoder.encode(clean, "UTF-8")
+            val bias = if (hasRealGps) {
+                val d = 0.35
+                "&viewbox=${lon - d},${lat + d},${lon + d},${lat - d}"
+            } else ""
+            val url = "https://nominatim.openstreetmap.org/search?format=jsonv2&q=$enc&countrycodes=tr&accept-language=tr&addressdetails=1&limit=6$bias"
+            val arr = JSONArray(httpGet(url))
+            for (i in 0 until arr.length()) {
+                val it = arr.getJSONObject(i)
+                val pLat = it.optString("lat", "")
+                val pLon = it.optString("lon", "")
+                if (pLat.isEmpty() || pLon.isEmpty()) continue
+                val disp = it.optString("display_name", "")
+                val name = it.optString("name", "").ifBlank { disp.substringBefore(",").trim() }
+                val shortAddr = disp.split(",").take(4).joinToString(",").trim()
+                out.put(JSONObject().apply {
+                    put("name", name)
+                    put("addr", shortAddr.ifBlank { name })
+                    put("lat", pLat)
+                    put("lon", pLon)
+                })
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+
     private fun httpGet(urlStr: String): String {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply { connectTimeout = 6000; readTimeout = 6000 }
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000; readTimeout = 6000
+            setRequestProperty("User-Agent", "KRAL-OtoKokpit/1.0 (Android)")
+            setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9")
+        }
         return conn.inputStream.bufferedReader().use { it.readText() }
     }
 

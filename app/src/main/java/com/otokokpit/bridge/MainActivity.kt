@@ -680,6 +680,35 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun openNavigationUri(primaryUri: String, fallbackUri: String, webUri: String, pkg: String) {
+            mainHandler.post {
+                val tries = mutableListOf<Intent>()
+                if (primaryUri.isNotBlank()) {
+                    if (pkg.isNotBlank()) {
+                        tries.add(Intent(Intent.ACTION_VIEW, Uri.parse(primaryUri)).apply { setPackage(pkg) })
+                    }
+                    tries.add(Intent(Intent.ACTION_VIEW, Uri.parse(primaryUri)))
+                }
+                if (fallbackUri.isNotBlank()) {
+                    if (pkg.isNotBlank()) {
+                        tries.add(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUri)).apply { setPackage(pkg) })
+                    }
+                    tries.add(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUri)))
+                }
+                if (webUri.isNotBlank()) {
+                    tries.add(Intent(Intent.ACTION_VIEW, Uri.parse(webUri)))
+                }
+                for (i in tries) {
+                    try {
+                        startActivity(i)
+                        return@post
+                    } catch (_: Exception) {}
+                }
+                showToast("Navigasyon uygulaması bulunamadı")
+            }
+        }
+
+        @JavascriptInterface
         fun isVoiceActive(): Boolean = false
     }
 }
