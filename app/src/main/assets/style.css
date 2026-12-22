@@ -491,3 +491,18 @@ body:not(.is-phone) #hdr { padding-right: 74px; }
   .nav-hw-grid { grid-template-columns:1fr; }
   .park-stat-row { grid-template-columns:1fr; }
 }
+
+/* ============ TELEFON ↔ ANDROID AUTO SENKRONİZASYON ============ */
+.sync-pill { display:none; align-items:center; gap:6px; height:32px; padding:0 10px; border-radius:99px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); color:var(--muted); font-size:11.5px; font-weight:800; letter-spacing:0.2px; flex-shrink:0; transition:all 0.2s; }
+.sync-pill.show { display:inline-flex; }
+.sync-pill.online { background:rgba(16,185,129,0.18); border-color:rgba(16,185,129,0.52); color:#6EE7B7; box-shadow:0 0 12px rgba(16,185,129,0.18); }
+.sync-pill.paused { background:rgba(245,158,11,0.14); border-color:rgba(245,158,11,0.42); color:#FCD34D; }
+.sync-dot { width:7px; height:7px; border-radius:50%; background:#64748B; flex-shrink:0; }
+.sync-pill.online .sync-dot { background:#34D399; box-shadow:0 0 8px #34D399; }
+.sync-pill.paused .sync-dot { background:#FBBF24; }
+.sync-status-card { padding:10px 12px; border-radius:12px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.09); display:flex; flex-direction:column; gap:4px; }
+.sync-act-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+.s-btn.aa-live { background:rgba(16,185,129,0.2); border-color:rgba(16,185,129,0.5); color:#6EE7B7; }
+@media (max-width: 600px) {
+  .sync-pill { height:30px; padding:0 8px; font-size:11px; }
+}

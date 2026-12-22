@@ -94,6 +94,11 @@ function getExtra() {
   if (!window._extCfg) window._extCfg = jParse(prefs.extraCfg || localStorage.getItem('kral_ext_cfg') || '{}', {});
   return window._extCfg;
 }
+function refreshExtraFromPrefs() {
+  window._extCfg = jParse(prefs.extraCfg || '{}', {});
+  try { localStorage.setItem('kral_ext_cfg', JSON.stringify(window._extCfg)); } catch (e) {}
+  return window._extCfg;
+}
 function eGet(k, def) { const e = getExtra(); return e[k] !== undefined ? e[k] : def; }
 async function eSet(k, v) {
   const e = getExtra(); e[k] = v;
@@ -337,6 +342,7 @@ async function renderSetBody() {
       sldHtml('Metin ve simge boyutu', eGet('textScale', 1.0), 0.7, 1.4, 0.05, 'textScale');
   } else if (curSetTab === 'aa') {
     b.innerHTML =
+      togHtml('Telefon ↔ Android Auto canlı senkronizasyon', 'Telefonda açılan Radyo, TV, YouTube, YT Müzik ve OBD komutları araç ekranında otomatik çalışır; ayarlar arka planda uygulanır.', eGet('aaAutoSync', true), "eSet('aaAutoSync',!eGet('aaAutoSync',true)).then(renderSetBody)") +
       togHtml('Android Auto beta sürümü', 'Tam ekranda Android Auto\'nun yeni çubuğu soldaki tuşları kapatıyorsa aç.', eGet('aaBetaBar', false), "eSet('aaBetaBar',!eGet('aaBetaBar',false)).then(renderSetBody)") +
       togHtml('Başlıkta ses animasyonu', 'Açık: sese göre hareket eden çubuklar. Kapalı: karşılama yazısı ve tarih', eGet('hdrWave', true), "eSet('hdrWave',!eGet('hdrWave',true)).then(renderSetBody)") +
       togHtml('Başlıkta karşılama, tarih ve saat', 'Açık: "İyi günler", tarih ve saat görünür. Kapalı: üçü birden gizlenir', eGet('hdrInfo', true), "eSet('hdrInfo',!eGet('hdrInfo',true)).then(renderSetBody)") +

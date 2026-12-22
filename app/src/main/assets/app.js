@@ -49,7 +49,9 @@ var ytItemsCache = [], localMediaCache = [], favItemsCache = [], phoneAppsCache 
 var activeVideoSource = null, videoUserPaused = false, activeVideoStartedAt = 0;
 
 var spMode = 0, spOpen = false, spZen = false, spDemoRunning = false, spDemoTimer = null, spDemoTick = 0;
-var idleSpeedoTimer = null, _isPhoneClient = false;
+var idleSpeedoTimer = null, _isPhoneClient = false, CLIENT_ID = 'aa';
+var lastSyncSeq = -1, lastPrefsVersion = 0, _prefsSyncing = false, _inSyncApply = false;
+var phoneVideoMutedForAa = false, _prevAaConnected = false;
 var tripStats = { distKm: 0, sec: 0, maxSpd: 0, fuelL: 0, lastMs: Date.now() };
 
 const MODE_NAMES = [
@@ -113,7 +115,10 @@ async function loadPrefs() {
 
 async function savePrefs(patch) {
   Object.assign(prefs, patch);
-  try { await fetch('/api/prefs/set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }); } catch (e) {}
+  try {
+    const res = await (await fetch('/api/prefs/set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })).json();
+    if (res && res.prefsVersion) lastPrefsVersion = Number(res.prefsVersion);
+  } catch (e) {}
 }
 
 function applyExtraUiToggles() {
@@ -166,12 +171,21 @@ function tvGroupIcon(groupName) {
 document.addEventListener('DOMContentLoaded', initApp);
 
 async function initApp() {
-  const isPhone = location.search.includes('client=phone') ||
+  const params = new URLSearchParams(location.search);
+  const isPhone = params.get('client') === 'phone' ||
     (window.AndroidHost && typeof window.AndroidHost.isPhoneApp === 'function' && window.AndroidHost.isPhoneApp());
   _isPhoneClient = isPhone;
+  CLIENT_ID = isPhone ? 'phone' : 'aa';
   if (isPhone) document.body.classList.add('is-phone');
 
+  const replaySeq = Number(params.get('replay') || '0');
+  if (replaySeq > 0) {
+    lastSyncSeq = Math.max(0, replaySeq - 1);
+    try { history.replaceState(null, '', location.pathname + (isPhone ? '?client=phone' : '?client=aa')); } catch (e) {}
+  }
+
   await loadPrefs();
+  if (prefs.prefsVersion) lastPrefsVersion = Number(prefs.prefsVersion);
   if (typeof getExtra === 'function') {
     const ext = getExtra();
     if (ext.ytTurbo === undefined) { ext.ytTurbo = false; localStorage.setItem('kral_ext_cfg', JSON.stringify(ext)); }
@@ -185,7 +199,7 @@ async function initApp() {
   sessionStorage.setItem('kral_sess_started', '1');
   const intro = document.getElementById('introAnim');
   if (intro) {
-    if (sessDone || !cfgGet('introAnim', true)) intro.classList.add('hide');
+    if (sessDone || replaySeq > 0 || !cfgGet('introAnim', true)) intro.classList.add('hide');
     else setTimeout(() => intro.classList.add('hide'), 1050);
   }
 
@@ -198,8 +212,8 @@ async function initApp() {
   await pollState();
   pollTimer = setInterval(pollState, 750);
   initIdleToSpeedo();
-  if (!isPhone) {
-    setTimeout(() => { if (!activeVideoSource) openSpeedo(true); }, 350);
+  if (!isPhone && replaySeq <= 0) {
+    setTimeout(() => { if (!activeVideoSource && curView === 'home' && !spOpen) openSpeedo(true); }, 350);
   }
   if (!sessDone) fetch('/api/greet/auto').catch(() => {});
 }
@@ -257,8 +271,256 @@ function updateClockAndGreet() {
   setTxt('hdrSub', `${dateStr}${nowPlay}`);
 }
 
+function emitSync(kind, payload, target = 'aa', force = false) {
+  if (_inSyncApply) return;
+  if (!force && !cfgGet('aaAutoSync', true)) return;
+  fetch('/api/sync/emit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ src: CLIENT_ID, target, kind, payload: payload || {} })
+  }).catch(() => {});
+}
+
+function updateSyncPillUi(s) {
+  const pill = document.getElementById('syncPill');
+  const txt = document.getElementById('syncPillTxt');
+  if (!pill || !txt) return;
+  const autoOn = cfgGet('aaAutoSync', true);
+  if (_isPhoneClient) {
+    pill.classList.add('show');
+    const online = !!s.aaConnected;
+    pill.classList.toggle('online', online && autoOn);
+    pill.classList.toggle('paused', online && !autoOn);
+    txt.textContent = online ? (autoOn ? 'AA Senkron' : 'AA Duraklat') : 'AA';
+  } else {
+    const phoneOn = !!s.phoneConnected;
+    pill.classList.toggle('show', phoneOn);
+    pill.classList.toggle('online', phoneOn && autoOn);
+    pill.classList.toggle('paused', phoneOn && !autoOn);
+    txt.textContent = autoOn ? 'Tel Senkron' : 'Tel';
+  }
+}
+
+function formatAaScreenName(url) {
+  if (!url) return 'KRAL Kokpit';
+  if (url.startsWith('http://127.0.0.1')) return 'KRAL Kokpit';
+  try {
+    const h = new URL(url).hostname.replace(/^www\./, '');
+    if (h.includes('music.youtube')) return 'YouTube Music';
+    if (h.includes('youtube')) return 'YouTube';
+    return h;
+  } catch (e) { return 'Harici Sayfa'; }
+}
+
+function openSyncControlModal() {
+  const autoOn = cfgGet('aaAutoSync', true);
+  const peerOnline = _isPhoneClient ? !!st.aaConnected : !!st.phoneConnected;
+  const peerLabel = _isPhoneClient ? 'Android Auto (KRAL Tam Ekran)' : 'KRAL Telefon Uygulaması';
+  const aaScreen = formatAaScreenName(st.aaCurrentUrl);
+  const remoteBtns = _isPhoneClient
+    ? `<div class="sync-act-grid">` +
+        `<button class="s-btn" onclick="closeModal();emitSync('return_cockpit',{goHome:true},'aa',true);toast('Araç ana ekrana dönüyor')">🏠 AA Ana Ekran</button>` +
+        `<button class="s-btn" onclick="closeModal();emitSync('obd_cmd',{action:'open_speedo',mode:spMode,zen:false},'aa',true);toast('Araçta kadran açılıyor')">🏎️ AA Kadran</button>` +
+        `<button class="s-btn" onclick="closeModal();emitSync('obd_cmd',{action:'open_getz'},'aa',true);toast('Araçta Getz OBD açılıyor')">🚗 AA Getz OBD</button>` +
+        `<button class="s-btn" onclick="closeModal();emitSync('video_cmd',{action:'fs_toggle'},'aa',true);toast('Araç ekranı tam ekran değiştirildi')">⛶ AA Tam Ekran</button>` +
+      `</div>`
+    : '';
+  showModal(
+    `<h3>🔗 Canlı Senkronizasyon</h3>` +
+    `<div class="sync-status-card">` +
+      `<div style="font-size:13px;font-weight:800;color:${peerOnline ? '#6EE7B7' : 'var(--muted)'}">${peerOnline ? '● Bağlı' : '○ Bekleniyor'} • ${peerLabel}</div>` +
+      `<div style="font-size:11.5px;color:var(--muted)">Araç Ekranı: <b style="color:var(--text)">${esc(aaScreen)}</b></div>` +
+      `<div style="font-size:11px;color:var(--muted)">Radyo, TV, YouTube, YT Müzik ve OBD komutları araç ekranında otomatik çalışır; Ayarlar arka planda uygulanır.</div>` +
+    `</div>` +
+    `<div class="set-card" style="padding:10px 12px"><div class="set-row"><div><h4>Otomatik Senkronizasyon</h4><p>${autoOn ? 'Aktif — iki uygulama eşzamanlı çalışıyor' : 'Duraklatıldı — yalnızca bu cihazda çalışır'}</p></div><button class="tog${autoOn ? ' on' : ''}" onclick="toggleAaAutoSync()"></button></div></div>` +
+    remoteBtns +
+    `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px"><button class="p-btn" onclick="closeModal()">Tamam</button></div>`
+  );
+}
+
+async function toggleAaAutoSync() {
+  const next = !cfgGet('aaAutoSync', true);
+  if (typeof eSet === 'function') await eSet('aaAutoSync', next);
+  updateSyncPillUi(st);
+  toast(next ? 'Canlı AA senkronizasyonu açıldı ✓' : 'Canlı AA senkronizasyonu duraklatıldı');
+  openSyncControlModal();
+}
+
+async function syncPrefsInBackground(newVer) {
+  if (_prefsSyncing) return;
+  _prefsSyncing = true;
+  lastPrefsVersion = Number(newVer || lastPrefsVersion);
+  try {
+    const fresh = await (await fetch('/api/prefs/get')).json();
+    if (!fresh) return;
+    prefs = fresh;
+    if (fresh.prefsVersion) lastPrefsVersion = Math.max(lastPrefsVersion, Number(fresh.prefsVersion));
+    if (typeof refreshExtraFromPrefs === 'function') refreshExtraFromPrefs();
+    const prevEngOn = !!(engCfg && engCfg.enabled);
+    const prevEngProf = engCfg?.profile;
+    loadGaugeConfigs(true);
+    loadEngineSoundCfg(true);
+    if (typeof applyRuntimeCfg === 'function') applyRuntimeCfg();
+    applyExtraUiToggles();
+    if (spOpen) {
+      document.getElementById('spMapBg')?.classList.toggle('on', cfgGet('spMapAnim', false));
+      renderGaugeFrame(spDemoRunning ? getDemoSample() : st);
+    }
+    if (!_isPhoneClient && engCfg) {
+      if (engCfg.enabled && (!prevEngOn || engCfg.profile !== prevEngProf)) startEngineAudio(true);
+      else if (!engCfg.enabled && prevEngOn) stopEngineAudio();
+      else if (engNodes && engCtx && !activeVideoSource && st.activeMediaType !== 'tv') {
+        try { engNodes.master.gain.setTargetAtTime(engCfg.vol / 100, engCtx.currentTime, 0.05); } catch (e) {}
+      }
+    }
+    // Silent non-intrusive refresh of currently active screen ONLY (never navigates to Settings!)
+    if (curView === 'home' && !dashEditMode) renderHome();
+    else if (curView === 'nav') renderNavView();
+    else if (curView === 'park') renderParkView();
+    else if (curView === 'fav') renderFavView();
+    else if (curView === 'short') renderShortcutsView();
+    else if (curView === 'settings' && typeof renderSetBody === 'function') renderSetBody();
+    updateClockAndGreet();
+    updateSyncPillUi(st);
+  } catch (e) {}
+  finally { _prefsSyncing = false; }
+}
+
+function handleSyncEvent(ev) {
+  if (!ev || !ev.kind) return;
+  const p = ev.payload || {};
+  _inSyncApply = true;
+  try {
+    if (ev.kind === 'tv_play') {
+      if (_isPhoneClient) {
+        updateTvGridHighlight(p.id || '');
+        return;
+      }
+      const cached = tvChannelsCache.find(c => c.id === p.id);
+      const urls = (Array.isArray(p.urls) && p.urls.length) ? p.urls : (cached?.urls || (p.url ? [p.url] : null));
+      const url = p.url || urls?.[0] || '';
+      if (!url) return;
+      if (p.audioOnly) {
+        switchToAudioMedia('tv', p.id || 'tv', p.name || 'TV', 'Canlı TV (Ses)', p.logo || cached?.logo || '');
+        return;
+      }
+      if (isFullPlayerOpen()) {
+        playVideoInView('tv', p.id || 'tv', p.name || 'TV', url, p.logo || cached?.logo || '', urls, !!p.fullscreen || !!document.querySelector('.video-stage.fs'));
+      } else {
+        closeSpeedo();
+        closeModal();
+        if (curView !== 'tv') goView('tv');
+        setTimeout(() => {
+          _inSyncApply = true;
+          try { playVideoInView('tv', p.id || 'tv', p.name || 'TV', url, p.logo || cached?.logo || '', urls, !!p.fullscreen); }
+          finally { _inSyncApply = false; }
+        }, 80);
+      }
+    } else if (ev.kind === 'yt_play') {
+      if (_isPhoneClient || !p.url) return;
+      closeSpeedo();
+      closeModal();
+      closeFullPlayer();
+      if (curView !== 'yt') goView('yt');
+      setTimeout(() => {
+        _inSyncApply = true;
+        try { playVideoInView('yt', p.id || 'yt', p.title || 'YouTube', p.url, p.logo || '', null, !!p.fullscreen); }
+        finally { _inSyncApply = false; }
+      }, 80);
+    } else if (ev.kind === 'local_video') {
+      if (_isPhoneClient || !p.url) return;
+      closeSpeedo();
+      closeModal();
+      closeFullPlayer();
+      if (curView !== 'media') goView('media');
+      setTimeout(() => {
+        _inSyncApply = true;
+        try { playVideoInView('local', p.id || 'local', p.title || 'Video', p.url, '', null, !!p.fullscreen); }
+        finally { _inSyncApply = false; }
+      }, 80);
+    } else if (ev.kind === 'ext_url') {
+      if (_isPhoneClient || !p.url) return;
+      closeActiveVideo(false);
+      closeSpeedo();
+      closeFullPlayer();
+      closeModal();
+      window.location.href = p.url;
+    } else if (ev.kind === 'return_cockpit') {
+      if (_isPhoneClient) return;
+      if (p.goHome) window.kralGoHomeFromHost();
+    } else if (ev.kind === 'media_stop') {
+      closeActiveVideo(false);
+      closeFullPlayer();
+    } else if (ev.kind === 'video_cmd') {
+      const act = p.action || '';
+      if (act === 'close_local' || act === 'close') {
+        closeActiveVideo(false);
+        if (act === 'close' && isFullPlayerOpen()) closeFullPlayer();
+      } else if (act === 'pause') {
+        videoUserPaused = true;
+        document.getElementById('kralVid')?.pause();
+        syncVideoPlayUi();
+      } else if (act === 'play') {
+        videoUserPaused = false;
+        document.getElementById('kralVid')?.play?.()?.catch?.(() => {});
+        syncVideoPlayUi();
+      } else if (act === 'fs_on') {
+        setVideoFullscreen(true);
+      } else if (act === 'fs_off') {
+        setVideoFullscreen(false);
+      } else if (act === 'fs_toggle') {
+        toggleVideoFullscreen();
+      } else if (act === 'audio_only') {
+        closeActiveVideo(false);
+      } else if (act === 'seek') {
+        const v = document.getElementById('kralVid');
+        if (v) v.currentTime = Math.max(0, v.currentTime + Number(p.sec || 0));
+      }
+    } else if (ev.kind === 'obd_cmd') {
+      const act = p.action || '';
+      if (act === 'open_getz') {
+        closeSpeedo();
+        closeFullPlayer();
+        closeModal();
+        if (curView !== 'getz') goView('getz');
+        if (p.toast) toast(p.toast);
+      } else if (act === 'open_speedo') {
+        closeModal();
+        closeFullPlayer();
+        if (typeof p.mode === 'number') spMode = ((p.mode % 6) + 6) % 6;
+        openSpeedo(!!p.zen);
+      } else if (act === 'close_speedo') {
+        closeSpeedo();
+      } else if (act === 'speedo_mode') {
+        if (!spOpen) openSpeedo(false);
+        if (typeof p.mode === 'number') setSpeedoMode(p.mode);
+      } else if (act === 'speedo_zen') {
+        if (!spOpen) openSpeedo(!!p.zen);
+        else toggleSpeedoZen(!!p.zen);
+      } else if (act === 'speedo_demo') {
+        if (!spOpen) openSpeedo(false);
+        if (!!p.on !== spDemoRunning) toggleGaugeDemo();
+      } else if (act === 'reset_trip') {
+        resetTripStats();
+      } else if (act === 'eng_rev') {
+        if (p.active) startRevTest();
+        else stopRevTest();
+      } else if (act === 'toast' && p.msg) {
+        toast(p.msg);
+      }
+    }
+  } finally {
+    _inSyncApply = false;
+  }
+}
+
 async function pollState() {
-  try { const s = await (await fetch('/api/state')).json(); st = s; await applyLiveState(s); } catch (e) {}
+  try {
+    const url = `/api/state?client=${encodeURIComponent(CLIENT_ID)}&since=${encodeURIComponent(lastSyncSeq)}&url=${encodeURIComponent(location.href)}`;
+    const s = await (await fetch(url)).json();
+    st = s;
+    await applyLiveState(s);
+  } catch (e) {}
 }
 
 function calcInstantConsumption(s) {
@@ -284,9 +546,23 @@ function setVideoFullscreen(on) {
   const btn = stage.querySelector('.fs-btn'); if (btn) btn.textContent = on ? '🗗 Küçült' : '⛶ Tam Ekran';
   if (on) { try { vid?.requestFullscreen?.()?.catch?.(() => {}); } catch (e) {} }
   else { try { if (document.fullscreenElement) document.exitFullscreen?.(); } catch (e) {} }
+  if (_isPhoneClient && !_inSyncApply) emitSync('video_cmd', { action: on ? 'fs_on' : 'fs_off' });
   return true;
 }
 function toggleVideoFullscreen() { const stage = document.querySelector('.video-stage'); if (stage) setVideoFullscreen(!stage.classList.contains('fs')); }
+
+function togglePhoneVideoMute() {
+  const vid = document.getElementById('kralVid');
+  if (!vid) return;
+  phoneVideoMutedForAa = !vid.muted;
+  vid.muted = phoneVideoMutedForAa;
+  const btn = document.getElementById('vidAaMuteBtn');
+  if (btn) {
+    btn.textContent = vid.muted ? '🔇 Araçta Çalıyor' : '🔊 Tel Sesi Açık';
+    btn.classList.toggle('aa-live', vid.muted);
+  }
+  toast(vid.muted ? 'Telefon sessize alındı (ses araçta)' : 'Telefon sesi açıldı');
+}
 
 function runUiCmd(cmd) {
   if (!cmd) return;
@@ -443,6 +719,38 @@ async function applyLiveState(s) {
     }
   }
 
+  // Live Phone <-> Android Auto Sync: Presence, Silent Background Settings, and Event Stream
+  updateSyncPillUi(s);
+  const aaNow = !!s.aaConnected;
+  if (_isPhoneClient && aaNow && !_prevAaConnected && activeVideoSource && cfgGet('aaAutoSync', true)) {
+    const vid = document.getElementById('kralVid');
+    if (vid && !vid.muted) {
+      vid.muted = true;
+      phoneVideoMutedForAa = true;
+      const mb = document.getElementById('vidAaMuteBtn');
+      if (mb) { mb.textContent = '🔇 Araçta Çalıyor'; mb.classList.add('aa-live'); }
+      toast('🚗 Android Auto bağlandı — telefon sesi kısıldı');
+    }
+  }
+  _prevAaConnected = aaNow;
+
+  if (s.prefsVersion) {
+    const srvVer = Number(s.prefsVersion);
+    if (lastPrefsVersion === 0) lastPrefsVersion = srvVer;
+    else if (srvVer !== lastPrefsVersion && !_prefsSyncing) syncPrefsInBackground(srvVer);
+  }
+
+  if (lastSyncSeq < 0) {
+    lastSyncSeq = Number(s.syncSeq || 0);
+  } else {
+    const evs = Array.isArray(s.syncEvents) ? s.syncEvents : [];
+    for (const ev of evs) {
+      if (ev.seq && ev.seq > lastSyncSeq) lastSyncSeq = ev.seq;
+      handleSyncEvent(ev);
+    }
+    if (s.syncSeq && Number(s.syncSeq) > lastSyncSeq) lastSyncSeq = Number(s.syncSeq);
+  }
+
   if (engCfg && engCfg.enabled && !spDemoRunning) feedEngineSample(s);
   if (curView === 'getz') updateGetzLive(s);
   if (curView === 'park') updateParkLive(s);
@@ -470,6 +778,9 @@ function goView(v) {
   };
   map[v]?.();
   if (activeVideoSource) attachActiveVideoToCurrentSlot();
+  if (_isPhoneClient && !_inSyncApply && v === 'getz') {
+    emitSync('obd_cmd', { action: 'open_getz' });
+  }
 }
 function openSettings(sec) { curSetTab = sec || 'menu'; goView('settings'); }
 
@@ -508,7 +819,7 @@ function openDashItem(id) {
 
 function renderGetz() {
   const box = document.getElementById('viewBox'); if (!box) return;
-  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">2006 Hyundai Getz 1.5 CRDi VGT</div><button id="getzDemoBtn" class="s-btn" onclick="toggleObdDemo()">🧪 Demo</button></div><div class="obd-top-bar"><div><b id="getzStat">Bağlanıyor...</b><div id="getzDiagMsg" style="font-size:11.5px;color:var(--muted)">Hazır</div></div><div style="display:flex;gap:6px"><button class="s-btn" onclick="fetch('/api/obd/reconnect').then(()=>toast('Vgate bağlanıyor...'))">🔌 Bağlan</button><button class="s-btn" onclick="openSpeedo(false)">🏎️ Kadran</button></div></div><div class="obd-grid"><div class="obd-tile"><small>Hız</small><b id="gzSpd">0 km/s</b></div><div class="obd-tile"><small>Devir</small><b id="gzRpm">0 RPM</b></div><div class="obd-tile" id="gzTempBox"><small>Motor Suyu</small><b id="gzTemp">0 °C</b></div><div class="obd-tile" id="gzVoltBox"><small>Akü Voltajı</small><b id="gzVolt">0.0 V</b></div><div class="obd-tile"><small>Turbo MAP</small><b id="gzMap">0 kPa</b></div><div class="obd-tile"><small>Yakıt Rayı</small><b id="gzRail">0 bar</b></div><div class="obd-tile"><small>MAF Hava</small><b id="gzMaf">0.0 g/s</b></div><div class="obd-tile" id="gzMilBox"><small>Motor Işığı</small><b id="gzMil">Sönük</b></div></div><div class="row-actions"><button class="p-btn" onclick="fetch('/api/obd/scan').then(()=>toast('Arıza taranıyor...'))">🔍 Arıza Tara</button><button class="s-btn" onclick="fetch('/api/obd/health').then(()=>toast('VGT sağlık testi başladı'))">🩺 VGT Sağlık</button><button class="s-btn" onclick="fetch('/api/obd/explain?mode=dtc').then(()=>toast('Yapay zeka yorumluyor...'))">🤖 AI Yorumla</button><button class="s-btn red" onclick="confirmClearDtc()">🧹 Arıza Sil</button></div><div id="gzDtcList" class="dtc-list"></div>`;
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">2006 Hyundai Getz 1.5 CRDi VGT</div><button id="getzDemoBtn" class="s-btn" onclick="toggleObdDemo()">🧪 Demo</button></div><div class="obd-top-bar"><div><b id="getzStat">Bağlanıyor...</b><div id="getzDiagMsg" style="font-size:11.5px;color:var(--muted)">Hazır</div></div><div style="display:flex;gap:6px"><button class="s-btn" onclick="obdReconnectCmd()">🔌 Bağlan</button><button class="s-btn" onclick="openSpeedo(false)">🏎️ Kadran</button></div></div><div class="obd-grid"><div class="obd-tile"><small>Hız</small><b id="gzSpd">0 km/s</b></div><div class="obd-tile"><small>Devir</small><b id="gzRpm">0 RPM</b></div><div class="obd-tile" id="gzTempBox"><small>Motor Suyu</small><b id="gzTemp">0 °C</b></div><div class="obd-tile" id="gzVoltBox"><small>Akü Voltajı</small><b id="gzVolt">0.0 V</b></div><div class="obd-tile"><small>Turbo MAP</small><b id="gzMap">0 kPa</b></div><div class="obd-tile"><small>Yakıt Rayı</small><b id="gzRail">0 bar</b></div><div class="obd-tile"><small>MAF Hava</small><b id="gzMaf">0.0 g/s</b></div><div class="obd-tile" id="gzMilBox"><small>Motor Işığı</small><b id="gzMil">Sönük</b></div></div><div class="row-actions"><button class="p-btn" onclick="obdScanCmd()">🔍 Arıza Tara</button><button class="s-btn" onclick="obdHealthCmd()">🩺 VGT Sağlık</button><button class="s-btn" onclick="obdExplainCmd('dtc')">🤖 AI Yorumla</button><button class="s-btn red" onclick="confirmClearDtc()">🧹 Arıza Sil</button></div><div id="gzDtcList" class="dtc-list"></div>`;
   updateGetzLive(st);
 }
 function updateGetzLive(s) {
@@ -524,11 +835,36 @@ function updateGetzLive(s) {
   const dl = document.getElementById('gzDtcList');
   if (dl) {
     const arr = s.dtcs || [];
-    dl.innerHTML = arr.length ? arr.map(d => `<div class="dtc-item"><div><b>${esc(d.code)}</b>${d.pending ? ' <small>(Bekleyen)</small>' : ''}<div style="font-size:12px;color:var(--muted)">${esc(d.desc)}</div></div><button class="s-btn" onclick="fetch('/api/obd/explain?mode=dtc').then(()=>toast('AI inceliyor...'))">🤖</button></div>`).join('') : '<div class="set-card" style="font-size:12.5px;color:#34D399">✓ Kayıtlı arıza kodu yok (D4FA temiz).</div>';
+    dl.innerHTML = arr.length ? arr.map(d => `<div class="dtc-item"><div><b>${esc(d.code)}</b>${d.pending ? ' <small>(Bekleyen)</small>' : ''}<div style="font-size:12px;color:var(--muted)">${esc(d.desc)}</div></div><button class="s-btn" onclick="obdExplainCmd('dtc')">🤖</button></div>`).join('') : '<div class="set-card" style="font-size:12.5px;color:#34D399">✓ Kayıtlı arıza kodu yok (D4FA temiz).</div>';
   }
 }
-function toggleObdDemo() { const next = !st.demoMode; fetch(`/api/demo?on=${next ? 1 : 0}`).then(() => { toast(next ? 'OBD Demo açıldı' : 'OBD Demo kapatıldı'); pollState(); }); }
-function confirmClearDtc() { showModal(`<h3>Arıza Kodlarını Sil?</h3><p style="font-size:12px;color:var(--muted)">Getz ECU hafızasındaki arıza kodları ve motor arıza ışığı sıfırlanacaktır.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="s-btn" onclick="closeModal()">İptal</button><button class="p-btn" onclick="closeModal();fetch('/api/obd/clear').then(()=>toast('Arıza kodları siliniyor...'))">Evet, Sil</button></div>`); }
+function obdReconnectCmd() {
+  fetch('/api/obd/reconnect').then(() => { toast('Vgate bağlanıyor...'); pollState(); });
+  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Vgate bağlanıyor...' });
+}
+function obdScanCmd() {
+  fetch('/api/obd/scan').then(() => { toast('Arıza taranıyor...'); pollState(); });
+  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Arıza taranıyor...' });
+}
+function obdHealthCmd() {
+  fetch('/api/obd/health').then(() => { toast('VGT sağlık testi başladı'); pollState(); });
+  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'VGT sağlık testi başladı' });
+}
+function obdExplainCmd(mode = 'dtc') {
+  fetch(`/api/obd/explain?mode=${encodeURIComponent(mode)}`).then(() => { toast('Yapay zeka yorumluyor...'); pollState(); });
+  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Yapay zeka yorumluyor...' });
+}
+function obdClearCmd() {
+  closeModal();
+  fetch('/api/obd/clear').then(() => { toast('Arıza kodları siliniyor...'); pollState(); });
+  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Arıza kodları siliniyor...' });
+}
+function toggleObdDemo() {
+  const next = !st.demoMode;
+  fetch(`/api/demo?on=${next ? 1 : 0}`).then(() => { toast(next ? 'OBD Demo açıldı' : 'OBD Demo kapatıldı'); pollState(); });
+  if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: next ? 'OBD Demo açıldı' : 'OBD Demo kapatıldı' });
+}
+function confirmClearDtc() { showModal(`<h3>Arıza Kodlarını Sil?</h3><p style="font-size:12px;color:var(--muted)">Getz ECU hafızasındaki arıza kodları ve motor arıza ışığı sıfırlanacaktır.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="s-btn" onclick="closeModal()">İptal</button><button class="p-btn" onclick="obdClearCmd()">Evet, Sil</button></div>`); }
 
 function renderRadioView() {
   const box = document.getElementById('viewBox'); if (!box) return;
@@ -637,7 +973,10 @@ async function delM3uIdx(i) { const u = tvCustomM3uCache[i]; if (!u) return; clo
 
 function renderYtView(audioOnly) {
   const box = document.getElementById('viewBox'); if (!box) return;
-  if (!cfgGet('ytTurbo', false)) { openExternalSite(audioOnly ? 'https://music.youtube.com' : 'https://m.youtube.com'); return; }
+  if (!cfgGet('ytTurbo', false) && !_inSyncApply && !(activeVideoSource && activeVideoSource.type === 'yt')) {
+    openExternalSite(audioOnly ? 'https://music.youtube.com' : 'https://m.youtube.com');
+    return;
+  }
   box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">${audioOnly ? 'YouTube Music' : 'YouTube Turbo'}</div><button class="s-btn" onclick="openExternalSite('${audioOnly ? 'https://music.youtube.com' : 'https://m.youtube.com'}')">🌐 Kişisel Hesap</button></div><div id="ytVideoSlot"></div><div class="row-actions"><input id="ytSearchIn" class="inp" style="flex:1" placeholder="${audioOnly ? 'Şarkı veya sanatçı ara...' : 'Video ara...'}" onkeydown="if(event.key==='Enter')searchYt(${audioOnly})"><button class="p-btn" onclick="searchYt(${audioOnly})">🔍 Ara</button></div><div id="ytResults" class="ch-grid"><small style="color:var(--muted)">Arama yapın veya sesli "Kral ... çal" deyin.</small></div>`;
   if (!audioOnly && activeVideoSource && activeVideoSource.type === 'yt') attachActiveVideoToCurrentSlot();
 }
@@ -754,6 +1093,7 @@ function attachActiveVideoToCurrentSlot() {
 
 function switchToAudioMedia(type, id, name, sub, logo) {
   closeActiveVideo(false);
+  if (_isPhoneClient && !_inSyncApply) emitSync('video_cmd', { action: 'close_local' });
   st.activeMediaType = type || 'radio';
   st.activeRadioId = id || '';
   st.activeRadioName = name || 'Seçilmedi';
@@ -781,15 +1121,26 @@ function playVideoInView(type, id, title, url, logo, urls, forceFs) {
     st.activeMediaLogo = logo || '';
     st.radioPlaying = true;
     updateTvGridHighlight(id);
-    fetch(`/api/tv/play?id=${encodeURIComponent(id)}&name=${encodeURIComponent(title)}&url=${encodeURIComponent(urlList[0])}&logo=${encodeURIComponent(logo || '')}&audioOnly=0`).then(pollState);
+    if (!_inSyncApply) {
+      fetch(`/api/tv/play?id=${encodeURIComponent(id)}&name=${encodeURIComponent(title)}&url=${encodeURIComponent(urlList[0])}&logo=${encodeURIComponent(logo || '')}&audioOnly=0`).then(pollState);
+      if (_isPhoneClient) {
+        emitSync('tv_play', { id, name: title, url: urlList[0], urls: urlList, logo: logo || '', audioOnly: false, fullscreen: !!forceFs }, 'aa');
+      } else {
+        emitSync('tv_play', { id, name: title, url: urlList[0], logo: logo || '' }, 'phone');
+      }
+    }
   } else {
-    if (st.radioPlaying && st.activeMediaType === 'radio') fetch('/api/radio/stop').catch(() => {});
+    if (!_inSyncApply && st.radioPlaying && st.activeMediaType === 'radio') fetch('/api/radio/stop').catch(() => {});
     st.activeMediaType = type;
     st.activeRadioId = id;
     st.activeRadioName = title;
     st.activeMediaSub = type === 'yt' ? 'YouTube' : 'Telefon Medyası';
     st.activeMediaLogo = logo || '';
     st.radioPlaying = true;
+    if (_isPhoneClient && !_inSyncApply) {
+      if (type === 'yt') emitSync('yt_play', { id, title, url: urlList[0], logo: logo || '', fullscreen: !!forceFs }, 'aa');
+      else if (type === 'local') emitSync('local_video', { id, title, url: urlList[0], fullscreen: !!forceFs }, 'aa');
+    }
   }
   mountVideoStage(activeVideoSource, !!forceFs);
   syncVideoPlayUi();
@@ -827,10 +1178,16 @@ function mountVideoStage(src, forceFs) {
   const slot = getVideoSlot(src.type); if (!slot) return;
   destroyHls();
   document.querySelectorAll('.video-stage').forEach(el => el.remove());
-  slot.innerHTML = `<div class="video-stage"><video id="kralVid" controls autoplay playsinline></video><div class="video-bar"><b style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(src.title)}</b><div style="display:flex;gap:6px;flex-shrink:0">${src.type === 'tv' ? '<button class="s-btn" onclick="switchTvAudioOnly()">🔊 Sadece Ses</button>' : ''}<button class="s-btn fs-btn" onclick="toggleVideoFullscreen()">⛶ Tam Ekran</button><button class="s-btn red" onclick="closeActiveVideo(true)">✕</button></div></div></div>`;
+  const autoMutePhone = _isPhoneClient && !!st.aaConnected && cfgGet('aaAutoSync', true);
+  phoneVideoMutedForAa = autoMutePhone;
+  const aaMuteBtnHtml = (_isPhoneClient && st.aaConnected)
+    ? `<button id="vidAaMuteBtn" class="s-btn${autoMutePhone ? ' aa-live' : ''}" onclick="togglePhoneVideoMute()">${autoMutePhone ? '🔇 Araçta Çalıyor' : '🔊 Tel Sesi Açık'}</button>`
+    : '';
+  slot.innerHTML = `<div class="video-stage"><video id="kralVid" controls autoplay playsinline${autoMutePhone ? ' muted' : ''}></video><div class="video-bar"><b style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(src.title)}</b><div style="display:flex;gap:6px;flex-shrink:0">${aaMuteBtnHtml}${src.type === 'tv' ? '<button class="s-btn" onclick="switchTvAudioOnly()">🔊 Sadece Ses</button>' : ''}<button class="s-btn fs-btn" onclick="toggleVideoFullscreen()">⛶ Tam Ekran</button><button class="s-btn red" onclick="closeActiveVideo(true)">✕</button></div></div></div>`;
   syncVideoSlotClasses(slot.id, src.type);
   const stage = slot.querySelector('.video-stage');
   const vid = document.getElementById('kralVid'); if (!vid || !stage) return;
+  if (autoMutePhone) vid.muted = true;
 
   vid.addEventListener('play', () => { videoUserPaused = false; syncVideoPlayUi(); });
   vid.addEventListener('pause', () => { if (vid.readyState >= 1) { videoUserPaused = true; syncVideoPlayUi(); } });
@@ -873,20 +1230,31 @@ function mountVideoStage(src, forceFs) {
     setVideoFullscreen(true);
   }
 }
-function switchTvAudioOnly() { if (!activeVideoSource || activeVideoSource.type !== 'tv') return; const s = activeVideoSource; closeActiveVideo(false); fetch(`/api/tv/play?id=${encodeURIComponent(s.id)}&name=${encodeURIComponent(s.title)}&url=${encodeURIComponent(s.url)}&logo=${encodeURIComponent(s.logo || '')}&audioOnly=1`).then(pollState); toast('Ses moduna geçildi 🔊'); }
+function switchTvAudioOnly() {
+  if (!activeVideoSource || activeVideoSource.type !== 'tv') return;
+  const s = activeVideoSource;
+  closeActiveVideo(false);
+  if (_isPhoneClient && !_inSyncApply) emitSync('video_cmd', { action: 'audio_only' });
+  fetch(`/api/tv/play?id=${encodeURIComponent(s.id)}&name=${encodeURIComponent(s.title)}&url=${encodeURIComponent(s.url)}&logo=${encodeURIComponent(s.logo || '')}&audioOnly=1`).then(pollState);
+  toast('Ses moduna geçildi 🔊');
+}
 function destroyHls() { if (hlsInst) { try { hlsInst.destroy(); } catch (e) {} hlsInst = null; } }
 function closeActiveVideo(stopBackend) {
   const wasTv = activeVideoSource?.type === 'tv';
-  setVideoFullscreen(false);
+  const prevSync = _inSyncApply;
+  _inSyncApply = true;
+  try { setVideoFullscreen(false); } finally { _inSyncApply = prevSync; }
   destroyHls();
   activeVideoSource = null;
   videoUserPaused = false;
+  phoneVideoMutedForAa = false;
   document.querySelectorAll('.video-stage').forEach(el => el.remove());
   ['tvVideoSlot', 'ytVideoSlot', 'mediaVideoSlot', 'videoParking'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = ''; });
   syncVideoSlotClasses('', '');
   updateTvGridHighlight('');
   if (stopBackend) {
     if (isFullPlayerOpen()) document.getElementById('fullPlayer')?.classList.remove('show');
+    if (_isPhoneClient && !_inSyncApply) emitSync('video_cmd', { action: 'close' });
     if (wasTv) fetch('/api/radio/stop').then(pollState);
   }
   if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
@@ -925,7 +1293,15 @@ function renderWebView() {
   ];
   box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Web Tarayıcı</div></div><div class="row-actions"><input id="webUrlIn" class="inp" style="flex:1" placeholder="https://..." onkeydown="if(event.key==='Enter')openExternalSite(this.value)"><button class="p-btn" onclick="openExternalSite(document.getElementById('webUrlIn').value)">Git</button></div><div class="ch-grid">${links.map(l => `<div class="ch-card" onclick="openExternalSite('${l.url}')"><div class="ch-logo">${l.ico}</div><div class="ch-meta"><div class="ch-name">${l.name}</div><div class="ch-info">${l.url}</div></div></div>`).join('')}</div>`;
 }
-function openExternalSite(url) { if (!url) return; const full = url.startsWith('http://') || url.startsWith('https://') ? url : 'https://' + url; if (window.AndroidHost?.openExternalWeb) window.AndroidHost.openExternalWeb(full); else window.open(full, '_blank'); }
+function openExternalSite(url) {
+  if (!url) return;
+  const full = url.startsWith('http://') || url.startsWith('https://') ? url : 'https://' + url;
+  if (_isPhoneClient && !_inSyncApply && cfgGet('aaAutoSync', true)) {
+    emitSync('ext_url', { url: full, autoPlay: true }, 'aa');
+  }
+  if (window.AndroidHost?.openExternalWeb) window.AndroidHost.openExternalWeb(full);
+  else window.location.href = full;
+}
 
 const NAV_PLACE_ICONS = ['⭐', '👨‍👩‍👧', '🏥', '🛒', '🍽️', '🏖️', '🎓', '⚽', '🏋️', '🔧', '🏢', '📍'];
 function getNavPlaces() {
@@ -1358,8 +1734,15 @@ function refreshWeather() { toast('Hava durumu güncelleniyor...'); fetch('/api/
 function mediaToggle() {
   const v = document.getElementById('kralVid');
   if (v && activeVideoSource) {
-    if (v.paused) { videoUserPaused = false; v.play().catch(() => {}); }
-    else { videoUserPaused = true; v.pause(); }
+    if (v.paused) {
+      videoUserPaused = false;
+      v.play().catch(() => {});
+      if (_isPhoneClient && !_inSyncApply) emitSync('video_cmd', { action: 'play' });
+    } else {
+      videoUserPaused = true;
+      v.pause();
+      if (_isPhoneClient && !_inSyncApply) emitSync('video_cmd', { action: 'pause' });
+    }
     syncVideoPlayUi();
     return;
   }
@@ -1385,8 +1768,21 @@ function mediaSkip(dir) {
   }
   fetch(`/api/media/skip?dir=${dir}`).then(() => setTimeout(pollState, 250));
 }
-function mediaSeek(sec) { const v = document.getElementById('kralVid'); if (v) { v.currentTime = Math.max(0, v.currentTime + sec); return; } fetch(`/api/media/seek?sec=${sec}`); }
-function stopMedia() { closeActiveVideo(false); closeFullPlayer(); fetch('/api/radio/stop').then(() => { toast('Medya durduruldu'); pollState(); }); }
+function mediaSeek(sec) {
+  const v = document.getElementById('kralVid');
+  if (v) {
+    v.currentTime = Math.max(0, v.currentTime + sec);
+    if (_isPhoneClient && !_inSyncApply) emitSync('video_cmd', { action: 'seek', sec });
+    return;
+  }
+  fetch(`/api/media/seek?sec=${sec}`);
+}
+function stopMedia() {
+  closeActiveVideo(false);
+  closeFullPlayer();
+  if (_isPhoneClient && !_inSyncApply) emitSync('media_stop', {}, 'aa');
+  fetch('/api/radio/stop').then(() => { toast('Medya durduruldu'); pollState(); });
+}
 function openChannelsFromDock() { if (activeVideoSource?.type === 'tv' || st.activeMediaType === 'tv') goView('tv'); else if (st.activeMediaType === 'yt') goView('ytm'); else if (st.activeMediaType === 'local') goView('media'); else goView('radio'); }
 function dockOpenClick() { if (activeVideoSource) { setVideoFullscreen(true); return; } openFullPlayer(); }
 async function resumeTvVideoInFullPlayer() {
@@ -1425,11 +1821,16 @@ function closeFullPlayer() {
 }
 
 /* ============ 6 YENİ FOTOGERÇEKÇİ KADRAN + ZEN + 45sn DÖNÜŞ ============ */
-function loadGaugeConfigs() {
-  const savedMode = localStorage.getItem('kral_sp_mode'); if (savedMode !== null) spMode = Math.min(5, Math.max(0, Number(savedMode) || 0));
-  const raw = localStorage.getItem('kral_gauge_cfg_v2') || cfgGet('gaugeCfgV2', '');
+function loadGaugeConfigs(preferRemote = false) {
+  if (!preferRemote) {
+    const savedMode = localStorage.getItem('kral_sp_mode');
+    if (savedMode !== null) spMode = Math.min(5, Math.max(0, Number(savedMode) || 0));
+  }
+  const remoteRaw = cfgGet('gaugeCfgV2', '');
+  const raw = preferRemote ? (remoteRaw || localStorage.getItem('kral_gauge_cfg_v2') || '') : (remoteRaw || localStorage.getItem('kral_gauge_cfg_v2') || '');
   const parsed = jParse(raw || '{}', {}); gaugeCfgs = {};
   for (let i = 0; i < 6; i++) gaugeCfgs[i] = Object.assign({}, GAUGE_DEFAULTS[i], parsed[i] || {});
+  if (remoteRaw) { try { localStorage.setItem('kral_gauge_cfg_v2', remoteRaw); } catch (e) {} }
 }
 function saveGaugeConfigs(persistRemote = true) { const str = JSON.stringify(gaugeCfgs); localStorage.setItem('kral_gauge_cfg_v2', str); localStorage.setItem('kral_sp_mode', String(spMode)); if (persistRemote && typeof eSet === 'function') eSet('gaugeCfgV2', str); }
 
@@ -1451,6 +1852,7 @@ function initIdleToSpeedo() {
 function toggleSpeedoZen(force) {
   spZen = (typeof force === 'boolean') ? force : !spZen;
   document.getElementById('speedoOverlay')?.classList.toggle('zen', spZen);
+  if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'speedo_zen', zen: spZen });
 }
 
 function openSpeedo(startZen) {
@@ -1461,11 +1863,19 @@ function openSpeedo(startZen) {
   ov?.classList.add('show');
   ov?.classList.toggle('zen', spZen);
   document.getElementById('spMapBg')?.classList.toggle('on', cfgGet('spMapAnim', false));
-  setSpeedoMode(spMode);
+  const prevSync = _inSyncApply;
+  _inSyncApply = true;
+  try { setSpeedoMode(spMode); } finally { _inSyncApply = prevSync; }
+  if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'open_speedo', zen: spZen, mode: spMode });
 }
 
 function closeSpeedo() {
-  if (spDemoRunning) toggleGaugeDemo();
+  const wasOpen = spOpen;
+  if (spDemoRunning) {
+    const prevSync = _inSyncApply;
+    _inSyncApply = true;
+    try { toggleGaugeDemo(); } finally { _inSyncApply = prevSync; }
+  }
   stopRevTest();
   spOpen = false;
   spZen = false;
@@ -1473,9 +1883,15 @@ function closeSpeedo() {
   closeGaugeCustom();
   closeEngineSound();
   if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
+  if (wasOpen && _isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'close_speedo' });
 }
 
-function resetTripStats() { tripStats = { distKm: 0, sec: 0, maxSpd: 0, fuelL: 0, lastMs: Date.now() }; updateSpeedoLive(st); toast('Yolculuk verileri sıfırlandı'); }
+function resetTripStats() {
+  tripStats = { distKm: 0, sec: 0, maxSpd: 0, fuelL: 0, lastMs: Date.now() };
+  updateSpeedoLive(st);
+  toast('Yolculuk verileri sıfırlandı');
+  if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'reset_trip' });
+}
 
 function initSpeedoSwipe() {
   const zone = document.getElementById('spSwipeZone');
@@ -1549,6 +1965,7 @@ function setSpeedoMode(m) {
   setTxt('spModeHint', `${spMode + 1} / 6 • ${MODE_NAMES[spMode]}`);
   for (let i = 0; i < 6; i++) document.getElementById('spDot' + i)?.classList.toggle('on', i === spMode);
   renderGaugeFrame(spDemoRunning ? getDemoSample() : st);
+  if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'speedo_mode', mode: spMode });
 }
 function updateSpeedoLive(s) { if (spOpen) renderGaugeFrame(s); }
 function getDemoSample() {
@@ -1562,6 +1979,7 @@ function toggleGaugeDemo() {
   if (btn) { btn.classList.toggle('active', spDemoRunning); btn.textContent = spDemoRunning ? '⏹ Durdur' : '▶ Test'; }
   if (spDemoRunning) { spDemoTick = 0; spDemoTimer = setInterval(() => { spDemoTick++; renderGaugeFrame(getDemoSample()); }, 55); }
   else { clearInterval(spDemoTimer); spDemoTimer = null; renderGaugeFrame(st); }
+  if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'speedo_demo', on: spDemoRunning });
 }
 
 function polar(cx, cy, r, deg) { const rad = (deg - 90) * Math.PI / 180; return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) }; }
@@ -1907,13 +2325,20 @@ async function loadRealEnginePacks() {
   } catch (e) {}
 }
 
-function loadEngineSoundCfg() {
-  const saved = jParse(localStorage.getItem('kral_eng_sound_cfg') || '{}', {});
+function loadEngineSoundCfg(preferRemote = false) {
+  const remoteRaw = cfgGet('engSoundCfg', '');
+  const saved = jParse((preferRemote ? (remoteRaw || localStorage.getItem('kral_eng_sound_cfg')) : (remoteRaw || localStorage.getItem('kral_eng_sound_cfg'))) || '{}', {});
   engCfg = Object.assign({ enabled: false, profile: 'amg', vol: 80, pops: true, turbo: true }, saved);
+  if (remoteRaw) { try { localStorage.setItem('kral_eng_sound_cfg', remoteRaw); } catch (e) {} }
   document.getElementById('spSoundBtn')?.classList.toggle('active', !!engCfg.enabled);
-  loadRealEnginePacks();
+  if (!preferRemote) loadRealEnginePacks();
+  else if (document.getElementById('spSoundDrawer')?.classList.contains('show')) renderEngineSoundUI();
 }
-function saveEngineSoundCfg() { localStorage.setItem('kral_eng_sound_cfg', JSON.stringify(engCfg)); }
+function saveEngineSoundCfg(persistRemote = true) {
+  const str = JSON.stringify(engCfg);
+  localStorage.setItem('kral_eng_sound_cfg', str);
+  if (persistRemote && typeof eSet === 'function') eSet('engSoundCfg', str);
+}
 
 function openEngineSound() {
   closeGaugeCustom();
@@ -1952,7 +2377,8 @@ function setEngVol(v) {
   setTxt('engVolVal', engCfg.vol);
   saveEngineSoundCfg();
   if (engNodes && engCtx && !activeVideoSource && st.activeMediaType !== 'tv') {
-    engNodes.master.gain.setTargetAtTime(engCfg.vol / 100, engCtx.currentTime, 0.04);
+    const muteForAa = _isPhoneClient && !!st.aaConnected && cfgGet('aaAutoSync', true);
+    engNodes.master.gain.setTargetAtTime(muteForAa ? 0 : (engCfg.vol / 100), engCtx.currentTime, 0.04);
   }
 }
 function selectEngineProfile(id) {
@@ -1967,10 +2393,13 @@ function startRevTest() {
   document.getElementById('engRevBtn')?.classList.add('revving');
   if (!engCfg.enabled) { engCfg.enabled = true; saveEngineSoundCfg(); renderEngineSoundUI(); }
   startEngineAudio(false);
+  if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'eng_rev', active: true });
 }
 function stopRevTest() {
+  const wasRev = engRevActive;
   engRevActive = false;
   document.getElementById('engRevBtn')?.classList.remove('revving');
+  if (wasRev && _isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'eng_rev', active: false });
 }
 
 function makeDriveCurve(k) {
@@ -2180,7 +2609,8 @@ function engineLoop() {
   if (!engCfg.enabled || !engNodes || !engCtx) { engRaf = null; return; }
   const t = engCtx.currentTime;
   const tvBusy = !!(activeVideoSource || st.activeMediaType === 'tv');
-  if (tvBusy) {
+  const muteForAa = _isPhoneClient && !!st.aaConnected && cfgGet('aaAutoSync', true);
+  if (tvBusy || muteForAa) {
     engNodes.master.gain.setTargetAtTime(0, t, 0.04);
     engRaf = requestAnimationFrame(engineLoop);
     return;
