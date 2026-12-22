@@ -11,13 +11,11 @@
 
 <div id="introAnim">
   <div class="ia-crest"><div class="ia-ring"></div><div class="ia-core">KRAL</div></div>
-  <div class="ia-sub">GETZ 1.5 VGT • KOKPİT</div>
 </div>
 
 <div id="shell">
   <div id="rail">
     <button id="railMic" class="rail-btn gold" onclick="triggerVoice()" title="Konuş">🎤</button>
-    <button class="rail-btn" onclick="goView('home')" title="Ana Ekran">🏠</button>
   </div>
 
   <aside id="leftDock">
@@ -62,14 +60,23 @@
         <button class="hm-btn stop" onclick="stopMedia()">⏹</button>
       </div>
 
-      <div id="wWidget" onclick="refreshWeather()">
-        <span id="wIco">⛅</span>
-        <span id="wTemp">--°</span>
-        <div class="w-meta"><span id="wCity">Konum alınıyor...</span><span id="wDesc">Güncelleniyor</span></div>
+      <div id="wWidget" class="w-widget" onclick="refreshWeather()" title="Hava Durumunu Güncelle">
+        <div class="w-main">
+          <span id="wIco">⛅</span>
+          <span id="wTemp">--°</span>
+          <div class="w-meta">
+            <span id="wCity">Konum alınıyor...</span>
+            <span id="wDesc">Güncelleniyor</span>
+          </div>
+        </div>
+        <div class="w-detail-strip">
+          <span class="w-chip" title="Hissedilen">🌡️ <b id="wFeels">--°</b></span>
+          <span class="w-chip" title="Nem">💧 <b id="wHum">--%</b></span>
+          <span class="w-chip" title="Rüzgar">💨 <b id="wWind">-- km/s</b></span>
+        </div>
       </div>
 
       <div class="hdr-right">
-        <button id="syncPill" class="sync-pill" onclick="openSyncControlModal()" title="Android Auto Senkronizasyon"><span class="sync-dot"></span><span id="syncPillTxt">AA</span></button>
         <span id="clockTxt">--:--</span>
         <button id="btnSpeedoHdr" class="hdr-ico sp-ico" onclick="openSpeedo()" title="Dijital Kadran">
           <svg viewBox="0 0 44 44" width="36" height="36" aria-hidden="true">
@@ -80,7 +87,6 @@
             <circle cx="22" cy="22" r="2.8" fill="#F8FAFC"/>
           </svg>
         </button>
-        <button class="hdr-ico" onclick="openSettings('menu')" title="Ayarlar">⚙️</button>
         <button id="btnMic" class="hdr-ico mic" onclick="triggerVoice()" title="Konuş">🎤</button>
       </div>
     </header>
@@ -100,14 +106,6 @@
         <button class="c-btn" onclick="mediaSkip(1)">⏭</button>
         <button class="c-btn" style="background:rgba(220,38,38,0.28);border:1px solid #EF4444;color:#FCA5A5" onclick="stopMedia()">⏹</button>
       </div>
-    </div>
-
-    <div id="botBar">
-      <div class="bot-pill"><span id="botTitle">Ana ekran</span></div>
-      <button class="bot-cir" onclick="scrollViewBox(-1)" title="Yukarı Kaydır">▲</button>
-      <button class="bot-cir" onclick="scrollViewBox(1)" title="Aşağı Kaydır">▼</button>
-      <button id="btnEditDash" class="bot-cir" onclick="toggleEditDash()">✏️</button>
-      <button class="bot-cir" onclick="goView('home')">🏠</button>
     </div>
   </main>
 </div>
@@ -200,7 +198,13 @@
 
 <div id="fullPlayer">
   <div class="fp-top">
-    <div style="display:flex;align-items:center;gap:12px"><button class="back-btn" onclick="closeFullPlayer()" title="Kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button><span id="fpStatus" style="font-size:13px;font-weight:700;color:var(--muted)">CANLI</span></div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div class="nav-back-pair">
+        <button class="back-btn" onclick="closeFullPlayer()" title="Kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <button class="home-nav-btn" onclick="closeFullPlayer();goView('home')" title="Ana Sayfa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg></button>
+      </div>
+      <span id="fpStatus" style="font-size:13px;font-weight:700;color:var(--muted)">CANLI</span>
+    </div>
     <span id="fpClock" style="font-size:20px;font-weight:700">--:--</span>
   </div>
   <div class="fp-mid">

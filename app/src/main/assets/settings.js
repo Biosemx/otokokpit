@@ -289,7 +289,7 @@ function settingsBack() {
 
 function renderSettings() {
   const ttl = curSetTab === 'key_detail' ? (KEY_DEFS[selKeyIdx]?.[0] || 'Tuş') : (SET_TITLES[curSetTab] || 'Ayarlar');
-  document.getElementById('botTitle').textContent = ttl;
+  const bt = document.getElementById('botTitle'); if (bt) bt.textContent = ttl;
   const backHtml = typeof uiBackBtn === 'function'
     ? uiBackBtn(curSetTab === 'menu' ? "goView('home')" : 'settingsBack()', 'Geri')
     : '<button class="back-btn" onclick="' + (curSetTab === 'menu' ? "goView('home')" : 'settingsBack()') + '">←</button>';

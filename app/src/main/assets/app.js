@@ -15,6 +15,7 @@ const DASH_DEFS = [
   { id: 'park', ico: '🅿️', lbl: 'Arabam nerede?', sub: 'Park yeri kaydı & rota', tint: 'rgba(24, 72, 68, 0.50)', icoBg: 'rgba(16, 185, 129, 0.22)' },
   { id: 'fav', ico: '❤️', lbl: 'Favoriler', sub: 'Kayıtlı kanal & şarkılar', tint: 'rgba(105, 28, 56, 0.48)', icoBg: 'rgba(244, 63, 94, 0.22)' },
   { id: 'short', ico: '⚡', lbl: 'Kısayollar', sub: 'Özel web bağlantıları', tint: 'rgba(92, 74, 24, 0.48)', icoBg: 'rgba(245, 158, 11, 0.22)' },
+  { id: 'sync', ico: '🔗', lbl: 'Canlı Senkronizasyon', sub: 'AA & Telefon bağlantısı', tint: 'rgba(14, 74, 92, 0.52)', icoBg: 'rgba(56, 189, 248, 0.24)' },
   { id: 'settings', ico: '⚙️', lbl: 'Ayarlar', sub: 'Kokpit & sistem', tint: 'rgba(42, 52, 72, 0.52)', icoBg: 'rgba(148, 163, 184, 0.20)' },
   { id: 'eq', ico: '🎛️', lbl: 'Ekolayzır', sub: '10 bant ses & bas', tint: 'rgba(64, 46, 112, 0.50)', icoBg: 'rgba(168, 85, 247, 0.22)' },
   { id: 'mirror', ico: '🪞', lbl: 'Ekran Yansıtma', sub: 'Mirror Modu', tint: 'rgba(30, 60, 96, 0.48)', icoBg: 'rgba(56, 189, 248, 0.22)' },
@@ -128,7 +129,10 @@ function applyExtraUiToggles() {
 }
 
 function uiBackBtn(onclickExpr = "goView('home')", title = 'Geri') {
-  return `<button class="back-btn" onclick="${onclickExpr}" title="${esc(title)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/><path d="M9 12h10"/></svg></button>`;
+  return `<div class="nav-back-pair">` +
+    `<button class="back-btn" onclick="${onclickExpr}" title="${esc(title)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/><path d="M9 12h10"/></svg></button>` +
+    `<button class="home-nav-btn" onclick="goView('home')" title="Ana Sayfa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg></button>` +
+  `</div>`;
 }
 
 function uiRefreshBtn(onclickExpr, label = '', id = '') {
@@ -282,23 +286,26 @@ function emitSync(kind, payload, target = 'aa', force = false) {
   }).catch(() => {});
 }
 
-function updateSyncPillUi(s) {
-  const pill = document.getElementById('syncPill');
-  const txt = document.getElementById('syncPillTxt');
-  if (!pill || !txt) return;
+function getSyncCardMeta(s) {
   const autoOn = cfgGet('aaAutoSync', true);
   if (_isPhoneClient) {
-    pill.classList.add('show');
-    const online = !!s.aaConnected;
-    pill.classList.toggle('online', online && autoOn);
-    pill.classList.toggle('paused', online && !autoOn);
-    txt.textContent = online ? (autoOn ? 'AA Senkron' : 'AA Duraklat') : 'AA';
-  } else {
-    const phoneOn = !!s.phoneConnected;
-    pill.classList.toggle('show', phoneOn);
-    pill.classList.toggle('online', phoneOn && autoOn);
-    pill.classList.toggle('paused', phoneOn && !autoOn);
-    txt.textContent = autoOn ? 'Tel Senkron' : 'Tel';
+    const online = !!s?.aaConnected;
+    if (online) return { text: autoOn ? 'AA Bağlı • Otomatik' : 'AA Bağlı • Duraklatıldı', cls: autoOn ? 'online' : 'paused' };
+    return { text: autoOn ? 'Android Auto bekleniyor' : 'Duraklatıldı', cls: autoOn ? '' : 'paused' };
+  }
+  const phoneOn = !!s?.phoneConnected;
+  if (phoneOn) return { text: autoOn ? 'Telefon Bağlı • Otomatik' : 'Telefon Bağlı • Duraklatıldı', cls: autoOn ? 'online' : 'paused' };
+  return { text: autoOn ? 'Telefon bekleniyor' : 'Duraklatıldı', cls: autoOn ? '' : 'paused' };
+}
+
+function updateSyncPillUi(s) {
+  const meta = getSyncCardMeta(s || st);
+  const subEl = document.getElementById('dcSub_sync');
+  if (subEl && subEl.textContent !== meta.text) subEl.textContent = meta.text;
+  const dotEl = document.getElementById('dcDot_sync');
+  if (dotEl) {
+    dotEl.classList.toggle('online', meta.cls === 'online');
+    dotEl.classList.toggle('paused', meta.cls === 'paused');
   }
 }
 
@@ -628,7 +635,13 @@ async function applyLiveState(s) {
   const ab = document.getElementById('alertBar');
   if (ab) { if (s.alerts && s.alerts.length) { ab.innerHTML = '⚠️ ' + esc(s.alerts.join(' • ')); ab.classList.add('show'); } else ab.classList.remove('show'); }
 
-  setTxt('wCity', s.city || 'Konum alınıyor...'); setTxt('wTemp', (s.weatherTemp || '--') + '°'); setTxt('wDesc', s.weatherDesc || 'Güncelleniyor');
+  const cityTxt = s.city || 'Konum alınıyor...';
+  setTxt('wCity', `📍 ${cityTxt}`);
+  setTxt('wTemp', (s.weatherTemp || '--') + '°');
+  setTxt('wDesc', s.weatherDesc || 'Güncelleniyor');
+  setTxt('wFeels', (s.weatherFeels && s.weatherFeels !== '--' ? s.weatherFeels : '--') + '°');
+  setTxt('wHum', s.weatherHumidity && s.weatherHumidity !== '--' ? `%${s.weatherHumidity}` : '--%');
+  setTxt('wWind', s.weatherWind && s.weatherWind !== '--' ? `${s.weatherWind} km/s` : '-- km/s');
   const wIco = document.getElementById('wIco');
   if (wIco) { const wc = Number(s.weatherCode || 0); wIco.textContent = wc === 0 ? '☀️' : wc <= 3 ? '⛅' : wc <= 48 ? '🌫️' : wc <= 67 ? '🌧️' : wc <= 77 ? '❄️' : '⛈️'; }
 
@@ -812,21 +825,184 @@ function getDashLayout() {
 function renderHome() {
   const box = document.getElementById('viewBox'); if (!box) return;
   const { sorted, hidden } = getDashLayout();
+  const syncMeta = getSyncCardMeta(st);
+  const banner = dashEditMode
+    ? `<div class="dash-edit-banner"><span>✋ Kartları sürükleyip sıralayın • Aktif/Pasif yapın</span><button class="p-btn" style="padding:6px 12px;font-size:12px" onclick="toggleEditDash(false)">✓ Bitti</button></div>`
+    : '';
   const cards = sorted.filter(id => dashEditMode || !hidden.includes(id)).map(id => {
     const d = DASH_DEFS.find(x => x.id === id); if (!d) return '';
     const isHidden = hidden.includes(id);
-    const editControls = dashEditMode ? `<div class="dc-edit-bar"><button class="dc-ebtn" onclick="event.stopPropagation();moveDashCard('${id}',-1)">◀</button><button class="dc-ebtn" onclick="event.stopPropagation();toggleDashHidden('${id}')">${isHidden ? '🙈' : '👁️'}</button><button class="dc-ebtn" onclick="event.stopPropagation();moveDashCard('${id}',1)">▶</button></div>` : '';
     let sub = d.sub;
     if (id === 'radio' && st.radioPlaying && st.activeMediaType === 'radio') sub = st.activeRadioName;
     if (id === 'park' && st.parkSaved) sub = st.parkDistM >= 0 ? (st.parkDistM >= 1000 ? `${(st.parkDistM / 1000).toFixed(1)} km uzakta` : `${st.parkDistM} m uzakta`) : 'Konum kayıtlı';
-    return `<div class="dash-card${isHidden ? ' passive' : ''}${id === 'tod' ? ' tod-card' : ''}" style="--dc-tint:${d.tint};--dc-ico-bg:${d.icoBg}" role="button" tabindex="0" onclick="${dashEditMode ? `toggleDashHidden('${id}')` : `openDashItem('${id}')`}">${editControls}<div class="dc-top"><div class="dc-ico">${id === 'tod' ? '<span class="tod-txt">TOD</span>' : d.ico}</div>${!dashEditMode ? '<span class="dc-go">›</span>' : ''}</div><div class="dc-bot"><div class="dc-lbl">${esc(d.lbl)}</div><div class="dc-sub">${esc(sub)}</div></div><div class="dc-wm">${id === 'tod' ? '' : d.ico}</div></div>`;
+    if (id === 'sync') sub = syncMeta.text;
+    const rightTop = dashEditMode
+      ? `<button class="dc-vis-btn${isHidden ? ' off' : ''}" onclick="event.stopPropagation();toggleDashHidden('${id}')" onpointerdown="event.stopPropagation()">${isHidden ? '🙈 Pasif' : '👁️ Aktif'}</button>`
+      : (id === 'sync'
+          ? `<span id="dcDot_sync" class="dc-live-dot${syncMeta.cls ? ' ' + syncMeta.cls : ''}"></span>`
+          : '<span class="dc-go">›</span>');
+    return `<div class="dash-card${isHidden ? ' passive' : ''}${id === 'tod' ? ' tod-card' : ''}" data-card-id="${id}" style="--dc-tint:${d.tint};--dc-ico-bg:${d.icoBg}" role="button" tabindex="0" onclick="onDashCardClick('${id}')"><div class="dc-top"><div class="dc-ico">${id === 'tod' ? '<span class="tod-txt">TOD</span>' : d.ico}</div>${rightTop}</div><div class="dc-bot"><div class="dc-lbl">${esc(d.lbl)}</div><div class="dc-sub"${id === 'sync' ? ' id="dcSub_sync"' : ''}>${esc(sub)}</div></div><div class="dc-wm">${id === 'tod' ? '' : d.ico}</div></div>`;
   }).join('');
-  box.innerHTML = `<div class="dash-grid">${cards}</div>`;
+  box.innerHTML = `${banner}<div id="dashGrid" class="dash-grid${dashEditMode ? ' editing' : ''}">${cards}</div>`;
+  initDashLongPressAndDrag();
 }
-function toggleEditDash() { dashEditMode = !dashEditMode; document.getElementById('btnEditDash')?.classList.toggle('active', dashEditMode); if (curView !== 'home') goView('home'); else renderHome(); toast(dashEditMode ? 'Düzenleme modu: 🙈 ile pasif kartları açabilirsiniz' : 'Düzen kaydedildi ✓'); }
+
+function onDashCardClick(id) {
+  if (Date.now() < (window._dashSuppressClickUntil || 0)) return;
+  if (dashEditMode) return;
+  openDashItem(id);
+}
+
+function toggleEditDash(force) {
+  const next = typeof force === 'boolean' ? force : !dashEditMode;
+  dashEditMode = next;
+  if (curView !== 'home') goView('home');
+  else renderHome();
+  toast(dashEditMode ? 'Düzenleme modu: Sürükleyip sıralayın veya Aktif/Pasif yapın' : 'Ana ekran düzeni kaydedildi ✓');
+}
+
+async function reorderDashCard(fromId, toId) {
+  if (!fromId || !toId || fromId === toId) return;
+  const { sorted } = getDashLayout();
+  const fromIdx = sorted.indexOf(fromId);
+  const toIdx = sorted.indexOf(toId);
+  if (fromIdx < 0 || toIdx < 0) return;
+  sorted.splice(fromIdx, 1);
+  sorted.splice(toIdx, 0, fromId);
+  await savePrefs({ dashOrder: JSON.stringify(sorted) });
+  renderHome();
+}
+
+function initDashLongPressAndDrag() {
+  const grid = document.getElementById('dashGrid');
+  if (!grid) return;
+  grid.addEventListener('contextmenu', e => e.preventDefault());
+
+  let holdTimer = null;
+  let activeId = null;
+  let activeCard = null;
+  let pointerId = null;
+  let startX = 0, startY = 0;
+  let dragging = false;
+  let ghost = null;
+  let hoverTargetId = null;
+
+  const getCurGrid = () => document.getElementById('dashGrid');
+
+  const cleanup = () => {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    if (ghost) { ghost.remove(); ghost = null; }
+    if (activeCard) activeCard.classList.remove('dragging');
+    getCurGrid()?.querySelectorAll('.dash-card.drop-target, .dash-card.dragging').forEach(el => {
+      el.classList.remove('drop-target', 'dragging');
+    });
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onEnd);
+    window.removeEventListener('pointercancel', onEnd);
+    dragging = false;
+    activeId = null;
+    activeCard = null;
+    pointerId = null;
+    hoverTargetId = null;
+  };
+
+  const beginDrag = (cardEl, cx, cy) => {
+    if (!cardEl || dragging) return;
+    dragging = true;
+    const rect = cardEl.getBoundingClientRect();
+    cardEl.classList.add('dragging');
+    ghost = cardEl.cloneNode(true);
+    ghost.classList.remove('dragging');
+    ghost.classList.add('dash-drag-ghost');
+    ghost.style.width = rect.width + 'px';
+    ghost.style.height = rect.height + 'px';
+    ghost.style.left = (cx - rect.width / 2) + 'px';
+    ghost.style.top = (cy - rect.height / 2) + 'px';
+    document.body.appendChild(ghost);
+  };
+
+  const onMove = (e) => {
+    if (pointerId !== null && e.pointerId !== pointerId) return;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    if (!dashEditMode) {
+      if (Math.hypot(dx, dy) > 12) cleanup();
+      return;
+    }
+    const curGrid = getCurGrid();
+    if (!dragging && Math.hypot(dx, dy) > 8) {
+      const curCard = curGrid?.querySelector(`.dash-card[data-card-id="${activeId}"]`) || activeCard;
+      activeCard = curCard;
+      beginDrag(curCard, e.clientX, e.clientY);
+    }
+    if (dragging && ghost) {
+      e.preventDefault?.();
+      const w = parseFloat(ghost.style.width) || 140;
+      const h = parseFloat(ghost.style.height) || 110;
+      ghost.style.left = (e.clientX - w / 2) + 'px';
+      ghost.style.top = (e.clientY - h / 2) + 'px';
+      const els = document.elementsFromPoint(e.clientX, e.clientY);
+      const targetCard = els.find(el => el.classList?.contains('dash-card') && el !== ghost && el.dataset.cardId !== activeId);
+      const nextTargetId = targetCard?.dataset?.cardId || null;
+      if (nextTargetId !== hoverTargetId) {
+        curGrid?.querySelectorAll('.dash-card.drop-target').forEach(el => el.classList.remove('drop-target'));
+        hoverTargetId = nextTargetId;
+        if (targetCard) targetCard.classList.add('drop-target');
+      }
+    }
+  };
+
+  const onEnd = () => {
+    const fromId = activeId;
+    const toId = hoverTargetId;
+    const wasDragging = dragging;
+    cleanup();
+    if (wasDragging) {
+      window._dashSuppressClickUntil = Date.now() + 450;
+      if (fromId && toId && fromId !== toId) reorderDashCard(fromId, toId);
+    }
+  };
+
+  grid.addEventListener('pointerdown', (e) => {
+    if (e.button && e.button !== 0) return;
+    if (e.target.closest('.dc-vis-btn')) return;
+    const card = e.target.closest('.dash-card');
+    if (!card) return;
+    cleanup();
+    activeId = card.dataset.cardId;
+    activeCard = card;
+    pointerId = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+
+    if (!dashEditMode) {
+      holdTimer = setTimeout(() => {
+        if (!activeId) return;
+        try { navigator.vibrate?.(35); } catch (err) {}
+        window._dashSuppressClickUntil = Date.now() + 600;
+        const holdCardId = activeId;
+        const hx = startX, hy = startY;
+        dashEditMode = true;
+        renderHome();
+        toast('Düzenleme modu: Kartları sürükleyin veya Aktif/Pasif yapın');
+        const newCard = getCurGrid()?.querySelector(`.dash-card[data-card-id="${holdCardId}"]`);
+        if (newCard && activeId === holdCardId) {
+          activeCard = newCard;
+          beginDrag(newCard, hx, hy);
+        }
+      }, 450);
+    }
+  });
+}
+
 async function moveDashCard(id, dir) { const { sorted } = getDashLayout(), i = sorted.indexOf(id), j = i + dir; if (i < 0 || j < 0 || j >= sorted.length) return; [sorted[i], sorted[j]] = [sorted[j], sorted[i]]; await savePrefs({ dashOrder: JSON.stringify(sorted) }); renderHome(); }
 async function toggleDashHidden(id) { const { hidden } = getDashLayout(), clean = hidden.filter(x => x !== '__init__' && x !== '__v3_plat__' && x !== '__v4_media__'), next = clean.includes(id) ? clean.filter(x => x !== id) : [...clean, id]; await savePrefs({ dashHidden: JSON.stringify(['__init__', '__v3_plat__', '__v4_media__', ...next]) }); renderHome(); }
 function openDashItem(id) {
+  if (id === 'sync') { openSyncControlModal(); return; }
   if (PLATFORM_URLS[id]) { openExternalSite(PLATFORM_URLS[id]); return; }
   if (id === 'ytm') { if (!cfgGet('ytTurbo', false)) openExternalSite('https://music.youtube.com'); else goView('ytm'); return; }
   if (id === 'yt') { if (!cfgGet('ytTurbo', false)) openExternalSite('https://m.youtube.com'); else goView('yt'); return; }
