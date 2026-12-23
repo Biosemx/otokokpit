@@ -774,7 +774,7 @@ class BridgeService : Service() {
                 MainActivity.hostExtCloser?.invoke(true)
                 mwv.pendingUiCmd = "close_app"; mwv.pendingUiCmdId = System.currentTimeMillis()
                 emitSyncEvent("phone", "aa", "media_stop", JSONObject().put("stopExt", true))
-                emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("goHome", true))
+                emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("goHome", true).put("force", true))
             }
             "eq_preset" -> {
                 eqManager.updateSettings(true, value.ifBlank { "Düz" }, null, eqManager.preampDb, eqManager.bassEnabled, eqManager.bassPct, eqManager.boostEnabled, eqManager.boostPct)

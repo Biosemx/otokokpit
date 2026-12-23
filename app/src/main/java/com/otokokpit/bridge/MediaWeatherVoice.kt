@@ -223,14 +223,14 @@ class MediaWeatherVoice(
             when (cmd) {
                 "go_home" -> {
                     MainActivity.hostExtCloser?.invoke(false)
-                    BridgeService.emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("goHome", true))
+                    BridgeService.emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("goHome", true).put("force", true))
                 }
                 "close_app" -> {
                     cancelVoiceAutoResume()
                     stopRadio()
                     MainActivity.hostExtCloser?.invoke(true)
                     BridgeService.emitSyncEvent("phone", "aa", "media_stop", JSONObject().put("stopExt", true))
-                    BridgeService.emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("goHome", true))
+                    BridgeService.emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("goHome", true).put("force", true))
                 }
                 "close_video" -> { cancelVoiceAutoResume(); MainActivity.hostExtCloser?.invoke(true) }
                 "open_speedo", "go:eq", "go:fav" -> MainActivity.hostExtCloser?.invoke(false)

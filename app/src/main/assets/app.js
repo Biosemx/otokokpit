@@ -546,6 +546,7 @@ async function syncPrefsInBackground(newVer) {
 function handleSyncEvent(ev) {
   if (!ev || !ev.kind) return;
   const p = ev.payload || {};
+  const inKadran = !_isPhoneClient && !!spOpen;
   _inSyncApply = true;
   try {
     if (ev.kind === 'tv_play') {
@@ -559,6 +560,11 @@ function handleSyncEvent(ev) {
       if (!url) return;
       if (p.audioOnly) {
         switchToAudioMedia('tv', p.id || 'tv', p.name || 'TV', 'Canlı TV (Ses)', p.logo || cached?.logo || '');
+        return;
+      }
+      if (inKadran && !p.fullscreen) {
+        // Kadran açıkken küçük ekran TV arka planda oynar, kadran kapanmaz
+        playVideoInView('tv', p.id || 'tv', p.name || 'TV', url, p.logo || cached?.logo || '', urls, false);
         return;
       }
       if (isFullPlayerOpen()) {
@@ -575,18 +581,31 @@ function handleSyncEvent(ev) {
       }
     } else if (ev.kind === 'yt_play') {
       if (_isPhoneClient || (!p.url && !p.id)) return;
-      closeSpeedo();
-      closeModal();
-      closeFullPlayer();
-      if (!cfgGet('ytTurbo', false) && p.id && window.AndroidHost?.openExternalWeb) {
+      const keepKadran = inKadran && !p.fullscreen;
+      if (!keepKadran) {
+        closeSpeedo();
+        closeModal();
+        closeFullPlayer();
+      }
+      if (!cfgGet('ytTurbo', false) && p.id && (window.AndroidHost?.openExternalWeb || window.AndroidHost?.openExternalWebBg)) {
         const watchUrl = `https://m.youtube.com/watch?v=${encodeURIComponent(p.id)}`;
         closeActiveVideo(false);
         window.onExtBgMedia({ active: true, type: 'yt', title: p.title || 'YouTube', sub: 'YouTube', playing: true, url: watchUrl, art: p.logo || '' }, true);
         if (st.radioPlaying) { st.radioPlaying = false; st.activeMediaType = 'none'; }
-        window.AndroidHost.openExternalWeb(watchUrl);
+        if (keepKadran) {
+          if (window.AndroidHost.openExternalWebBg) window.AndroidHost.openExternalWebBg(watchUrl);
+        } else if (p.fullscreen && window.AndroidHost.openExternalWebFs) {
+          window.AndroidHost.openExternalWebFs(watchUrl);
+        } else if (window.AndroidHost.openExternalWeb) {
+          window.AndroidHost.openExternalWeb(watchUrl);
+        }
         return;
       }
       if (!p.url) return;
+      if (keepKadran) {
+        playVideoInView('yt', p.id || 'yt', p.title || 'YouTube', p.url, p.logo || '', null, false);
+        return;
+      }
       if (curView !== 'yt') goView('yt');
       setTimeout(() => {
         _inSyncApply = true;
@@ -595,6 +614,10 @@ function handleSyncEvent(ev) {
       }, 80);
     } else if (ev.kind === 'local_video') {
       if (_isPhoneClient || !p.url) return;
+      if (inKadran && !p.fullscreen) {
+        playVideoInView('local', p.id || 'local', p.title || 'Video', p.url, '', null, false);
+        return;
+      }
       closeSpeedo();
       closeModal();
       closeFullPlayer();
@@ -608,10 +631,13 @@ function handleSyncEvent(ev) {
       if (_isPhoneClient || !p.url) return;
       const eType = p.type || guessExtType(p.url);
       const eTitle = p.label || defaultExtLabel(eType);
+      const keepKadran = inKadran && !p.fullscreen;
       closeActiveVideo(false);
-      closeSpeedo();
-      closeFullPlayer();
-      closeModal();
+      if (!keepKadran) {
+        closeSpeedo();
+        closeFullPlayer();
+        closeModal();
+      }
       if (st.radioPlaying || (st.activeMediaType && st.activeMediaType !== 'none')) {
         st.radioPlaying = false;
         st.activeMediaType = 'none';
@@ -629,14 +655,42 @@ function handleSyncEvent(ev) {
       setTxt('ldTitle', eTitle);
       setTxt('ldSub', defaultExtLabel(eType));
       setTxt('ldPlay', p.autoPlay !== false ? '⏸' : '▶');
-      if (window.AndroidHost?.openExternalWeb) window.AndroidHost.openExternalWeb(p.url);
-      else window.location.href = p.url;
+      if (keepKadran) {
+        if (window.AndroidHost?.openExternalWebBg) window.AndroidHost.openExternalWebBg(p.url);
+      } else if (p.fullscreen && window.AndroidHost?.openExternalWebFs) {
+        window.AndroidHost.openExternalWebFs(p.url);
+      } else if (window.AndroidHost?.openExternalWeb) {
+        window.AndroidHost.openExternalWeb(p.url);
+      } else {
+        window.location.href = p.url;
+      }
+    } else if (ev.kind === 'ext_fs') {
+      if (_isPhoneClient || !p.url) return;
+      if (p.on) {
+        const eType = p.type || guessExtType(p.url);
+        const eTitle = p.label || defaultExtLabel(eType);
+        closeActiveVideo(false);
+        closeSpeedo();
+        closeFullPlayer();
+        closeModal();
+        window.onExtBgMedia({
+          active: true,
+          type: eType,
+          title: eTitle,
+          sub: defaultExtLabel(eType),
+          playing: true,
+          url: p.url
+        }, true);
+        if (window.AndroidHost?.openExternalWebFs) window.AndroidHost.openExternalWebFs(p.url);
+        else if (window.AndroidHost?.openExternalWeb) window.AndroidHost.openExternalWeb(p.url);
+      }
     } else if (ev.kind === 'volume') {
       if (!_isPhoneClient && p.pct !== undefined && p.pct !== null) {
         applyRemoteVolume(p.pct);
       }
     } else if (ev.kind === 'return_cockpit') {
       if (_isPhoneClient) return;
+      if (inKadran && !p.force) return;
       if (p.goHome) window.kralGoHomeFromHost();
     } else if (ev.kind === 'media_stop') {
       if (p.stopExt) {
@@ -697,11 +751,20 @@ function handleSyncEvent(ev) {
         }
         syncVideoPlayUi();
       } else if (act === 'fs_on') {
-        setVideoFullscreen(true);
+        if (inKadran && activeVideoSource) {
+          closeSpeedo();
+          closeModal();
+          const wantView = activeVideoSource.type === 'local' ? 'media' : activeVideoSource.type;
+          if (curView !== wantView) goView(wantView);
+          attachActiveVideoToCurrentSlot();
+          setTimeout(() => setVideoFullscreen(true), 60);
+        } else {
+          setVideoFullscreen(true);
+        }
       } else if (act === 'fs_off') {
         setVideoFullscreen(false);
       } else if (act === 'fs_toggle') {
-        toggleVideoFullscreen();
+        if (!inKadran) toggleVideoFullscreen();
       } else if (act === 'audio_only') {
         closeActiveVideo(false);
       } else if (act === 'seek') {
@@ -711,6 +774,7 @@ function handleSyncEvent(ev) {
     } else if (ev.kind === 'obd_cmd') {
       const act = p.action || '';
       if (act === 'open_getz') {
+        if (inKadran) return;
         closeSpeedo();
         closeFullPlayer();
         closeModal();
@@ -2009,6 +2073,7 @@ function syncVideoSlotClasses(slotId, type) {
   restoreStaticArtIfNeeded(st);
 }
 function getVideoSlot(type) {
+  if (spOpen) return document.getElementById('videoParking');
   if (isFullPlayerOpen()) {
     const fpArt = document.getElementById('fpArt');
     if (fpArt) return fpArt;
@@ -3087,15 +3152,16 @@ function loadGaugeConfigs(preferRemote = false) {
 function saveGaugeConfigs(persistRemote = true) { const str = JSON.stringify(gaugeCfgs); localStorage.setItem('kral_gauge_cfg_v2', str); localStorage.setItem('kral_sp_mode', String(spMode)); if (persistRemote && typeof eSet === 'function') eSet('gaugeCfgV2', str); }
 
 function initIdleToSpeedo() {
-  const IDLE_MS = 60000;
+  const DEFAULT_IDLE_MS = 60000;
+  let activeWaitMs = DEFAULT_IDLE_MS;
   let lastTouchMs = Date.now();
   const schedule = (waitMs) => {
     clearTimeout(idleSpeedoTimer);
     if (spOpen) return;
     idleSpeedoTimer = setTimeout(() => {
       const elapsed = Date.now() - lastTouchMs;
-      if (elapsed < IDLE_MS - 50) {
-        schedule(IDLE_MS - elapsed);
+      if (elapsed < activeWaitMs - 50) {
+        schedule(activeWaitMs - elapsed);
         return;
       }
       const voiceBusy = st.voiceState === 'preparing' || st.voiceState === 'listening' || st.voiceState === 'processing';
@@ -3114,14 +3180,15 @@ function initIdleToSpeedo() {
       }
     }, Math.max(1000, waitMs));
   };
-  const reset = () => {
+  const reset = (customMs) => {
+    if (typeof customMs === 'number' && customMs >= 1000) activeWaitMs = customMs;
     lastTouchMs = Date.now();
-    schedule(IDLE_MS);
+    schedule(activeWaitMs);
   };
-  ['pointerdown', 'touchstart', 'pointermove', 'keydown'].forEach(ev => document.addEventListener(ev, reset, { passive: true, capture: true }));
-  document.addEventListener('scroll', reset, { passive: true, capture: true });
+  ['pointerdown', 'touchstart', 'pointermove', 'keydown'].forEach(ev => document.addEventListener(ev, () => reset(), { passive: true, capture: true }));
+  document.addEventListener('scroll', () => reset(), { passive: true, capture: true });
   window._resetIdleToSpeedo = reset;
-  reset();
+  reset(DEFAULT_IDLE_MS);
 }
 
 function resetSpeedoHudTimer() {
@@ -3191,8 +3258,7 @@ function closeSpeedo() {
   document.body.classList.remove('speedo-active');
   closeGaugeCustom();
   closeEngineSound();
-  if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
-  if (wasOpen && _isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'close_speedo' });
+  if (window._resetIdleToSpeedo) window._resetIdleToSpeedo(wasOpen ? 90000 : undefined);
 }
 
 function resetTripStats(btn) {

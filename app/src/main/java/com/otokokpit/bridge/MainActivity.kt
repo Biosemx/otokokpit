@@ -1067,16 +1067,33 @@ class MainActivity : Activity() {
         extHomeBtn.layoutParams = lp
     }
 
+    private var lastSyncedExtFsState: Boolean? = null
+    private var lastSyncedExtFsUrl = ""
+
     private fun setExtFullscreenState(isFs: Boolean) {
         extFullscreen = isFs
         try { extWebView.evaluateJavascript("window.__kralNativeFs=${if (isFs) "true" else "false"};", null) } catch (_: Exception) {}
+        val curUrl = extWebView.url ?: lastExtUrl
+        if (extVisible && curUrl.startsWith("http") && BridgeService.aaAutoSyncEnabled && BridgeService.isAaConnected()) {
+            if (lastSyncedExtFsState != isFs || (isFs && lastSyncedExtFsUrl != curUrl)) {
+                lastSyncedExtFsState = isFs
+                lastSyncedExtFsUrl = curUrl
+                val payload = JSONObject().apply {
+                    put("on", isFs)
+                    put("url", curUrl)
+                    put("type", BridgeService.guessExtType(curUrl))
+                    put("label", extWebView.title ?: "")
+                }
+                BridgeService.emitSyncEvent("phone", "aa", "ext_fs", payload)
+            }
+        }
         mainHandler.removeCallbacks(extHomeHideRunnable)
         if (!::extHomeBtn.isInitialized) return
         if (!extVisible) {
             extHomeBtn.visibility = View.GONE
             return
         }
-        positionExtHomeBtn(extWebView.url ?: lastExtUrl, isFs)
+        positionExtHomeBtn(curUrl, isFs)
         extHomeBtn.animate().cancel()
         extHomeBtn.alpha = 1f
         if (isFs) {
@@ -1169,6 +1186,8 @@ class MainActivity : Activity() {
             mainHandler.removeCallbacks(extHomeHideRunnable)
             if (extFullscreen) exitExtFullscreen()
             extVisible = false
+            lastSyncedExtFsState = null
+            lastSyncedExtFsUrl = ""
             extHomeBtn.visibility = View.GONE
             extWebView.visibility = View.INVISIBLE
             webView.bringToFront()
@@ -1186,6 +1205,8 @@ class MainActivity : Activity() {
             if (extFullscreen) exitExtFullscreen()
             extBgActive = false
             extVisible = false
+            lastSyncedExtFsState = null
+            lastSyncedExtFsUrl = ""
             lastExtMediaJson = "{\"active\":false}"
             BridgeService.updateExtMedia("phone", lastExtMediaJson)
             lastExtUrl = ""
