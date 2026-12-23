@@ -244,7 +244,7 @@ class BridgeService : Service() {
         startForegroundCompat("KRAL hazır")
         diagLogger.write("SERVİS", "KRAL arka plan servisi başlatıldı")
 
-        aiBrain = AiBrain(prefs)
+        aiBrain = AiBrain(prefs, java.io.File(cacheDir, "tts_cache"))
         radioDir = RadioDirectory(prefs)
         radioStationsSnapshot = radioDir.stations
         tvDir = TvDirectory(prefs)

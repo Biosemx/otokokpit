@@ -667,7 +667,7 @@ async function renderSetBody() {
     const sObj = AI_TTS_STYLES.find(s => s.id === curStyle) || AI_TTS_STYLES[0];
     const spObj = AI_TTS_SPEEDS.find(s => s.id === curSpeed) || AI_TTS_SPEEDS[1];
     const filteredVoices = AI_TTS_VOICES.filter(v => gFilter === 'all' || v.g === gFilter);
-    const sampleTxt = window._aiVoiceSample || 'Merhaba kaptan! Ben KRAL sesli asistanın, yolun açık olsun.';
+    const sampleTxt = window._aiVoiceSample || 'Ben KRAL sesli asistanın, sana nasıl yardımcı olabilirim?';
     const hasGemKey = !!(prefs.aiKey || '').trim() && (prefs.aiProvider === 'gemini' || !prefs.aiProvider || prefs.aiProvider === 'auto');
     const stTxt = window._aiVoiceLastStatus || (hasGemKey || curModel === 'local'
       ? 'Hazır — herhangi bir sesin ▶ butonuna basıp canlı dinleyin'
@@ -682,7 +682,7 @@ async function renderSetBody() {
             '<div class="vs-sum-sub">' + esc(mObj.lbl) + ' • ' + esc(spObj.lbl) + ' • ' + esc(vObj.desc) + '</div>' +
           '</div>' +
           '<div style="display:flex;gap:6px;flex-shrink:0">' +
-            '<button class="vs-stop-btn" title="Durdur" onclick="stopAiVoicePreview()">⏹</button>' +
+            '<button class="vs-stop-btn" title="Durdur" onclick="stopAiVoicePreview()">■</button>' +
             '<button class="p-btn" style="padding:8px 14px" onclick="previewAiVoice(this.dataset.v)" data-v="' + esc(vObj.id) + '">🔊 Dinle</button>' +
           '</div>' +
         '</div>' +
@@ -1230,12 +1230,12 @@ function stopAiVoicePoll() {
 async function stopAiVoicePreview() {
   stopAiVoicePoll();
   try { await fetch('/api/ai/voice/stop'); } catch (e) {}
-  applyAiVoiceStatusUi('⏹ Önizleme durduruldu', 'idle');
+  applyAiVoiceStatusUi('■ Önizleme durduruldu', 'idle');
 }
 
 async function previewAiVoice(voiceId) {
   stopAiVoicePoll();
-  const sample = ((document.getElementById('aiSampleIn') || {}).value || window._aiVoiceSample || 'Merhaba kaptan! Ben KRAL sesli asistanın, yolun açık olsun.').trim();
+  const sample = ((document.getElementById('aiSampleIn') || {}).value || window._aiVoiceSample || 'Ben KRAL sesli asistanın, sana nasıl yardımcı olabilirim?').trim();
   window._aiVoiceSample = sample;
   const liveCustom = document.getElementById('aiStyleCustomIn');
   const styleCustom = liveCustom ? liveCustom.value.trim() : (prefs.aiVoiceStyleCustom || '');

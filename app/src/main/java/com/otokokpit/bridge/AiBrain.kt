@@ -13,7 +13,10 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.CopyOnWriteArrayList
 
-class AiBrain(private val prefs: SharedPreferences) {
+class AiBrain(
+    private val prefs: SharedPreferences,
+    private val ttsCacheDir: java.io.File? = null
+) {
 
     data class AiResult(
         val action: String,
@@ -25,6 +28,9 @@ class AiBrain(private val prefs: SharedPreferences) {
 
     private val history = CopyOnWriteArrayList<Pair<String, String>>()
     private val modelCooldownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val ttsMemCache = object : LinkedHashMap<String, Pair<ByteArray, Int>>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<ByteArray, Int>>?): Boolean = size > 24
+    }
     @Volatile var isNaturalSpeaking = false
     @Volatile var lastError = ""
     @Volatile var lastTtsStatus = ""
@@ -292,6 +298,60 @@ SADECE şu JSON formatında yanıt ver:
         return null
     }
 
+    private fun ttsCacheKey(model: String, voice: String, stylePrompt: String, text: String): String {
+        val raw = "$model|$voice|$stylePrompt|${text.trim()}"
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        return md.digest(raw.toByteArray(Charsets.UTF_8)).take(16).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun readCachedPcm(key: String): Pair<ByteArray, Int>? {
+        synchronized(ttsMemCache) {
+            ttsMemCache[key]?.let { return it }
+        }
+        val dir = ttsCacheDir ?: return null
+        return try {
+            val f = java.io.File(dir, "$key.pcm")
+            if (!f.exists() || f.length() < 108) return null
+            val all = f.readBytes()
+            val sr = leInt32(all, 0)
+            if (sr !in 8000..48000) return null
+            val pcm = all.copyOfRange(4, all.size)
+            val pair = Pair(pcm, sr)
+            synchronized(ttsMemCache) { ttsMemCache[key] = pair }
+            pair
+        } catch (_: Exception) { null }
+    }
+
+    private fun writeCachedPcm(key: String, pcm: ByteArray, sampleRate: Int) {
+        if (pcm.size < 100 || pcm.size > 4_000_000) return
+        val pair = Pair(pcm, sampleRate)
+        synchronized(ttsMemCache) { ttsMemCache[key] = pair }
+        val dir = ttsCacheDir ?: return
+        try {
+            if (!dir.exists()) dir.mkdirs()
+            val f = java.io.File(dir, "$key.pcm")
+            val out = ByteArray(4 + pcm.size)
+            out[0] = (sampleRate and 0xFF).toByte()
+            out[1] = ((sampleRate ushr 8) and 0xFF).toByte()
+            out[2] = ((sampleRate ushr 16) and 0xFF).toByte()
+            out[3] = ((sampleRate ushr 24) and 0xFF).toByte()
+            System.arraycopy(pcm, 0, out, 4, pcm.size)
+            f.writeBytes(out)
+            val files = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: return
+            if (files.size > 60) files.drop(60).forEach { try { it.delete() } catch (_: Exception) {} }
+        } catch (_: Exception) {}
+    }
+
+    private fun cooldownMsForError(raw: String): Long {
+        val low = raw.lowercase()
+        return when {
+            low.contains("429") && (low.contains("quota") || low.contains("billing") || low.contains("limit: 0")) -> 90_000L
+            low.contains("429") -> 20_000L
+            low.contains("404") -> 300_000L
+            else -> 0L
+        }
+    }
+
     fun speakWithGeminiNatural(
         text: String,
         overrideModel: String? = null,
@@ -340,18 +400,46 @@ SADECE şu JSON formatında yanıt ver:
         ttsModels.add("gemini-3.8-flash-tts")
         ttsModels.add("gemini-2.5-flash-preview-tts")
 
+        stopRequested = false
+
+        // 0) Instant zero-quota replay from memory/disk cache for identical voice+model+style+text
+        val primaryCacheKey = if (explicitModel) ttsCacheKey(cleanChosen, voiceName, stylePrompt, text) else null
+        if (primaryCacheKey != null) {
+            readCachedPcm(primaryCacheKey)?.let { (pcm, sr) ->
+                lastTtsStatus = "⚡ Önbellekten anında çalındı ($cleanChosen • $voiceName)"
+                lastTtsLevel = "ok"
+                lastError = ""
+                playPcm(pcm, sr)
+                return true
+            }
+        } else {
+            for (m in ttsModels) {
+                val ck = ttsCacheKey(m, voiceName, stylePrompt, text)
+                readCachedPcm(ck)?.let { (pcm, sr) ->
+                    lastTtsStatus = "⚡ Önbellekten anında çalındı ($m • $voiceName)"
+                    lastTtsLevel = "ok"
+                    lastError = ""
+                    playPcm(pcm, sr)
+                    return true
+                }
+            }
+        }
+
+        val reqTimeoutMs = if (isPreview) 7500 else 11000
+
         fun trySingleModel(model: String): Pair<ByteArray, String>? {
             // 1) For Gemini 3.8 models, prefer the v1beta Interactions API so speech_metadata.style is never read aloud.
             if (model.startsWith("gemini-3.8") || model.startsWith("gemini-3.1")) {
                 try {
-                    val audio = tryGeminiInteractionsTts(key, model, text, voiceName, stylePrompt)
+                    val audio = tryGeminiInteractionsTts(key, model, text, voiceName, stylePrompt, reqTimeoutMs)
                     if (audio != null) return audio
                 } catch (e: Exception) {
                     val raw = e.message ?: "Hata"
                     val formatted = formatTtsError(model, raw)
                     lastError = formatted
-                    if (isQuotaError(raw)) {
-                        modelCooldownUntil[model] = System.currentTimeMillis() + 60_000L
+                    val cd = cooldownMsForError(raw)
+                    if (cd > 0) {
+                        modelCooldownUntil[model] = System.currentTimeMillis() + cd
                         throw RuntimeException(formatted)
                     }
                     if (isAuthOrMissingError(raw)) {
@@ -365,19 +453,16 @@ SADECE şu JSON formatında yanıt ver:
             for (useMeta in metaModes) {
                 if (stopRequested) return null
                 try {
-                    val audio = tryGeminiGenerateContentTts(key, model, text, voiceName, if (useMeta) stylePrompt else null)
+                    val audio = tryGeminiGenerateContentTts(key, model, text, voiceName, if (useMeta) stylePrompt else null, reqTimeoutMs)
                     if (audio != null) return audio
                     break
                 } catch (e: Exception) {
                     val raw = e.message ?: "Hata"
                     val formatted = formatTtsError(model, raw)
                     lastError = formatted
-                    if (isQuotaError(raw)) {
-                        modelCooldownUntil[model] = System.currentTimeMillis() + 60_000L
-                        throw RuntimeException(formatted)
-                    }
-                    if (raw.contains("404")) {
-                        modelCooldownUntil[model] = System.currentTimeMillis() + 300_000L
+                    val cd = cooldownMsForError(raw)
+                    if (cd > 0) {
+                        modelCooldownUntil[model] = System.currentTimeMillis() + cd
                         throw RuntimeException(formatted)
                     }
                     if (!raw.contains("400") || !useMeta) throw RuntimeException(formatted)
@@ -386,30 +471,37 @@ SADECE şu JSON formatında yanıt ver:
             return null
         }
 
-        stopRequested = false
         var firstFailure = ""
+        var sawQuota = false
+        var saw404 = false
         var triedAny = false
+        var netAttempts = 0
+        val maxNetAttempts = if (isPreview) 2 else 3
         val triedSet = HashSet<String>()
 
         fun attemptList(models: Collection<String>): Boolean {
             for (model in models) {
-                if (stopRequested) return false
+                if (stopRequested || netAttempts >= maxNetAttempts) return false
                 if (!triedSet.add(model)) continue
                 val cooldown = modelCooldownUntil[model] ?: 0L
                 val isSelectedExplicit = explicitModel && model == cleanChosen
                 if (cooldown > System.currentTimeMillis() && !(isPreview && isSelectedExplicit)) {
-                    if (firstFailure.isEmpty()) firstFailure = "$model geçici kota beklemesinde (HTTP 429)"
+                    val leftSec = ((cooldown - System.currentTimeMillis()) / 1000L).coerceAtLeast(1L)
+                    if (firstFailure.isEmpty()) firstFailure = "$model kota/hız limiti beklemesinde (${leftSec} sn)"
+                    sawQuota = true
                     continue
                 }
                 triedAny = true
+                netAttempts++
                 try {
                     val audio = trySingleModel(model)
                     if (audio != null) {
                         val (pcm, sampleRate) = extractPcm(audio.first, audio.second)
                         if (pcm.size >= 100) {
                             modelCooldownUntil.remove(model)
+                            writeCachedPcm(ttsCacheKey(model, voiceName, stylePrompt, text), pcm, sampleRate)
                             if (!explicitModel) cachedTtsModel = model
-                            if (firstFailure.isNotEmpty() && (isSelectedExplicit.not())) {
+                            if (firstFailure.isNotEmpty() && !isSelectedExplicit) {
                                 lastTtsStatus = "⚠️ $firstFailure → $model ($voiceName) ile çalındı"
                                 lastTtsLevel = "warn"
                             } else {
@@ -424,19 +516,23 @@ SADECE şu JSON formatında yanıt ver:
                 } catch (e: Exception) {
                     val msg = e.message ?: "$model hatası"
                     if (firstFailure.isEmpty()) firstFailure = msg
+                    if (msg.contains("429") || msg.contains("kota") || msg.contains("hız limiti")) sawQuota = true
+                    if (msg.contains("404")) saw404 = true
                     if (msg.contains("API anahtarı geçersiz") || msg.contains("401")) {
                         lastTtsStatus = "❌ $msg"
                         lastTtsLevel = "err"
                         return false
                     }
+                    // If we hit 429 on preview with an explicit model, fail fast after max 1 fallback
+                    if (isPreview && sawQuota && netAttempts >= 2) return false
                 }
             }
             return false
         }
 
         if (attemptList(ttsModels)) return true
-        // Lazy discovery only if built-in candidates failed and not stopped/auth-errored
-        if (!stopRequested && !lastTtsStatus.contains("401")) {
+        // Lazy discovery ONLY on 404 (missing model), never waste seconds scanning on HTTP 429 quota/rate limits
+        if (!stopRequested && saw404 && !sawQuota && !lastTtsStatus.contains("401")) {
             val extra = discoverGeminiModels(key, true).take(2)
             if (extra.isNotEmpty() && attemptList(extra)) return true
         }
@@ -456,7 +552,8 @@ SADECE şu JSON formatında yanıt ver:
         model: String,
         text: String,
         voiceName: String,
-        stylePrompt: String
+        stylePrompt: String,
+        timeoutMs: Int = 11000
     ): Pair<ByteArray, String>? {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/interactions")
         val contentObj = JSONObject().apply {
@@ -480,7 +577,7 @@ SADECE şu JSON formatında yanıt ver:
                 put("speech_config", JSONArray().put(JSONObject().put("voice", voiceName)))
             })
         }
-        val resp = postJson(url, body.toString(), null, 11000, mapOf("x-goog-api-key" to key))
+        val resp = postJson(url, body.toString(), null, timeoutMs, mapOf("x-goog-api-key" to key))
         val root = JSONObject(resp)
         var b64 = ""
         var mime = "audio/wav"
@@ -528,7 +625,8 @@ SADECE şu JSON formatında yanıt ver:
         model: String,
         text: String,
         voiceName: String,
-        stylePrompt: String?
+        stylePrompt: String?,
+        timeoutMs: Int = 11000
     ): Pair<ByteArray, String>? {
         val encKey = URLEncoder.encode(key, "UTF-8")
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$encKey")
@@ -551,7 +649,7 @@ SADECE şu JSON formatında yanıt ver:
                 })
             })
         }
-        val resp = postJson(url, body.toString(), null, 11000)
+        val resp = postJson(url, body.toString(), null, timeoutMs)
         val parts = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
             .getJSONObject("content").getJSONArray("parts")
         var b64 = ""

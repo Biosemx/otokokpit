@@ -353,7 +353,7 @@ class MediaWeatherVoice(
         try { tts?.stop() } catch (_: Exception) {}
         try { aiBrain.stopNaturalSpeaking() } catch (_: Exception) {}
         speakingActive.set(false)
-        aiBrain.lastTtsStatus = "⏹ Önizleme durduruldu"
+        aiBrain.lastTtsStatus = "■ Önizleme durduruldu"
         aiBrain.lastTtsLevel = "idle"
     }
 
@@ -365,7 +365,7 @@ class MediaWeatherVoice(
         styleCustom: String?,
         speed: String?
     ): JSONObject {
-        val sample = text.trim().ifEmpty { "Merhaba kaptan! Ben KRAL sesli asistanın, yolun açık olsun." }
+        val sample = text.trim().ifEmpty { "Ben KRAL sesli asistanın, sana nasıl yardımcı olabilirim?" }
         val effVoice = voice?.takeIf { it.isNotBlank() } ?: (prefs.getString("ai_voice_name", "Sulafat") ?: "Sulafat")
         val effModel = model?.takeIf { it.isNotBlank() } ?: (prefs.getString("ai_tts_model", "auto") ?: "auto")
         val myToken = System.nanoTime()
