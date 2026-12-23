@@ -15,6 +15,7 @@ const SET_TITLES = {
   aa: 'Android Auto',
   nav_park: 'Navigasyon ve park',
   ai_llm: 'Yapay zekâ',
+  ai_voices: 'Ses, Model ve Konuşma Tarzı',
   ai_voice_pkg: 'Yerel ses paketi (isteğe bağlı)',
   ai_keys: 'Uyandırma, Mikrofon ve Tuş',
   ai_greet: 'Karşılama ve Kişiselleştirme',
@@ -50,7 +51,7 @@ const SET_PARENTS = {
   ui: 'menu', drive: 'menu', ai: 'menu', media: 'menu', home_cfg: 'menu', yt_cfg: 'menu', system: 'menu', repair_root: 'menu',
   bg_studio: 'ui', ch_size: 'ui', aa: 'ui',
   nav_park: 'drive',
-  ai_llm: 'ai', ai_voice_pkg: 'ai', ai_keys: 'ai', ai_greet: 'ai',
+  ai_llm: 'ai', ai_voices: 'ai_llm', ai_voice_pkg: 'ai', ai_keys: 'ai', ai_greet: 'ai',
   eq: 'media', pb_ctrl: 'media', media_eng: 'media', vid_cfg: 'media',
   rwff_tap: 'pb_ctrl', rwff_hold: 'pb_ctrl', prevnext_hold: 'pb_ctrl', vid_ctrl: 'pb_ctrl',
   vid_audio: 'vid_cfg',
@@ -629,16 +630,20 @@ async function renderSetBody() {
       selHtml('Harita ve navigasyon uygulaması', 'Seçili: ' + curN, curN, "pickList('Harita ve navigasyon uygulaması'," + JSON.stringify(navApps).replace(/"/g, '&quot;') + ",prefs.navApp||'auto',v=>savePrefs({navApp:v}).then(renderSetBody))") +
       togHtml('Arabam nerede? (park yerini kaydet)', 'Android Auto kapanınca arabanın yeri yalnızca bu telefonda kaydedilir.', prefs.autoPark !== false, "savePrefs({autoPark:" + (prefs.autoPark === false) + "}).then(renderSetBody)");
   } else if (curSetTab === 'ai') {
+    const vSum = getAiVoiceSummary();
     b.innerHTML =
       togHtml('KRAL Asistan', 'Mikrofon düğmesi asistanı açar. Komutları KRAL kendi anlar ve yapar, kendi sesiyle konuşur', eGet('kralAsistOn', true), "eSet('kralAsistOn',!eGet('kralAsistOn',true)).then(renderSetBody)") +
       setCardHtml('🤖', 'Yapay zekâ', 'Gemini ya da başka bir servis ile internetten canlı bilgi getirme', 'rgba(217,119,6,0.18)', 'rgba(217,119,6,0.28)', "openSetSection('ai_llm')") +
+      setCardHtml('🎭', 'Ses, Model ve Konuşma Tarzı', vSum, 'rgba(226,196,122,0.18)', 'rgba(226,196,122,0.34)', "openSetSection('ai_voices')") +
       setCardHtml('📦', 'Yerel ses paketi (isteğe bağlı)', 'Varsayılan Gemini Doğal Ses\'tir; çevrimdışı doğal ses paketi', 'rgba(16,185,129,0.16)', 'rgba(16,185,129,0.26)', "openSetSection('ai_voice_pkg')") +
       setCardHtml('🎙️', 'Uyandırma, Mikrofon ve Tuş', 'Asistan adı, sesle uyandırma, mikrofon ve direksiyon tuşu', 'rgba(14,165,233,0.16)', 'rgba(14,165,233,0.26)', "openSetSection('ai_keys')") +
       setCardHtml('👋', 'Karşılama ve Kişiselleştirme', 'Adınız ve araca bağlanınca karşılama mesajı', 'rgba(217,180,91,0.16)', 'rgba(217,180,91,0.26)', "openSetSection('ai_greet')");
   } else if (curSetTab === 'ai_llm') {
+    const vSum = getAiVoiceSummary();
     b.innerHTML =
       togHtml('Canlı sohbet', 'Gemini anahtarıyla: gerçek zamanlı doğal konuş, KRAL tüm bölümleri yönetsin', prefs.aiNaturalVoice !== false, "savePrefs({aiNaturalVoice:" + (prefs.aiNaturalVoice === false) + "}).then(renderSetBody)") +
       '<div class="set-card"><h4>API anahtarı</h4><div style="display:flex;gap:8px"><input id="sKey" class="inp" value="' + esc(prefs.aiKey) + '" placeholder="Gemini (AQ. / AIza), Groq (gsk_...)"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
+      setCardHtml('🎭', 'Ses, Model ve Konuşma Tarzı', vSum + ' — tıklayıp 30 insanımsı ses arasından seç & dinle', 'rgba(226,196,122,0.18)', 'rgba(226,196,122,0.34)', "openSetSection('ai_voices')") +
       setCardHtml('🔗', 'Google AI Studio — API Anahtarı Al', 'Tıklayarak aistudio.google.com/apikey sayfasını aç', 'rgba(59,130,246,0.14)', 'rgba(59,130,246,0.22)', "openAiStudioLink()") +
       '<div class="set-card"><h4>Yapay zekâ sunucu adresi</h4><div style="display:flex;gap:8px"><input id="sUrl" class="inp" value="' + esc(prefs.aiCustomUrl) + '" placeholder="Örn. 192.168.1.20 (Ollama) ya da http://"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
       '<div class="set-card"><h4>Model</h4><div style="display:flex;gap:8px"><input id="sMod" class="inp" value="' + esc(prefs.aiModel) + '" placeholder="Boş: otomatik seçilir"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
@@ -650,6 +655,86 @@ async function renderSetBody() {
       togHtml('Araç mikrofonunu kullan', 'Komutlar Bluetooth ile araç mikrofonundan dinlenir.', eGet('btMic', false), "eSet('btMic',!eGet('btMic',false)).then(renderSetBody)") +
       togHtml('Rotayı başlatmadan önce sor', 'Asistan adresi tekrar eder, "evet" demeni bekler', eGet('askBeforeNav', false), "eSet('askBeforeNav',!eGet('askBeforeNav',false)).then(renderSetBody)") +
       togHtml('Uzun yolda mola önerisi', 'Araca bağlıyken her 2 saatte bir sesli mola ve rota önerir', prefs.longDriveWarn || false, "savePrefs({longDriveWarn:" + (!prefs.longDriveWarn) + "}).then(renderSetBody)");
+  } else if (curSetTab === 'ai_voices') {
+    const curModel = prefs.aiTtsModel || 'auto';
+    const curVoice = prefs.aiVoiceName || 'Sulafat';
+    const curStyle = prefs.aiVoiceStyle || 'natural';
+    const curSpeed = prefs.aiVoiceSpeed || 'normal';
+    const curCustom = prefs.aiVoiceStyleCustom || '';
+    const gFilter = window._aiVoiceGenderFilter || 'all';
+    const vObj = AI_TTS_VOICES.find(v => v.id === curVoice) || AI_TTS_VOICES[0];
+    const mObj = AI_TTS_MODELS.find(m => m.id === curModel) || AI_TTS_MODELS[0];
+    const sObj = AI_TTS_STYLES.find(s => s.id === curStyle) || AI_TTS_STYLES[0];
+    const spObj = AI_TTS_SPEEDS.find(s => s.id === curSpeed) || AI_TTS_SPEEDS[1];
+    const filteredVoices = AI_TTS_VOICES.filter(v => gFilter === 'all' || v.g === gFilter);
+    const sampleTxt = window._aiVoiceSample || 'Merhaba kaptan! Ben KRAL sesli asistanın, yolun açık olsun.';
+    const stTxt = window._aiVoiceLastStatus || 'Hazır — herhangi bir sesin ▶ butonuna basıp canlı dinleyin';
+
+    b.innerHTML =
+      '<div class="vs-summary">' +
+        '<div class="vs-sum-top">' +
+          '<div style="min-width:0">' +
+            '<div class="vs-sum-title">' + (vObj.g === 'f' ? '👩 ' : '👨 ') + esc(vObj.id) + (vObj.star ? ' ★' : '') + ' • ' + esc(sObj.lbl) + '</div>' +
+            '<div class="vs-sum-sub">' + esc(mObj.lbl) + ' • ' + esc(spObj.lbl) + ' • ' + esc(vObj.desc) + '</div>' +
+          '</div>' +
+          '<button class="p-btn" style="flex-shrink:0;padding:8px 14px" onclick="previewAiVoice(\'' + esc(vObj.id) + '\')">🔊 Dinle</button>' +
+        '</div>' +
+        '<div id="vsStatusBar" class="vs-status">' + esc(stTxt) + '</div>' +
+      '</div>' +
+
+      '<div class="vs-sec-lbl">🧠 Ses Motoru / Modeli</div>' +
+      '<div class="vs-model-list">' +
+        AI_TTS_MODELS.map(m =>
+          '<div class="vs-model-card' + (curModel === m.id ? ' sel' : '') + '" onclick="savePrefs({aiTtsModel:\'' + m.id + '\'}).then(()=>{toast(\'Model: ' + m.lbl + ' ✓\');renderSetBody()})">' +
+            '<div style="min-width:0">' +
+              '<div class="vs-m-name">' + esc(m.lbl) + (m.badge ? '<span class="vs-badge ' + (m.bCls || '') + '">' + esc(m.badge) + '</span>' : '') + '</div>' +
+              '<div class="vs-m-sub">' + esc(m.sub) + '</div>' +
+            '</div>' +
+            '<div class="vs-radio"></div>' +
+          '</div>'
+        ).join('') +
+      '</div>' +
+
+      '<div class="vs-sec-lbl">🗣️ Ses & Cinsiyet Seçimi (30 Doğal Ses)</div>' +
+      '<div class="vs-gender-row">' +
+        '<button class="chip' + (gFilter === 'all' ? ' on' : '') + '" onclick="window._aiVoiceGenderFilter=\'all\';renderSetBody()">Tümü (30)</button>' +
+        '<button class="chip' + (gFilter === 'f' ? ' on' : '') + '" onclick="window._aiVoiceGenderFilter=\'f\';renderSetBody()">👩 Kadın (14)</button>' +
+        '<button class="chip' + (gFilter === 'm' ? ' on' : '') + '" onclick="window._aiVoiceGenderFilter=\'m\';renderSetBody()">👨 Erkek (16)</button>' +
+      '</div>' +
+      '<div class="vs-voice-grid">' +
+        filteredVoices.map(v =>
+          '<div class="vs-voice-card' + (curVoice === v.id ? ' sel' : '') + '" onclick="savePrefs({aiVoiceName:\'' + v.id + '\',aiNaturalVoice:true}).then(()=>{toast(\'Ses: ' + v.id + ' ✓\');renderSetBody()})">' +
+            '<div class="vs-v-top">' +
+              '<div style="min-width:0">' +
+                '<div class="vs-v-name">' + esc(v.id) + (v.star ? ' <span style="color:#FEBC11">★</span>' : '') + '</div>' +
+                '<div class="vs-v-gender ' + v.g + '">' + (v.g === 'f' ? 'Kadın' : 'Erkek') + ' • ' + esc(v.tag) + '</div>' +
+              '</div>' +
+              '<button class="vs-play-btn" title="Dinle" onclick="event.stopPropagation();previewAiVoice(\'' + v.id + '\')">▶</button>' +
+            '</div>' +
+            '<div class="vs-v-desc">' + esc(v.desc) + '</div>' +
+          '</div>'
+        ).join('') +
+      '</div>' +
+
+      '<div class="vs-sec-lbl">🎭 Konuşma Tarzı & Duygu</div>' +
+      '<div class="vs-chip-grid">' +
+        AI_TTS_STYLES.map(s =>
+          '<button class="chip' + (curStyle === s.id ? ' on' : '') + '" onclick="savePrefs({aiVoiceStyle:\'' + s.id + '\'}).then(()=>{toast(\'Tarz: ' + s.lbl + ' ✓\');renderSetBody()})">' + esc(s.ico + ' ' + s.lbl) + '</button>'
+        ).join('') +
+      '</div>' +
+      (curStyle === 'custom'
+        ? '<div class="set-card"><h4>Özel konuşma tarzı tarifi</h4><div style="display:flex;gap:8px"><input id="aiStyleCustomIn" class="inp" value="' + esc(curCustom) + '" placeholder="Örn. samimi, hafif esprili, radyo sunucusu gibi"><button class="p-btn" onclick="saveAiVoiceCustom()">✓</button></div></div>'
+        : '') +
+
+      '<div class="vs-sec-lbl">⏱️ Konuşma Hızı / Tempo</div>' +
+      '<div class="vs-chip-grid">' +
+        AI_TTS_SPEEDS.map(sp =>
+          '<button class="chip' + (curSpeed === sp.id ? ' on' : '') + '" onclick="savePrefs({aiVoiceSpeed:\'' + sp.id + '\'}).then(()=>{toast(\'Hız: ' + sp.lbl + ' ✓\');renderSetBody()})">' + esc(sp.lbl) + '</button>'
+        ).join('') +
+      '</div>' +
+
+      '<div class="set-card"><h4>🔊 Test cümlesi & canlı önizleme</h4><div style="display:flex;gap:8px"><input id="aiSampleIn" class="inp" value="' + esc(sampleTxt) + '" oninput="window._aiVoiceSample=this.value" placeholder="Önizlenecek cümle..."><button class="p-btn" onclick="previewAiVoice(\'' + esc(curVoice) + '\')">Dinle</button></div></div>';
+    refreshAiVoiceStatus(false);
   } else if (curSetTab === 'ai_voice_pkg') {
     const rep = await fetch('/api/repair/status').then(r => r.json());
     b.innerHTML =
@@ -988,3 +1073,123 @@ async function importBackup() {
     await loadPrefs(); window._extCfg = null; applyRuntimeCfg(); toast('Yedek geri yüklendi ✓');
   } catch (e) { toast('Geçersiz yedek metni'); }
 }
+
+/* ============ AI SES, MODEL & KONUŞMA TARZI KATALOĞU ============ */
+const AI_TTS_MODELS = [
+  { id: 'auto', lbl: 'Otomatik (En İyi & Hızlı)', badge: 'ÖNERİLEN', bCls: 'gold', sub: 'Önce Gemini 3.8 Flash-Lite TTS, sonra 3.8 Flash TTS ve 2.5 yedeği otomatik seçilir' },
+  { id: 'gemini-3.8-flash-tts', lbl: 'Gemini 3.8 Flash TTS', badge: 'STÜDYO', bCls: 'gold', sub: 'En insanımsı tonlama, doğal nefes & duygu kontrolü (132 dil, Türkçe mükemmel)' },
+  { id: 'gemini-3.8-flash-lite-tts', lbl: 'Gemini 3.8 Flash-Lite TTS', badge: 'EN HIZLI', bCls: '', sub: 'Düşük gecikmeli anlık araç içi asistan konuşması (103 dil)' },
+  { id: 'gemini-2.5-pro-preview-tts', lbl: 'Gemini 2.5 Pro TTS', badge: 'ESKİ SERİ', bCls: 'warn', sub: 'Önceki nesil yüksek kalite (30 Ocak 2027\'de kapanacak)' },
+  { id: 'gemini-2.5-flash-preview-tts', lbl: 'Gemini 2.5 Flash TTS', badge: 'ESKİ SERİ', bCls: 'warn', sub: 'Önceki nesil hızlı ses (30 Ocak 2027\'de kapanacak)' },
+  { id: 'local', lbl: 'Cihaz İçi Yerel Ses (Android TTS)', badge: 'ÇEVRİMDIŞI', bCls: '', sub: 'İnternetsiz çalışır, API kotası harcamaz; hız ayarı uygulanır' }
+];
+
+const AI_TTS_VOICES = [
+  // Öne çıkan en doğal araç asistanı sesleri
+  { id: 'Sulafat', g: 'f', tag: 'Sıcak', desc: 'Sıcak, samimi ve en insanımsı tonlama', star: true },
+  { id: 'Achird', g: 'm', tag: 'Dostça', desc: 'Dostça, doğal ve sohbet eder gibi', star: true },
+  { id: 'Aoede', g: 'f', tag: 'Ferah', desc: 'Rahat, akıcı ve doğal günlük sohbet', star: true },
+  { id: 'Charon', g: 'm', tag: 'Bilgili', desc: 'Dengeli, net ve belgesel anlatıcı tonu', star: true },
+  { id: 'Despina', g: 'f', tag: 'Akıcı', desc: 'Kadifemsi, pürüzsüz gece radyosu tonu', star: true },
+  { id: 'Algieba', g: 'm', tag: 'Karizmatik', desc: 'Akıcı, yumuşak ve oturaklı erkek sesi', star: true },
+  // Diğer kadın sesleri (toplam 14 kadın)
+  { id: 'Kore', g: 'f', tag: 'Kararlı', desc: 'Net, güçlü ve kendinden emin' },
+  { id: 'Zephyr', g: 'f', tag: 'Parlak', desc: 'Enerjik, aydınlık ve canlı' },
+  { id: 'Leda', g: 'f', tag: 'Genç', desc: 'Genç, taze ve anlaşılır diksiyon' },
+  { id: 'Callirrhoe', g: 'f', tag: 'Rahat', desc: 'Arkadaşça, sakin ve yormayan' },
+  { id: 'Autonoe', g: 'f', tag: 'Pozitif', desc: 'Aydınlık ve güler yüzlü ton' },
+  { id: 'Erinome', g: 'f', tag: 'Berrak', desc: 'Temiz, kristal netliğinde diksiyon' },
+  { id: 'Laomedeia', g: 'f', tag: 'Hareketli', desc: 'Neşeli, dinamik ve konuşkan' },
+  { id: 'Achernar', g: 'f', tag: 'Yumuşak', desc: 'Sakin, nazik ve yumuşak' },
+  { id: 'Gacrux', g: 'f', tag: 'Olgun', desc: 'Olgun, oturaklı ve güven verici' },
+  { id: 'Pulcherrima', g: 'f', tag: 'Dinamik', desc: 'Doğrudan, enerjik ve dikkat çekici' },
+  { id: 'Vindemiatrix', g: 'f', tag: 'Huzurlu', desc: 'Nazik, dingin ve yumuşak' },
+  // Diğer erkek sesleri (toplam 16 erkek)
+  { id: 'Orus', g: 'm', tag: 'Otoriter', desc: 'Kararlı, tok ve net ses tonu' },
+  { id: 'Iapetus', g: 'm', tag: 'Berrak', desc: 'Açık, anlaşılır ve profesyonel' },
+  { id: 'Puck', g: 'm', tag: 'Neşeli', desc: 'Enerjik, genç ve samimi' },
+  { id: 'Fenrir', g: 'm', tag: 'Heyecanlı', desc: 'Yüksek enerjili, canlı anlatım' },
+  { id: 'Umbriel', g: 'm', tag: 'Rahat', desc: 'Sakin, doğal ve gündelik' },
+  { id: 'Schedar', g: 'm', tag: 'Dengeli', desc: 'Uzun yolda yormayan stabil ton' },
+  { id: 'Sadaltager', g: 'm', tag: 'Uzman', desc: 'Bilgili, deneyimli usta tonu' },
+  { id: 'Algenib', g: 'm', tag: 'Sinematik', desc: 'Kalın, dokulu ve karakteristik' },
+  { id: 'Enceladus', g: 'm', tag: 'Yumuşak', desc: 'Yakın, nefesli ve sakin ton' },
+  { id: 'Rasalgethi', g: 'm', tag: 'Profesyonel', desc: 'Bilgilendirici ve net diksiyon' },
+  { id: 'Alnilam', g: 'm', tag: 'Sağlam', desc: 'Tok, güçlü ve doğrudan' },
+  { id: 'Zubenelgenubi', g: 'm', tag: 'Samimi', desc: 'Gündelik, arkadaşça sohbet' },
+  { id: 'Sadachbia', g: 'm', tag: 'Canlı', desc: 'Hareketli ve ifadeli anlatım' }
+];
+
+const AI_TTS_STYLES = [
+  { id: 'natural', ico: '💬', lbl: 'Doğal & Samimi' },
+  { id: 'calm', ico: '😌', lbl: 'Sakin & Profesyonel' },
+  { id: 'cheerful', ico: '😊', lbl: 'Neşeli & Enerjik' },
+  { id: 'copilot', ico: '🚘', lbl: 'Yardımcı Pilot' },
+  { id: 'radio', ico: '🎙️', lbl: 'Gece Radyosu' },
+  { id: 'expert', ico: '🔧', lbl: 'Teknik Uzman' },
+  { id: 'gentle', ico: '🌙', lbl: 'Yumuşak & Huzurlu' },
+  { id: 'custom', ico: '✍️', lbl: 'Özel Tarif' }
+];
+
+const AI_TTS_SPEEDS = [
+  { id: 'slow', lbl: '🐢 Yavaş' },
+  { id: 'normal', lbl: '⚖️ Normal' },
+  { id: 'fast', lbl: '⚡ Hızlı' }
+];
+
+function getAiVoiceSummary() {
+  const v = AI_TTS_VOICES.find(x => x.id === (prefs.aiVoiceName || 'Sulafat')) || AI_TTS_VOICES[0];
+  const m = AI_TTS_MODELS.find(x => x.id === (prefs.aiTtsModel || 'auto')) || AI_TTS_MODELS[0];
+  const s = AI_TTS_STYLES.find(x => x.id === (prefs.aiVoiceStyle || 'natural')) || AI_TTS_STYLES[0];
+  return v.id + ' (' + (v.g === 'f' ? 'Kadın' : 'Erkek') + ') • ' + m.lbl.split(' (')[0] + ' • ' + s.lbl;
+}
+
+async function saveAiVoiceCustom() {
+  const txt = ((document.getElementById('aiStyleCustomIn') || {}).value || '').trim();
+  await savePrefs({ aiVoiceStyle: 'custom', aiVoiceStyleCustom: txt });
+  toast('Özel konuşma tarzı kaydedildi ✓');
+  renderSetBody();
+}
+
+async function previewAiVoice(voiceId) {
+  const sample = ((document.getElementById('aiSampleIn') || {}).value || window._aiVoiceSample || 'Merhaba kaptan! Ben KRAL sesli asistanın, yolun açık olsun.').trim();
+  window._aiVoiceSample = sample;
+  const bar = document.getElementById('vsStatusBar');
+  window._aiVoiceLastStatus = '⏳ ' + voiceId + ' hazırlanıyor...';
+  if (bar) bar.textContent = window._aiVoiceLastStatus;
+  try {
+    const r = await fetch('/api/ai/voice/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: sample,
+        model: prefs.aiTtsModel || 'auto',
+        voice: voiceId,
+        style: prefs.aiVoiceStyle || 'natural',
+        styleCustom: prefs.aiVoiceStyleCustom || '',
+        speed: prefs.aiVoiceSpeed || 'normal'
+      })
+    });
+    const j = await r.json();
+    window._aiVoiceLastStatus = j.status || ('🔊 ' + voiceId + ' çalınıyor...');
+    if (bar) bar.textContent = window._aiVoiceLastStatus;
+    setTimeout(() => refreshAiVoiceStatus(true), 2200);
+    setTimeout(() => refreshAiVoiceStatus(true), 5200);
+  } catch (e) {
+    window._aiVoiceLastStatus = 'Önizleme başlatılamadı (bağlantı hatası)';
+    if (bar) bar.textContent = window._aiVoiceLastStatus;
+  }
+}
+
+async function refreshAiVoiceStatus(force) {
+  try {
+    const j = await (await fetch('/api/ai/voice/status')).json();
+    const st = (j && j.status) ? String(j.status) : '';
+    if (st && (force || !window._aiVoiceLastStatus)) {
+      window._aiVoiceLastStatus = st;
+      const bar = document.getElementById('vsStatusBar');
+      if (bar) bar.textContent = st;
+    }
+  } catch (e) {}
+}
+

@@ -28,6 +28,52 @@ class AiBrain(private val prefs: SharedPreferences) {
     @Volatile var lastError = ""
     @Volatile var lastTtsStatus = ""
     @Volatile private var cachedTtsModel: String? = null
+    @Volatile private var stopRequested = false
+    @Volatile private var activeTrack: AudioTrack? = null
+
+    fun stopNaturalSpeaking() {
+        stopRequested = true
+        try { activeTrack?.pause(); activeTrack?.flush(); activeTrack?.stop() } catch (_: Exception) {}
+    }
+
+    fun getLocalSpeechRate(): Float = when (prefs.getString("ai_voice_speed", "normal") ?: "normal") {
+        "slow" -> 0.88f
+        "fast" -> 1.15f
+        else -> 1.0f
+    }
+
+    fun resolveStylePrompt(styleId: String, customText: String, speedId: String): String {
+        val base = when (styleId) {
+            "calm" -> "calm, composed, reassuring, clear and steady tone"
+            "cheerful" -> "cheerful, upbeat, friendly, smiling and lively"
+            "copilot" -> "confident, concise, crisp automotive co-pilot tone, trustworthy and natural"
+            "radio" -> "smooth, velvety, warm late-night radio host tone"
+            "expert" -> "knowledgeable, articulate, firm and reassuring automotive specialist"
+            "gentle" -> "soft, gentle, soothing and relaxed tone"
+            "custom" -> customText.trim().ifEmpty { "natural, warm, conversational Turkish" }
+            else -> "natural, warm, conversational and human-like"
+        }
+        val pace = when (speedId) {
+            "slow" -> "unhurried slow pace"
+            "fast" -> "brisk energetic pace"
+            else -> "natural conversational pace"
+        }
+        return "$base, $pace"
+    }
+
+    private fun stylePersonaHint(): String = when (prefs.getString("ai_voice_style", "natural") ?: "natural") {
+        "calm" -> "Konuşma üslubun sakin, dengeli ve güven verici olsun."
+        "cheerful" -> "Konuşma üslubun samimi, neşeli ve enerjik olsun."
+        "copilot" -> "Konuşma üslubun net, kısa ve öz bir araç içi yardımcı pilot gibi olsun."
+        "radio" -> "Konuşma üslubun sıcak, akıcı ve keyifli bir radyo sunucusu gibi olsun."
+        "expert" -> "Konuşma üslubun teknik açıdan bilgili, net ve otoriter bir usta gibi olsun."
+        "gentle" -> "Konuşma üslubun yumuşak, nazik ve dinlendirici olsun."
+        "custom" -> {
+            val c = (prefs.getString("ai_voice_style_custom", "") ?: "").trim()
+            if (c.isNotEmpty()) "İstenen konuşma tarzı: $c." else ""
+        }
+        else -> "Konuşma üslubun doğal, sıcak ve gerçek bir insan gibi samimi olsun."
+    }
 
     private fun isGeminiKey(key: String): Boolean =
         key.startsWith("AIza") || key.startsWith("AQ.")
@@ -56,6 +102,7 @@ class AiBrain(private val prefs: SharedPreferences) {
         val systemPrompt = """
 Sen KRAL araç içi Türkçe sesli asistanı, tam yetkili kokpit kumandası ve 2006 Hyundai Getz 1.5 CRDi VGT (D4FA dizel) motor uzmanısın.
 ${if (userName.isNotEmpty()) "Sürücünün adı: $userName." else ""}
+${stylePersonaHint()}
 Sürücü günlük dille, kısa veya çok adımlı konuşabilir ("TRT 1'i aç tam ekran yap", "arıza testi yap ve yorumla", "BMW kadranına geç" vb.). Her zaman asıl niyeti çöz ve gereken TÜM aksiyonları sırayla "actions" dizisinde döndür.
 Sesli okunacak "reply" yanıtın doğal, net ve kısa Türkçe olsun (arıza yorumlarken en fazla 3-4 net cümle; normal komutlarda 1 kısa cümle, markdown kullanma).
 
@@ -199,64 +246,181 @@ SADECE şu JSON formatında yanıt ver:
         return null
     }
 
-    fun speakWithGeminiNatural(text: String): Boolean {
-        val enabled = prefs.getBoolean("ai_natural_voice", true)
+    fun speakWithGeminiNatural(
+        text: String,
+        overrideModel: String? = null,
+        overrideVoice: String? = null,
+        overrideStyle: String? = null,
+        overrideStyleCustom: String? = null,
+        overrideSpeed: String? = null,
+        forceNatural: Boolean = false
+    ): Boolean {
+        val enabled = forceNatural || prefs.getBoolean("ai_natural_voice", true)
         val key = (prefs.getString("ai_key", "") ?: "").trim()
         val provider = prefs.getString("ai_provider", "auto") ?: "auto"
         val isGem = provider == "gemini" || (provider == "auto" && isGeminiKey(key))
-        if (!enabled || !isGem || key.isEmpty() || text.isBlank()) return false
+        val chosenModel = (overrideModel ?: prefs.getString("ai_tts_model", "auto") ?: "auto").trim()
+        if (chosenModel == "local") {
+            lastTtsStatus = "Yerel Android Sesi"
+            return false
+        }
+        if (!enabled || !isGem || key.isEmpty() || text.isBlank()) {
+            if (!isGem || key.isEmpty()) lastTtsStatus = "Yerel Android Sesi (Gemini anahtarı yok)"
+            return false
+        }
 
-        val encKey = URLEncoder.encode(key, "UTF-8")
-        val voiceName = prefs.getString("ai_voice_name", "Kore") ?: "Kore"
+        val voiceName = (overrideVoice ?: prefs.getString("ai_voice_name", "Sulafat") ?: "Sulafat").trim().ifEmpty { "Sulafat" }
+        val styleId = (overrideStyle ?: prefs.getString("ai_voice_style", "natural") ?: "natural").trim()
+        val styleCustom = (overrideStyleCustom ?: prefs.getString("ai_voice_style_custom", "") ?: "").trim()
+        val speedId = (overrideSpeed ?: prefs.getString("ai_voice_speed", "normal") ?: "normal").trim()
+        val stylePrompt = resolveStylePrompt(styleId, styleCustom, speedId)
+
         val ttsModels = LinkedHashSet<String>()
-        cachedTtsModel?.let { ttsModels.add(it) }
+        if (chosenModel.isNotEmpty() && chosenModel != "auto") ttsModels.add(chosenModel.removePrefix("models/"))
+        cachedTtsModel?.let { if (chosenModel == "auto" || chosenModel.isEmpty()) ttsModels.add(it) }
+        ttsModels.add("gemini-3.8-flash-lite-tts")
+        ttsModels.add("gemini-3.8-flash-tts")
         ttsModels.add("gemini-2.5-flash-preview-tts")
         ttsModels.addAll(discoverGeminiModels(key, true).take(2))
 
+        stopRequested = false
         for (model in ttsModels) {
-            try {
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$encKey")
-                val body = JSONObject().apply {
-                    put("contents", JSONArray().put(JSONObject().apply {
-                        put("parts", JSONArray().put(JSONObject().put("text", text)))
-                    }))
-                    put("generationConfig", JSONObject().apply {
-                        put("temperature", 0.6)
-                        put("responseModalities", JSONArray().put("AUDIO"))
-                        put("speechConfig", JSONObject().apply {
-                            put("voiceConfig", JSONObject().apply {
-                                put("prebuiltVoiceConfig", JSONObject().apply { put("voiceName", voiceName) })
-                            })
-                        })
-                    })
-                }
-                val resp = postJson(url, body.toString(), null, 8500)
-                val parts = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts")
-                var b64 = ""
-                var mime = ""
-                for (i in 0 until parts.length()) {
-                    val p = parts.getJSONObject(i)
-                    val inl = p.optJSONObject("inlineData") ?: p.optJSONObject("inline_data")
-                    if (inl != null && inl.optString("data", "").isNotEmpty()) {
-                        b64 = inl.getString("data")
-                        mime = inl.optString("mimeType", inl.optString("mime_type", ""))
-                        break
+            if (stopRequested) return false
+            // 1) For Gemini 3.8 models, prefer the v1beta Interactions API so speech_metadata.style is never read aloud.
+            if (model.startsWith("gemini-3.8") || model.startsWith("gemini-3.1")) {
+                try {
+                    val audio = tryGeminiInteractionsTts(key, model, text, voiceName, stylePrompt)
+                    if (audio != null) {
+                        val (pcm, sampleRate) = extractPcm(audio.first, audio.second)
+                        if (pcm.size >= 100) {
+                            if (chosenModel == "auto" || chosenModel.isEmpty()) cachedTtsModel = model
+                            lastTtsStatus = "Gemini Doğal ($model • $voiceName)"
+                            playPcm(pcm, sampleRate)
+                            return true
+                        }
                     }
+                } catch (e: Exception) {
+                    lastTtsStatus = "TTS Hata ($model): ${e.message ?: "Hata"}"
                 }
-                if (b64.isEmpty()) continue
-                val rawBytes = Base64.decode(b64, Base64.DEFAULT)
-                val (pcm, sampleRate) = extractPcm(rawBytes, mime)
-                if (pcm.size < 100) continue
-                cachedTtsModel = model
-                lastTtsStatus = "Gemini Doğal ($model)"
-                playPcm(pcm, sampleRate)
-                return true
-            } catch (e: Exception) {
-                lastTtsStatus = "TTS Hata ($model): ${e.message ?: "Hata"}"
+            }
+            // 2) Fallback to v1beta generateContent with speechMetadata (and retry without metadata on HTTP 400).
+            for (useMeta in listOf(true, false)) {
+                if (stopRequested) return false
+                try {
+                    val audio = tryGeminiGenerateContentTts(key, model, text, voiceName, if (useMeta) stylePrompt else null)
+                    if (audio != null) {
+                        val (pcm, sampleRate) = extractPcm(audio.first, audio.second)
+                        if (pcm.size >= 100) {
+                            if (chosenModel == "auto" || chosenModel.isEmpty()) cachedTtsModel = model
+                            lastTtsStatus = "Gemini Doğal ($model • $voiceName)"
+                            playPcm(pcm, sampleRate)
+                            return true
+                        }
+                    }
+                    break
+                } catch (e: Exception) {
+                    val msg = e.message ?: "Hata"
+                    lastTtsStatus = "TTS Hata ($model): $msg"
+                    if (!msg.contains("400")) break
+                }
             }
         }
         return false
+    }
+
+    private fun tryGeminiInteractionsTts(
+        key: String,
+        model: String,
+        text: String,
+        voiceName: String,
+        stylePrompt: String
+    ): Pair<ByteArray, String>? {
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/interactions")
+        val contentObj = JSONObject().apply {
+            put("type", "text")
+            put("text", text)
+            if (stylePrompt.isNotBlank()) {
+                put("annotations", JSONArray().put(JSONObject().apply {
+                    put("type", "speech_metadata")
+                    put("style", stylePrompt)
+                }))
+            }
+        }
+        val body = JSONObject().apply {
+            put("model", model)
+            put("input", JSONArray().put(JSONObject().apply {
+                put("type", "user_input")
+                put("content", JSONArray().put(contentObj))
+            }))
+            put("response_format", JSONObject().put("type", "audio"))
+            put("generation_config", JSONObject().apply {
+                put("speech_config", JSONArray().put(JSONObject().put("voice", voiceName)))
+            })
+        }
+        val resp = postJson(url, body.toString(), null, 11000, mapOf("x-goog-api-key" to key))
+        val steps = JSONObject(resp).optJSONArray("steps") ?: return null
+        var b64 = ""
+        var mime = "audio/wav"
+        for (i in 0 until steps.length()) {
+            val step = steps.optJSONObject(i) ?: continue
+            if (step.optString("type") != "model_output") continue
+            val content = step.optJSONArray("content") ?: continue
+            for (j in 0 until content.length()) {
+                val item = content.optJSONObject(j) ?: continue
+                if (item.optString("type") == "audio" && item.optString("data", "").isNotEmpty()) {
+                    b64 = item.getString("data")
+                    mime = item.optString("mime_type", item.optString("mimeType", "audio/wav"))
+                }
+            }
+        }
+        if (b64.isEmpty()) return null
+        return Pair(Base64.decode(b64, Base64.DEFAULT), mime)
+    }
+
+    private fun tryGeminiGenerateContentTts(
+        key: String,
+        model: String,
+        text: String,
+        voiceName: String,
+        stylePrompt: String?
+    ): Pair<ByteArray, String>? {
+        val encKey = URLEncoder.encode(key, "UTF-8")
+        val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$encKey")
+        val partObj = JSONObject().put("text", text).apply {
+            if (!stylePrompt.isNullOrBlank()) {
+                put("speechMetadata", JSONObject().put("style", stylePrompt))
+            }
+        }
+        val body = JSONObject().apply {
+            put("contents", JSONArray().put(JSONObject().apply {
+                put("parts", JSONArray().put(partObj))
+            }))
+            put("generationConfig", JSONObject().apply {
+                put("temperature", 0.6)
+                put("responseModalities", JSONArray().put("AUDIO"))
+                put("speechConfig", JSONObject().apply {
+                    put("voiceConfig", JSONObject().apply {
+                        put("prebuiltVoiceConfig", JSONObject().apply { put("voiceName", voiceName) })
+                    })
+                })
+            })
+        }
+        val resp = postJson(url, body.toString(), null, 11000)
+        val parts = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
+            .getJSONObject("content").getJSONArray("parts")
+        var b64 = ""
+        var mime = ""
+        for (i in 0 until parts.length()) {
+            val p = parts.getJSONObject(i)
+            val inl = p.optJSONObject("inlineData") ?: p.optJSONObject("inline_data")
+            if (inl != null && inl.optString("data", "").isNotEmpty()) {
+                b64 = inl.getString("data")
+                mime = inl.optString("mimeType", inl.optString("mime_type", ""))
+                break
+            }
+        }
+        if (b64.isEmpty()) return null
+        return Pair(Base64.decode(b64, Base64.DEFAULT), mime)
     }
 
     private fun leInt32(b: ByteArray, off: Int): Int =
@@ -313,16 +477,25 @@ SADECE şu JSON formatında yanıt ver:
                 .setBufferSizeInBytes(minBuf)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
+            activeTrack = track
             track.play()
-            track.write(pcm, 0, pcm.size)
-            val totalFrames = pcm.size / 2
+            val chunkSize = 8192
+            var off = 0
+            while (off < pcm.size && !stopRequested) {
+                val n = minOf(chunkSize, pcm.size - off)
+                val w = track.write(pcm, off, n)
+                if (w <= 0) break
+                off += w
+            }
+            val totalFrames = off / 2
             var waited = 0
-            while (track.playbackHeadPosition < totalFrames && waited < 25000) {
+            while (!stopRequested && track.playbackHeadPosition < totalFrames && waited < 25000) {
                 Thread.sleep(40)
                 waited += 40
             }
-            track.stop()
+            try { track.stop() } catch (_: Exception) {}
         } finally {
+            activeTrack = null
             try { track?.release() } catch (_: Exception) {}
             isNaturalSpeaking = false
         }
@@ -341,17 +514,24 @@ SADECE şu JSON formatında yanıt ver:
         return JSONObject(resp).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
     }
 
-    private fun postJson(url: URL, payload: String, authHeader: String?, timeoutMs: Int): String {
+    private fun postJson(
+        url: URL,
+        payload: String,
+        authHeader: String?,
+        timeoutMs: Int,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): String {
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; connectTimeout = 9000; readTimeout = timeoutMs; doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             if (authHeader != null) setRequestProperty("Authorization", authHeader)
+            for ((k, v) in extraHeaders) setRequestProperty(k, v)
         }
         OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
         val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
         val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
         if (conn.responseCode !in 200..299) {
-            val snippet = text.replace("\n", " ").take(100)
+            val snippet = text.replace("\n", " ").take(120)
             throw RuntimeException("HTTP ${conn.responseCode}${if (snippet.isNotBlank()) " $snippet" else ""}")
         }
         return text

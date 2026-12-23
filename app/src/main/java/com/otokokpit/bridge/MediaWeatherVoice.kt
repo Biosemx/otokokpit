@@ -319,6 +319,7 @@ class MediaWeatherVoice(
         val myToken = System.nanoTime()
         speechToken = myToken
         try { tts?.stop() } catch (_: Exception) {}
+        try { aiBrain.stopNaturalSpeaking() } catch (_: Exception) {}
         speakExecutor.execute {
             if (speechToken != myToken) return@execute
             speakingActive.set(true)
@@ -328,6 +329,7 @@ class MediaWeatherVoice(
                 duckMediaAudio()
                 val usedNatural = aiBrain.speakWithGeminiNatural(text)
                 if (!usedNatural && ttsReady && speechToken == myToken) {
+                    try { tts?.setSpeechRate(aiBrain.getLocalSpeechRate()) } catch (_: Exception) {}
                     tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "oto_$myToken")
                 }
                 Thread.sleep(280)
@@ -344,6 +346,64 @@ class MediaWeatherVoice(
                 }
             }
         }
+    }
+
+    fun previewVoice(
+        text: String,
+        model: String?,
+        voice: String?,
+        style: String?,
+        styleCustom: String?,
+        speed: String?
+    ): JSONObject {
+        val sample = text.trim().ifEmpty { "Merhaba kaptan! Ben KRAL sesli asistanın, yolun açık olsun." }
+        val myToken = System.nanoTime()
+        speechToken = myToken
+        try { tts?.stop() } catch (_: Exception) {}
+        try { aiBrain.stopNaturalSpeaking() } catch (_: Exception) {}
+        var usedNatural = false
+        speakExecutor.execute {
+            if (speechToken != myToken) return@execute
+            speakingActive.set(true)
+            mainHandler.removeCallbacks(resumeRunnable)
+            try {
+                wakeEngine?.pauseAndWait()
+                duckMediaAudio()
+                usedNatural = aiBrain.speakWithGeminiNatural(
+                    text = sample,
+                    overrideModel = model?.takeIf { it.isNotBlank() },
+                    overrideVoice = voice?.takeIf { it.isNotBlank() },
+                    overrideStyle = style?.takeIf { it.isNotBlank() },
+                    overrideStyleCustom = styleCustom,
+                    overrideSpeed = speed?.takeIf { it.isNotBlank() },
+                    forceNatural = true
+                )
+                if (!usedNatural && ttsReady && speechToken == myToken) {
+                    val rate = when (speed ?: prefs.getString("ai_voice_speed", "normal")) {
+                        "slow" -> 0.88f
+                        "fast" -> 1.15f
+                        else -> 1.0f
+                    }
+                    try { tts?.setSpeechRate(rate) } catch (_: Exception) {}
+                    tts?.speak(sample, TextToSpeech.QUEUE_FLUSH, null, "prev_$myToken")
+                }
+                Thread.sleep(260)
+                val deadline = System.currentTimeMillis() + 18_000L
+                while (isAnySpeaking() && System.currentTimeMillis() < deadline && speechToken == myToken) {
+                    Thread.sleep(150)
+                }
+            } catch (_: Exception) {
+            } finally {
+                if (speechToken == myToken) {
+                    speakingActive.set(false)
+                    scheduleWakeResume(900L)
+                }
+            }
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("status", if (model == "local") "Yerel Android Sesi" else "Önizleme başlatıldı (${voice ?: prefs.getString("ai_voice_name", "Sulafat")})")
+            .put("lastTtsStatus", aiBrain.lastTtsStatus)
     }
 
     private fun isAnySpeaking(): Boolean = aiBrain.isNaturalSpeaking || (tts?.isSpeaking == true)
