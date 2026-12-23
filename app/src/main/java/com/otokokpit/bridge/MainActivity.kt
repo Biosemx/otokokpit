@@ -8,7 +8,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -16,7 +19,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -49,12 +54,11 @@ class MainActivity : Activity() {
     private lateinit var rootLayout: FrameLayout
     private lateinit var webView: WebView
     private lateinit var extWebView: BgKeepWebView
+    private lateinit var extFsContainer: FrameLayout
     private lateinit var loadingOverlay: LinearLayout
     private lateinit var loadingText: TextView
     private lateinit var retryButton: Button
-    private lateinit var extBar: LinearLayout
-    private lateinit var extSendBtn: TextView
-    private lateinit var extMuteBtn: TextView
+    private lateinit var extHomeBtn: View
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serverWaitRunning = AtomicBoolean(false)
@@ -65,13 +69,79 @@ class MainActivity : Activity() {
     private var phoneMuteExtOnAa = true
     private var extVisible = false
     private var extBgActive = false
+    private var extFullscreen = false
+    private var extCustomView: View? = null
+    private var extCustomCallback: WebChromeClient.CustomViewCallback? = null
     private var lastExtMediaJson = "{\"active\":false}"
     private var lastExtUrl = ""
+    private val extHomeHideRunnable = Runnable {
+        if (extFullscreen && ::extHomeBtn.isInitialized) {
+            extHomeBtn.animate().alpha(0f).setDuration(220).withEndAction {
+                if (extFullscreen) extHomeBtn.visibility = View.GONE
+                extHomeBtn.alpha = 1f
+            }.start()
+        }
+    }
 
     private inner class BgKeepWebView(ctx: Context) : WebView(ctx) {
         override fun onWindowVisibilityChanged(visibility: Int) {
             if (extBgActive) super.onWindowVisibilityChanged(View.VISIBLE)
             else super.onWindowVisibilityChanged(visibility)
+        }
+    }
+
+    private inner class HomeCircleView(ctx: Context) : View(ctx) {
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FEF3C7")
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val housePath = Path()
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val d = resources.displayMetrics.density
+            val iconSize = 22f * d
+            val ox = (width - iconSize) / 2f
+            val oy = (height - iconSize) / 2f
+            val s = iconSize / 24f
+            strokePaint.strokeWidth = 2.2f * s
+            housePath.reset()
+            housePath.moveTo(ox + 3f * s, oy + 10.5f * s)
+            housePath.lineTo(ox + 12f * s, oy + 3f * s)
+            housePath.lineTo(ox + 21f * s, oy + 10.5f * s)
+            housePath.moveTo(ox + 5f * s, oy + 9.5f * s)
+            housePath.lineTo(ox + 5f * s, oy + 20f * s)
+            housePath.quadTo(ox + 5f * s, oy + 21f * s, ox + 6f * s, oy + 21f * s)
+            housePath.lineTo(ox + 10.5f * s, oy + 21f * s)
+            housePath.lineTo(ox + 10.5f * s, oy + 15f * s)
+            housePath.lineTo(ox + 13.5f * s, oy + 15f * s)
+            housePath.lineTo(ox + 13.5f * s, oy + 21f * s)
+            housePath.lineTo(ox + 18f * s, oy + 21f * s)
+            housePath.quadTo(ox + 19f * s, oy + 21f * s, ox + 19f * s, oy + 20f * s)
+            housePath.lineTo(ox + 19f * s, oy + 9.5f * s)
+            canvas.drawPath(housePath, strokePaint)
+        }
+    }
+
+    private inner class FullScreenTouchFrame(ctx: Context) : FrameLayout(ctx) {
+        private val detector = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (extFullscreen) {
+                    exitExtFullscreen()
+                    return true
+                }
+                return false
+            }
+        })
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (extFullscreen) {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                    showExtHomeTemporarily()
+                }
+                detector.onTouchEvent(ev)
+            }
+            return super.dispatchTouchEvent(ev)
         }
     }
 
@@ -187,74 +257,40 @@ class MainActivity : Activity() {
 
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
-        fun pillBg(fillHex: String, strokeHex: String, radiusDp: Int = 22) = GradientDrawable().apply {
-            setColor(Color.parseColor(fillHex))
-            setStroke(dp(1), Color.parseColor(strokeHex))
-            cornerRadius = dp(radiusDp).toFloat()
-        }
-        fun makeExtBtn(label: String, fillHex: String, strokeHex: String, txtHex: String): TextView = TextView(this).apply {
-            text = label
-            textSize = 12.5f
-            setTextColor(Color.parseColor(txtHex))
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            background = pillBg(fillHex, strokeHex, 18)
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-        }
-
-        extBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = pillBg("#E60B0F18", "#55D9B45B", 24)
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            elevation = dp(10).toFloat()
+        extFsContainer = FullScreenTouchFrame(this).apply {
+            setBackgroundColor(Color.BLACK)
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply {
-                bottomMargin = dp(12)
-            }
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         }
 
-        val backBtn = makeExtBtn("← Kokpit", "#26D9B45B", "#88D9B45B", "#FDE68A").apply {
+        extHomeBtn = HomeCircleView(this).apply {
+            contentDescription = "Ana Ekran"
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#CC121620"))
+                setStroke((1.6f * resources.displayMetrics.density).toInt().coerceAtLeast(2), Color.parseColor("#D9B45B"))
+            }
+            elevation = dp(12).toFloat()
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            layoutParams = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or Gravity.END).apply {
+                rightMargin = dp(16)
+                bottomMargin = dp(78)
+            }
             setOnClickListener {
+                if (extFullscreen) exitExtFullscreen()
                 hideExtToBg()
             }
         }
-        extSendBtn = makeExtBtn("🚗 AA'da Aç", "#2410B981", "#7710B981", "#6EE7B7").apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = dp(6) }
-            setOnClickListener {
-                val cur = extWebView.url ?: lastExtUrl
-                if (cur.startsWith("http") && !cur.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
-                    sendExternalUrlToAa(cur, extWebView.title ?: "Medya", true)
-                }
-            }
-        }
-        extMuteBtn = makeExtBtn("🔇 Tel Sessiz", "#22FFFFFF", "#44FFFFFF", "#E2E8F0").apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = dp(6) }
-            setOnClickListener {
-                phoneMuteExtOnAa = !phoneMuteExtOnAa
-                updateExtMuteLabel()
-                applyPhoneWebMuteState(phoneMuteExtOnAa)
-                showToast(if (phoneMuteExtOnAa) "Telefon sesi kapatıldı (sadece araçta çalar)" else "Telefon sesi açıldı")
-            }
-        }
-        extBar.addView(backBtn)
-        extBar.addView(extSendBtn)
-        extBar.addView(extMuteBtn)
 
         rootLayout.addView(extWebView)
         rootLayout.addView(webView)
-        rootLayout.addView(extBar)
+        rootLayout.addView(extFsContainer)
+        rootLayout.addView(extHomeBtn)
         rootLayout.addView(loadingOverlay)
         setContentView(rootLayout)
     }
@@ -496,7 +532,7 @@ class MainActivity : Activity() {
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 if (!extVisible) {
-                    extBar.visibility = View.GONE
+                    extHomeBtn.visibility = View.GONE
                 }
             }
 
@@ -504,7 +540,7 @@ class MainActivity : Activity() {
                 super.onPageFinished(view, url)
                 try { CookieManager.getInstance().flush() } catch (_: Exception) {}
                 if (url != null && url.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
-                    if (!extVisible) extBar.visibility = View.GONE
+                    if (!extVisible) extHomeBtn.visibility = View.GONE
                     pageLoadedOnce = true
                     loadingOverlay.animate()
                         .alpha(0f)
@@ -545,6 +581,9 @@ class MainActivity : Activity() {
             cm.setAcceptThirdPartyCookies(extWebView, true)
         } catch (_: Exception) {}
 
+        extWebView.isVerticalScrollBarEnabled = false
+        extWebView.isHorizontalScrollBarEnabled = false
+
         extWebView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -579,6 +618,35 @@ class MainActivity : Activity() {
                 try {
                     request?.grant(request.resources)
                 } catch (_: Exception) {}
+            }
+
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (view == null) return
+                if (extCustomView != null) {
+                    callback?.onCustomViewHidden()
+                    return
+                }
+                extCustomView = view
+                extCustomCallback = callback
+                extFsContainer.removeAllViews()
+                extFsContainer.addView(view, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                ))
+                extFsContainer.visibility = View.VISIBLE
+                extFsContainer.bringToFront()
+                setExtFullscreenState(true)
+            }
+
+            override fun onHideCustomView() {
+                if (extCustomView == null) return
+                extFsContainer.removeAllViews()
+                extFsContainer.visibility = View.GONE
+                val cb = extCustomCallback
+                extCustomView = null
+                extCustomCallback = null
+                cb?.onCustomViewHidden()
+                setExtFullscreenState(false)
             }
         }
 
@@ -660,6 +728,24 @@ class MainActivity : Activity() {
                 lastExtMediaJson = obj.toString()
                 mainHandler.post { pushExtMediaToKokpit() }
             } catch (_: Exception) {}
+        }
+
+        @JavascriptInterface
+        fun onWebFullscreen(isFs: Boolean) {
+            if (isDestroyedFlag) return
+            mainHandler.post { setExtFullscreenState(isFs) }
+        }
+
+        @JavascriptInterface
+        fun exitFullscreen() {
+            if (isDestroyedFlag) return
+            mainHandler.post { exitExtFullscreen() }
+        }
+
+        @JavascriptInterface
+        fun onUserTap() {
+            if (isDestroyedFlag) return
+            mainHandler.post { if (extFullscreen) showExtHomeTemporarily() }
         }
     }
 
@@ -746,6 +832,78 @@ class MainActivity : Activity() {
                     } catch(e){}
                   }, 600);
                 }
+                if (!window.__kralYtFsInit) {
+                  window.__kralYtFsInit = true;
+                  var reportFs = function() {
+                    var isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+                    if (window.AndroidExt && window.AndroidExt.onWebFullscreen) window.AndroidExt.onWebFullscreen(isFs);
+                  };
+                  document.addEventListener('fullscreenchange', reportFs, true);
+                  document.addEventListener('webkitfullscreenchange', reportFs, true);
+
+                  var lastTapTime = 0, lastTapX = 0, lastTapY = 0;
+                  var isYtSite = function() {
+                    var h = (location.hostname || '').toLowerCase();
+                    return h.indexOf('youtube.com') >= 0 && h.indexOf('music.youtube.com') < 0;
+                  };
+                  var isOnPlayer = function(t) {
+                    if (!t) return false;
+                    if (t.closest && t.closest('#movie_player, .html5-video-player, .player-container, ytm-player, #player, video')) return true;
+                    var v = document.querySelector('video');
+                    if (v) {
+                      var r = v.getBoundingClientRect();
+                      return r.width > 120 && r.height > 80 && lastTapX >= r.left && lastTapX <= r.right && lastTapY >= r.top && lastTapY <= r.bottom;
+                    }
+                    return false;
+                  };
+                  var enterFs = function() {
+                    var btn = document.querySelector('.fullscreen-icon, button.fullscreen-icon, button[aria-label*="Tam ekran"], button[aria-label*="Full screen"], .ytp-fullscreen-button');
+                    if (btn) { try { btn.click(); return; } catch(e){} }
+                    var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player, video');
+                    if (p) {
+                      if (p.requestFullscreen) p.requestFullscreen().catch(function(){});
+                      else if (p.webkitRequestFullscreen) try { p.webkitRequestFullscreen(); } catch(e){}
+                    }
+                  };
+                  var exitFs = function() {
+                    if (document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen().catch(function(){}); return; }
+                    if (document.webkitFullscreenElement && document.webkitExitFullscreen) { try { document.webkitExitFullscreen(); return; } catch(e){} }
+                    if (window.AndroidExt && window.AndroidExt.exitFullscreen) window.AndroidExt.exitFullscreen();
+                  };
+                  document.addEventListener('touchend', function(ev) {
+                    try {
+                      if (!ev.changedTouches || !ev.changedTouches.length) return;
+                      var isFsNow = !!(document.fullscreenElement || document.webkitFullscreenElement);
+                      if (isFsNow && window.AndroidExt && window.AndroidExt.onUserTap) window.AndroidExt.onUserTap();
+                      if (!isYtSite()) return;
+                      var tc = ev.changedTouches[0];
+                      var now = Date.now();
+                      var dx = Math.abs(tc.clientX - lastTapX);
+                      var dy = Math.abs(tc.clientY - lastTapY);
+                      if (now - lastTapTime < 330 && dx < 60 && dy < 60) {
+                        if (isFsNow) {
+                          ev.preventDefault();
+                          ev.stopImmediatePropagation();
+                          lastTapTime = 0;
+                          exitFs();
+                          return;
+                        }
+                        lastTapX = tc.clientX;
+                        lastTapY = tc.clientY;
+                        if (isOnPlayer(ev.target)) {
+                          ev.preventDefault();
+                          ev.stopImmediatePropagation();
+                          lastTapTime = 0;
+                          enterFs();
+                          return;
+                        }
+                      }
+                      lastTapTime = now;
+                      lastTapX = tc.clientX;
+                      lastTapY = tc.clientY;
+                    } catch(e){}
+                  }, true);
+                }
               } catch(e){}
             })();
         """.trimIndent()
@@ -754,14 +912,73 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun updateExtBarOffset(url: String) {
-        if (!::extBar.isInitialized) return
-        val lp = extBar.layoutParams as? FrameLayout.LayoutParams ?: return
-        val u = url.lowercase()
+    private fun positionExtHomeBtn(url: String, fullscreen: Boolean) {
+        if (!::extHomeBtn.isInitialized) return
         val d = resources.displayMetrics.density
-        val isYtMusicOrVideo = u.contains("music.youtube.com") || u.contains("m.youtube.com") || u.contains("youtube.com")
-        lp.bottomMargin = if (isYtMusicOrVideo) (78 * d).toInt() else (12 * d).toInt()
-        extBar.layoutParams = lp
+        val lp = FrameLayout.LayoutParams(
+            (44 * d).toInt(),
+            (44 * d).toInt(),
+            if (fullscreen) (Gravity.TOP or Gravity.START) else (Gravity.BOTTOM or Gravity.END)
+        )
+        if (fullscreen) {
+            lp.topMargin = (16 * d).toInt()
+            lp.leftMargin = (16 * d).toInt()
+        } else {
+            val u = url.lowercase()
+            val isYtOrYtm = u.contains("music.youtube.com") || u.contains("m.youtube.com") || u.contains("youtube.com")
+            lp.rightMargin = (16 * d).toInt()
+            lp.bottomMargin = if (isYtOrYtm) (78 * d).toInt() else (18 * d).toInt()
+        }
+        extHomeBtn.layoutParams = lp
+    }
+
+    private fun setExtFullscreenState(isFs: Boolean) {
+        extFullscreen = isFs
+        mainHandler.removeCallbacks(extHomeHideRunnable)
+        if (!::extHomeBtn.isInitialized) return
+        if (!extVisible) {
+            extHomeBtn.visibility = View.GONE
+            return
+        }
+        positionExtHomeBtn(extWebView.url ?: lastExtUrl, isFs)
+        extHomeBtn.animate().cancel()
+        extHomeBtn.alpha = 1f
+        if (isFs) {
+            extHomeBtn.visibility = View.GONE
+        } else {
+            extHomeBtn.visibility = View.VISIBLE
+            extHomeBtn.bringToFront()
+        }
+    }
+
+    private fun showExtHomeTemporarily() {
+        if (!extVisible || !::extHomeBtn.isInitialized) return
+        mainHandler.removeCallbacks(extHomeHideRunnable)
+        positionExtHomeBtn(extWebView.url ?: lastExtUrl, true)
+        extHomeBtn.animate().cancel()
+        extHomeBtn.alpha = 1f
+        extHomeBtn.visibility = View.VISIBLE
+        extHomeBtn.bringToFront()
+        mainHandler.postDelayed(extHomeHideRunnable, 5000L)
+    }
+
+    private fun exitExtFullscreen() {
+        mainHandler.removeCallbacks(extHomeHideRunnable)
+        try {
+            extWebView.evaluateJavascript(
+                "(function(){try{if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen();else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen();}catch(e){}})();",
+                null
+            )
+        } catch (_: Exception) {}
+        if (extCustomView != null) {
+            extFsContainer.removeAllViews()
+            extFsContainer.visibility = View.GONE
+            val cb = extCustomCallback
+            extCustomView = null
+            extCustomCallback = null
+            cb?.onCustomViewHidden()
+        }
+        setExtFullscreenState(false)
     }
 
     private fun showExtWebUrl(url: String) {
@@ -781,11 +998,14 @@ class MainActivity : Activity() {
                 }
                 extWebView.visibility = View.VISIBLE
                 extWebView.bringToFront()
-                extBar.visibility = View.VISIBLE
-                extBar.bringToFront()
-                updateExtBarOffset(if (isSameRootHome && cur.isNotEmpty()) cur else target)
-                extMuteBtn.visibility = if (BridgeService.isAaConnected()) View.VISIBLE else View.GONE
-                updateExtMuteLabel()
+                positionExtHomeBtn(if (isSameRootHome && cur.isNotEmpty()) cur else target, extFullscreen)
+                if (!extFullscreen) {
+                    extHomeBtn.alpha = 1f
+                    extHomeBtn.visibility = View.VISIBLE
+                    extHomeBtn.bringToFront()
+                } else {
+                    extHomeBtn.visibility = View.GONE
+                }
                 extWebView.onResume()
                 extWebView.resumeTimers()
             } catch (_: Exception) {
@@ -796,8 +1016,9 @@ class MainActivity : Activity() {
 
     private fun hideExtToBg() {
         mainHandler.post {
+            mainHandler.removeCallbacks(extHomeHideRunnable)
             extVisible = false
-            extBar.visibility = View.GONE
+            extHomeBtn.visibility = View.GONE
             extWebView.visibility = View.INVISIBLE
             webView.bringToFront()
             if (extBgActive) {
@@ -809,12 +1030,14 @@ class MainActivity : Activity() {
 
     private fun stopExtBgMedia() {
         mainHandler.post {
+            mainHandler.removeCallbacks(extHomeHideRunnable)
+            if (extFullscreen) exitExtFullscreen()
             extBgActive = false
             extVisible = false
             lastExtMediaJson = "{\"active\":false}"
             lastExtUrl = ""
             lastSyncedExtUrl = ""
-            extBar.visibility = View.GONE
+            extHomeBtn.visibility = View.GONE
             extWebView.visibility = View.INVISIBLE
             try {
                 extWebView.evaluateJavascript(
@@ -836,9 +1059,12 @@ class MainActivity : Activity() {
                         extVisible = true
                         extWebView.visibility = View.VISIBLE
                         extWebView.bringToFront()
-                        extBar.visibility = View.VISIBLE
-                        extBar.bringToFront()
-                        updateExtBarOffset(extWebView.url ?: lastExtUrl)
+                        positionExtHomeBtn(extWebView.url ?: lastExtUrl, extFullscreen)
+                        if (!extFullscreen) {
+                            extHomeBtn.alpha = 1f
+                            extHomeBtn.visibility = View.VISIBLE
+                            extHomeBtn.bringToFront()
+                        }
                         extWebView.resumeTimers()
                     }
                 }
@@ -924,11 +1150,6 @@ class MainActivity : Activity() {
             u.contains("open.spotify.com/episode/")
     }
 
-    private fun updateExtMuteLabel() {
-        if (!::extMuteBtn.isInitialized) return
-        extMuteBtn.text = if (phoneMuteExtOnAa) "🔇 Tel Sessiz" else "🔊 Tel Açık"
-    }
-
     private fun applyPhoneWebMuteState(mute: Boolean) {
         if (isDestroyedFlag || !::extWebView.isInitialized) return
         val js = if (mute) {
@@ -964,14 +1185,13 @@ class MainActivity : Activity() {
         }
         if (!url.startsWith("http://") && !url.startsWith("https://")) return
         lastExtUrl = url
-        updateExtBarOffset(url)
-        val aaOnline = BridgeService.isAaConnected()
-        if (extVisible) {
-            extBar.visibility = View.VISIBLE
-            extBar.bringToFront()
+        positionExtHomeBtn(url, extFullscreen)
+        if (extVisible && !extFullscreen) {
+            extHomeBtn.alpha = 1f
+            extHomeBtn.visibility = View.VISIBLE
+            extHomeBtn.bringToFront()
         }
-        extMuteBtn.visibility = if (aaOnline) View.VISIBLE else View.GONE
-        updateExtMuteLabel()
+        val aaOnline = BridgeService.isAaConnected()
         if (BridgeService.aaAutoSyncEnabled && aaOnline && isExternalPlayableUrl(url) && url != lastSyncedExtUrl) {
             sendExternalUrlToAa(url, extWebView.title ?: "Medya", false)
         }
@@ -1006,6 +1226,10 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (extVisible) {
+            if (extFullscreen) {
+                exitExtFullscreen()
+                return
+            }
             if (extWebView.canGoBack()) extWebView.goBack()
             else hideExtToBg()
             return
