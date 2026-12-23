@@ -314,7 +314,7 @@ async function initApp() {
 
   await pollState();
   syncVideoPlayUi();
-  pollTimer = setInterval(pollState, 750);
+  pollTimer = setInterval(pollState, 500);
   initIdleToSpeedo();
   if (!isPhone && replaySeq <= 0 && savedView === 'home') {
     setTimeout(() => { if (!activeVideoSource && curView === 'home' && !spOpen) openSpeedo(true); }, 350);

@@ -266,16 +266,16 @@ class WakeWordEngine(
                         val confirmed = isFinal || (kralSeenCount >= 2 && (now - kralFirstSeenMs) >= 85L)
                         val cleanInstantCmd = afterCmd.length >= 4 && !hadUnk && !afterCmd.contains("kral")
 
-                        // Tek nefeste komut veriliyorsa (örn. "Kral ana menüyü aç") 420ms'ye kadar cümleyi bekle;
+                        // Tek nefeste komut veriliyorsa (örn. "Kral ana menüyü aç") 280ms'ye kadar cümleyi bekle;
                         // kullanıcı sadece "Kral" deyip durduysa veya bilinmeyen kelime söylediyse hemen mikrofonu aç!
                         val elapsedAfterKral = now - kralFirstSeenMs
-                        val userStillTalking = (now - lastSpeechActiveMs) < 240L
+                        val userStillTalking = (now - lastSpeechActiveMs) < 190L
                         val readyToFire = confirmed && (
-                            (cleanInstantCmd && (isFinal || !userStillTalking || elapsedAfterKral >= 420L)) ||
+                            (cleanInstantCmd && (isFinal || !userStillTalking || elapsedAfterKral >= 280L)) ||
                             hadUnk ||
                             isFinal ||
-                            (!userStillTalking && elapsedAfterKral >= 340L) ||
-                            elapsedAfterKral >= 620L
+                            (!userStillTalking && elapsedAfterKral >= 240L) ||
+                            elapsedAfterKral >= 460L
                         )
 
                         if (readyToFire && (now - lastTriggerMs > 2200L)) {

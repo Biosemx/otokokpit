@@ -197,15 +197,133 @@ class DiagVoiceHelper(
             "önceki", "önceki kanal", "önceki parça" -> { onAppControl("media_prev", ""); "Önceki" }
             "sesi aç", "sesi artır", "sesi yükselt" -> { onAppControl("set_volume", "up"); "Ses açıldı" }
             "sesi kıs", "sesi azalt", "sesi düşür" -> { onAppControl("set_volume", "down"); "Ses kısıldı" }
+            "sesi kapat", "sessize al", "sessiz" -> { onAppControl("set_volume", "mute"); "Ses kapatıldı" }
             "dinlemeyi kapat", "uyu" -> { onStopAutoListen(); "Tamam, dinlemeyi kapattım" }
             else -> null
-        } ?: return false
+        } ?: tryFastSmartLocal(cmd) ?: return false
 
         onReplyText(exactReply)
-        onSpeak(exactReply)
         BridgeService.notifyCarUiChanged()
+        onSpeak(exactReply)
         onResumeWake(1200L)
         return true
+    }
+
+    // Soru/sohbet/arama içermeyen kısa kokpit komutlarını LLM beklemeden (0 ms) uygular
+    private fun tryFastSmartLocal(cmd: String): String? {
+        val words = cmd.split(" ").filter { it.isNotBlank() }
+        if (words.isEmpty() || words.size > 6) return null
+        val isQuestion = cmd.contains("?") || Regex("\\b(neden|nasıl|nedir|kim|ne zaman|yorumla|anlat|açıkla|öner|tavsiye|ne var|hangisi|hakkında|bilgi)\\b").containsMatchIn(cmd)
+        if (isQuestion) return null
+
+        // Yüzde ses seviyesi: "sesi yüzde 50 yap", "sesi 40 yap"
+        Regex("sesi?\\s+(?:yüzde\\s+)?(\\d{1,3})(?:\\s+yap|\\s+et)?$").find(cmd)?.let { m ->
+            val pct = m.groupValues[1].toIntOrNull()?.coerceIn(0, 100)
+            if (pct != null) {
+                onAppControl("set_volume", pct.toString())
+                return "Ses yüzde $pct yapıldı"
+            }
+        }
+
+        // Hızlı navigasyon / park
+        when {
+            cmd == "eve git" || cmd == "eve götür" || cmd == "ev yolu" -> { onAppControl("nav_go", "home"); return "Ev yol tarifi açılıyor" }
+            cmd == "işe git" || cmd == "işe götür" || cmd == "iş yolu" -> { onAppControl("nav_go", "work"); return "İş yol tarifi açılıyor" }
+            cmd.contains("benzinlik") || cmd.contains("akaryakıt") -> { onAppControl("nav_go", "benzinlik"); return "Yakındaki benzinlikler açılıyor" }
+            cmd.contains("otopark") -> { onAppControl("nav_go", "otopark"); return "Yakındaki otoparklar açılıyor" }
+            cmd.contains("dinlenme tesisi") -> { onAppControl("nav_go", "dinlenme"); return "Dinlenme tesisleri açılıyor" }
+            cmd.contains("şarj istasyonu") -> { onAppControl("nav_go", "sarj"); return "Şarj istasyonları açılıyor" }
+            cmd == "park ettim" || cmd == "park yerini kaydet" || cmd == "arabayı buraya park ettim" -> { onAppControl("park_save", ""); return "Park yeriniz kaydedildi" }
+        }
+
+        // Popüler platformlar
+        when {
+            cmd == "netflix" || cmd == "netflix aç" || cmd == "netflixi aç" -> { onUiCmd("open_platform:netflix"); return "Netflix açılıyor" }
+            cmd == "prime" || cmd == "prime video" || cmd == "prime video aç" -> { onUiCmd("open_platform:prime"); return "Prime Video açılıyor" }
+            cmd == "spotify" || cmd == "spotify aç" || cmd == "spotifyı aç" -> { onUiCmd("open_platform:spotify"); return "Spotify açılıyor" }
+            cmd == "disney" || cmd == "disney aç" || cmd == "disney plus aç" -> { onUiCmd("open_platform:disney"); return "Disney+ açılıyor" }
+            cmd == "tod" || cmd == "tod aç" || cmd == "todu aç" -> { onUiCmd("open_platform:tod"); return "TOD açılıyor" }
+        }
+
+        val isStopCmd = cmd.contains("kapat") || cmd.contains("durdur")
+        if (!isStopCmd) {
+            // Popüler Türk radyoları (0 ms)
+            val radioMap = listOf(
+                "powertürk" to ("powerturk" to "PowerTürk"),
+                "power türk" to ("powerturk" to "PowerTürk"),
+                "power fm" to ("powerfm" to "Power FM"),
+                "süper fm" to ("superfm" to "Süper FM"),
+                "joytürk" to ("joyturk" to "JoyTürk"),
+                "joy türk" to ("joyturk" to "JoyTürk"),
+                "metro fm" to ("metrofm" to "Metro FM"),
+                "slow türk" to ("slowturk" to "Slow Türk"),
+                "trt fm" to ("trtfm" to "TRT FM"),
+                "kafa radyo" to ("kafaradyo" to "Kafa Radyo"),
+                "best fm" to ("bestfm" to "Best FM"),
+                "alem fm" to ("alemfm" to "Alem FM"),
+                "kral pop" to ("kralpop" to "Kral Pop"),
+                "fenomen" to ("fenomen" to "Radyo Fenomen"),
+                "voyage" to ("voyage" to "Voyage"),
+                "radyo 2000" to ("radyo2000" to "Radyo 2000"),
+                "istanbul fm" to ("istanbulfm" to "İstanbul FM")
+            )
+            for ((kw, pair) in radioMap) {
+                if (cmd.contains(kw)) {
+                    executeAction("play_radio", pair.first)
+                    return "${pair.second} açılıyor"
+                }
+            }
+
+            // Popüler TV kanalları (0 ms — "tam ekran" birlikte söylenirse ikisini de uygular)
+            val tvKeywords = listOf(
+                "trt 1" to "TRT 1", "trt1" to "TRT 1", "trt haber" to "TRT Haber", "trt belgesel" to "TRT Belgesel",
+                "trt 2" to "TRT 2", "kanal d" to "Kanal D", "show tv" to "Show TV", "star tv" to "Star TV",
+                "now tv" to "NOW TV", "kanal 7" to "Kanal 7", "beyaz tv" to "Beyaz TV", "cnn türk" to "CNN Türk",
+                "habertürk" to "Habertürk", "a haber" to "A Haber", "halk tv" to "Halk TV", "ntv" to "NTV",
+                "atv" to "ATV", "tv8" to "TV8", "tv 8" to "TV8", "tlc" to "TLC", "dmax" to "DMAX"
+            )
+            for ((kw, label) in tvKeywords) {
+                val matched = if (kw.length <= 3) Regex("\\b${Regex.escape(kw)}\\b").containsMatchIn(cmd) else cmd.contains(kw)
+                if (matched) {
+                    onPlayTvByName(label)
+                    if (cmd.contains("tam ekran")) onUiCmd("video_fullscreen")
+                    return "$label açılıyor"
+                }
+            }
+        }
+
+        // Hızlı hava durumu ve temel araç değerleri
+        if (cmd.contains("hava durumu") || cmd == "hava kaç derece" || cmd == "dışarısı kaç derece") {
+            val (city, desc, temp) = getWeather()
+            return "$city hava durumu $desc, $temp derece"
+        }
+        if (cmd == "hararet" || cmd == "su sıcaklığı" || cmd == "motor sıcaklığı" || cmd == "motor suyu kaç derece") {
+            val st = getStats()
+            return "Motor suyu ${st.first} derece"
+        }
+        if (cmd == "hızım" || cmd == "hızımız" || cmd == "kaçla gidiyorum") {
+            val st = getStats()
+            return "Hızınız ${st.second} kilometre"
+        }
+        if (cmd == "bas aç" || cmd == "bası aç" || cmd == "bas güçlendir") {
+            onAppControl("eq_bass", "1"); return "Bas güçlendirme açıldı"
+        }
+        if (cmd == "bas kapat" || cmd == "bası kapat") {
+            onAppControl("eq_bass", "0"); return "Bas güçlendirme kapatıldı"
+        }
+        if (cmd == "radyoyu değiştir" || cmd == "kanalı değiştir" || cmd == "şarkıyı değiştir" || cmd == "şarkıyı geç") {
+            onAppControl("media_next", ""); return "Sonraki"
+        }
+        if (cmd == "kadran" || cmd == "hız göstergesi") {
+            onUiCmd("open_speedo"); return "Kadran açılıyor"
+        }
+        if (cmd == "demo aç" || cmd == "demo modunu aç") {
+            onAppControl("set_demo", "1"); return "Demo modu açıldı"
+        }
+        if (cmd == "demo kapat" || cmd == "demo modunu kapat") {
+            onAppControl("set_demo", "0"); return "Demo modu kapatıldı"
+        }
+        return null
     }
 
     private fun executeAction(action: String, target: String) {

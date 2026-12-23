@@ -264,7 +264,7 @@ class MediaWeatherVoice(
                     override fun onEndOfSpeech() {
                         voiceState = "processing"
                         mainHandler.removeCallbacks(listenTimeoutRunnable)
-                        mainHandler.postDelayed(listenTimeoutRunnable, 6_000L)
+                        mainHandler.postDelayed(listenTimeoutRunnable, 2_800L)
                     }
                     override fun onError(error: Int) {
                         mainHandler.removeCallbacks(listenTimeoutRunnable)
@@ -1029,9 +1029,9 @@ class MediaWeatherVoice(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 600L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
             }
             voiceState = "preparing"
             mainHandler.removeCallbacks(listenTimeoutRunnable)

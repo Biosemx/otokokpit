@@ -150,7 +150,8 @@ class AiBrain(
     private fun tryGroq(key: String, customModel: String, systemPrompt: String, userText: String): String? {
         val models = LinkedHashSet<String>()
         if (customModel.isNotEmpty() && !customModel.startsWith("gemini-")) models.add(customModel)
-        models.addAll(listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"))
+        // gpt-oss-20b is ultra-fast (~250ms) for short cockpit JSON commands; 120b and qwen3.8 back it up
+        models.addAll(listOf("openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"))
         for (m in models) {
             val cd = modelCooldownUntil["groq:$m"] ?: 0L
             if (cd > System.currentTimeMillis()) continue
@@ -165,6 +166,7 @@ class AiBrain(
                 lastError = "Groq ($m): $raw"
                 val wait = cooldownMsForError(raw)
                 if (wait > 0) modelCooldownUntil["groq:$m"] = System.currentTimeMillis() + wait
+                if (isAuthOrMissingError(raw)) return null
             }
         }
         return null
@@ -189,6 +191,7 @@ class AiBrain(
                 lastError = "OpenRouter ($m): $raw"
                 val wait = cooldownMsForError(raw)
                 if (wait > 0) modelCooldownUntil["or:$m"] = System.currentTimeMillis() + wait
+                if (isAuthOrMissingError(raw)) return null
             }
         }
         return null
@@ -325,13 +328,26 @@ SADECE şu JSON formatında yanıt ver:
         return found
     }
 
+    private fun isTimeoutError(msg: String): Boolean {
+        val low = msg.lowercase()
+        return low.contains("timeout") || low.contains("timed out")
+    }
+
     private fun callGemini(key: String, customModel: String, systemPrompt: String, userText: String): String? {
+        val cdAll = modelCooldownUntil["gemini_llm_all"] ?: 0L
+        if (cdAll > System.currentTimeMillis()) return null
+
+        val hasBackup = !(prefs.getString("ai_key_groq", "") ?: "").trim().isEmpty() ||
+            !(prefs.getString("ai_key_openrouter", "") ?: "").trim().isEmpty()
         val encKey = URLEncoder.encode(key, "UTF-8")
         val saved = (prefs.getString("ai_discovered_model", "") ?: "").trim()
         val candidates = LinkedHashSet<String>()
         if (customModel.isNotEmpty()) candidates.add(customModel.removePrefix("models/"))
         if (saved.isNotEmpty() && !saved.startsWith("gemini-3.")) candidates.add(saved)
-        candidates.addAll(listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"))
+        candidates.addAll(listOf("gemini-2.5-flash-lite", "gemini-2.5-flash"))
+
+        var sawFatalForProvider = false
+        var saw404 = false
 
         fun tryModel(model: String): String? {
             return try {
@@ -341,31 +357,39 @@ SADECE şu JSON formatında yanıt ver:
                         put("parts", JSONArray().put(JSONObject().put("text", "$systemPrompt\n\nSürücü: $userText")))
                     }))
                     put("generationConfig", JSONObject().apply {
-                        put("temperature", 0.25)
+                        put("temperature", 0.2)
                         put("responseMimeType", "application/json")
                     })
                 }
-                val resp = postJson(url, body.toString(), null, 9000)
+                val resp = postJson(url, body.toString(), null, if (hasBackup) 4500 else 6500)
                 val cand = JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
                 val text = cand.getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                modelCooldownUntil.remove("gemini_llm_all")
                 prefs.edit().putString("ai_discovered_model", model).apply()
                 text
             } catch (e: Exception) {
-                lastError = "($model) ${e.message ?: "Hata"}"
+                val raw = e.message ?: "Hata"
+                lastError = "($model) $raw"
+                if (raw.contains("404")) saw404 = true
+                if (isQuotaError(raw) || isAuthOrMissingError(raw) || isTimeoutError(raw)) {
+                    val wait = cooldownMsForError(raw).coerceAtLeast(15_000L)
+                    modelCooldownUntil["gemini_llm_all"] = System.currentTimeMillis() + wait
+                    sawFatalForProvider = true
+                }
                 null
             }
         }
 
-        for (model in candidates) tryModel(model)?.let { return it }
-        for (model in discoverGeminiModels(key, false).take(4)) {
-            if (model in candidates) continue
+        for (model in candidates.take(if (hasBackup) 2 else 3)) {
             tryModel(model)?.let { return it }
+            if (sawFatalForProvider) return null
         }
-        for (model in listOf("gemini-2.5-flash-lite", "gemini-2.5-flash")) {
-            try {
-                return callOpenAiStyle("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", key, model, systemPrompt, userText)
-            } catch (e: Exception) {
-                lastError = e.message ?: "HTTP hatası"
+        // Only run slow discovery when Gemini truly returned 404 and no faster backup provider exists
+        if (saw404 && !hasBackup) {
+            for (model in discoverGeminiModels(key, false).take(2)) {
+                if (model in candidates) continue
+                tryModel(model)?.let { return it }
+                if (sawFatalForProvider) return null
             }
         }
         return null
@@ -418,9 +442,11 @@ SADECE şu JSON formatında yanıt ver:
     private fun cooldownMsForError(raw: String): Long {
         val low = raw.lowercase()
         return when {
-            low.contains("429") && (low.contains("quota") || low.contains("billing") || low.contains("limit: 0")) -> 90_000L
-            low.contains("429") -> 20_000L
+            low.contains("401") || low.contains("403") || low.contains("api_key_invalid") -> 300_000L
+            low.contains("429") && (low.contains("quota") || low.contains("billing") || low.contains("limit: 0")) -> 120_000L
+            low.contains("429") -> 25_000L
             low.contains("404") -> 300_000L
+            low.contains("timeout") || low.contains("timed out") -> 15_000L
             else -> 0L
         }
     }
@@ -568,7 +594,21 @@ SADECE şu JSON formatında yanıt ver:
             }
         }
 
-        val reqTimeoutMs = if (isPreview) 7500 else 11000
+        val hasAzureBackup = !(prefs.getString("ai_key_azure", "") ?: "").trim().isEmpty()
+        val reqTimeoutMs = when {
+            isPreview -> 6000
+            !explicitModel && hasAzureBackup -> 4500
+            else -> 7500
+        }
+
+        // Fast-path: if Gemini TTS is already in provider cooldown and Azure backup exists, jump straight to Azure (0ms wait)!
+        if (!explicitModel && hasAzureBackup) {
+            val cdAll = modelCooldownUntil["gemini_tts_all"] ?: 0L
+            if (cdAll > System.currentTimeMillis()) {
+                val av = azureVoiceForGeminiVoice(voiceName)
+                if (speakViaAzure(text, av, styleId, speedId, "Gemini beklemede")) return true
+            }
+        }
 
         fun trySingleModel(model: String): Pair<ByteArray, String>? {
             // 1) For Gemini 3.8 models, prefer the v1beta Interactions API so speech_metadata.style is never read aloud.
@@ -583,6 +623,9 @@ SADECE şu JSON formatında yanıt ver:
                     val cd = cooldownMsForError(raw)
                     if (cd > 0) {
                         modelCooldownUntil[model] = System.currentTimeMillis() + cd
+                        if (isQuotaError(raw) || isAuthOrMissingError(raw) || isTimeoutError(raw)) {
+                            modelCooldownUntil["gemini_tts_all"] = System.currentTimeMillis() + cd
+                        }
                         throw RuntimeException(formatted)
                     }
                     if (isAuthOrMissingError(raw)) {
@@ -606,6 +649,9 @@ SADECE şu JSON formatında yanıt ver:
                     val cd = cooldownMsForError(raw)
                     if (cd > 0) {
                         modelCooldownUntil[model] = System.currentTimeMillis() + cd
+                        if (isQuotaError(raw) || isAuthOrMissingError(raw) || isTimeoutError(raw)) {
+                            modelCooldownUntil["gemini_tts_all"] = System.currentTimeMillis() + cd
+                        }
                         throw RuntimeException(formatted)
                     }
                     if (!raw.contains("400") || !useMeta) throw RuntimeException(formatted)
@@ -617,9 +663,14 @@ SADECE şu JSON formatında yanıt ver:
         var firstFailure = ""
         var sawQuota = false
         var saw404 = false
+        var sawTimeout = false
         var triedAny = false
         var netAttempts = 0
-        val maxNetAttempts = if (isPreview) 2 else 3
+        val maxNetAttempts = when {
+            !explicitModel && hasAzureBackup -> 1
+            isPreview -> 2
+            else -> 2
+        }
         val triedSet = HashSet<String>()
 
         fun attemptList(models: Collection<String>): Boolean {
@@ -642,6 +693,7 @@ SADECE şu JSON formatında yanıt ver:
                         val (pcm, sampleRate) = extractPcm(audio.first, audio.second)
                         if (pcm.size >= 100) {
                             modelCooldownUntil.remove(model)
+                            modelCooldownUntil.remove("gemini_tts_all")
                             writeCachedPcm(ttsCacheKey(model, voiceName, stylePrompt, text), pcm, sampleRate)
                             if (!explicitModel) cachedTtsModel = model
                             if (firstFailure.isNotEmpty() && !isSelectedExplicit) {
@@ -661,21 +713,23 @@ SADECE şu JSON formatında yanıt ver:
                     if (firstFailure.isEmpty()) firstFailure = msg
                     if (msg.contains("429") || msg.contains("kota") || msg.contains("hız limiti")) sawQuota = true
                     if (msg.contains("404")) saw404 = true
+                    if (msg.contains("zaman aşımı")) sawTimeout = true
                     if (msg.contains("API anahtarı geçersiz") || msg.contains("401")) {
+                        if (hasAzureBackup) return false
                         lastTtsStatus = "❌ $msg"
                         lastTtsLevel = "err"
                         return false
                     }
-                    // If we hit 429 on preview with an explicit model, fail fast after max 1 fallback
-                    if (isPreview && sawQuota && netAttempts >= 2) return false
+                    // If we hit 429 or timeout on preview with an explicit model, fail fast
+                    if ((isPreview || hasAzureBackup) && (sawQuota || sawTimeout)) return false
                 }
             }
             return false
         }
 
         if (attemptList(ttsModels)) return true
-        // Lazy discovery ONLY on 404 (missing model), never waste seconds scanning on HTTP 429 quota/rate limits
-        if (!stopRequested && saw404 && !sawQuota && !lastTtsStatus.contains("401")) {
+        // Lazy discovery ONLY on 404 (missing model), never waste seconds scanning on 429/timeout or when Azure backup is set
+        if (!stopRequested && saw404 && !sawQuota && !sawTimeout && !hasAzureBackup && !lastTtsStatus.contains("401")) {
             val extra = discoverGeminiModels(key, true).take(2)
             if (extra.isNotEmpty() && attemptList(extra)) return true
         }
@@ -686,7 +740,7 @@ SADECE şu JSON formatında yanıt ver:
             else -> "Ses verisi alınamadı"
         }
         // Automatically fail over to official Azure Neural TTS (if configured) before local Android TTS
-        if (!stopRequested) {
+        if (!stopRequested && hasAzureBackup) {
             val av = azureVoiceForGeminiVoice(voiceName)
             if (speakViaAzure(text, av, styleId, speedId, summary)) return true
         }
@@ -909,7 +963,7 @@ SADECE şu JSON formatında yanıt ver:
             })
         }
         val auth = if (key.isNotEmpty()) "Bearer $key" else null
-        val resp = postJson(URL(endpoint), body.toString(), auth, 12000, extraHeaders)
+        val resp = postJson(URL(endpoint), body.toString(), auth, 6500, extraHeaders)
         return JSONObject(resp).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
     }
 
@@ -921,7 +975,7 @@ SADECE şu JSON formatında yanıt ver:
         extraHeaders: Map<String, String> = emptyMap()
     ): String {
         val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; connectTimeout = 9000; readTimeout = timeoutMs; doOutput = true
+            requestMethod = "POST"; connectTimeout = 4000; readTimeout = timeoutMs; doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             if (authHeader != null) setRequestProperty("Authorization", authHeader)
             for ((k, v) in extraHeaders) setRequestProperty(k, v)
