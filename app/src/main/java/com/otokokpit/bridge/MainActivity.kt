@@ -153,6 +153,12 @@ class MainActivity : Activity() {
         private const val HOME_URL = "http://127.0.0.1:8765?client=phone"
     }
 
+    companion object {
+        @Volatile var hostExtCloser: ((stopMedia: Boolean) -> Unit)? = null
+        @Volatile var hostExtMediaCtrl: ((cmd: String) -> Unit)? = null
+        @Volatile var hostExtIsActive: (() -> Boolean)? = null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         try { requestWindowFeature(Window.FEATURE_NO_TITLE) } catch (_: Exception) {}
         super.onCreate(savedInstanceState)
@@ -167,6 +173,9 @@ class MainActivity : Activity() {
         buildUi()
         setupWebView()
         setupExtWebView()
+        hostExtCloser = { stop -> if (stop) stopExtBgMedia() else hideExtToBg() }
+        hostExtMediaCtrl = { cmd -> controlExtMedia(cmd) }
+        hostExtIsActive = { extVisible || extBgActive }
 
         val missing = getMissingPermissions("all")
         if (missing.isEmpty()) {
@@ -800,6 +809,13 @@ class MainActivity : Activity() {
                       }
                       var playing = !!(activeEl && !activeEl.paused && !activeEl.ended);
                       if (!playing && navigator.mediaSession && navigator.mediaSession.playbackState === 'playing') playing = true;
+                      if (isMediaSite && p.indexOf('/watch') >= 0 && window.__kralAutoPlayUrl !== location.href) {
+                        var apEl = document.querySelector('video,audio');
+                        if (apEl && apEl.paused && (apEl.currentSrc || apEl.readyState >= 1)) {
+                          window.__kralAutoPlayUrl = location.href;
+                          apEl.play().catch(function(){});
+                        }
+                      }
                       if (playing && isMediaSite) {
                         window.__kralExtKeepUntil = now + 3500;
                       }
@@ -1120,6 +1136,7 @@ class MainActivity : Activity() {
     private fun hideExtToBg() {
         mainHandler.post {
             mainHandler.removeCallbacks(extHomeHideRunnable)
+            if (extFullscreen) exitExtFullscreen()
             extVisible = false
             extHomeBtn.visibility = View.GONE
             extWebView.visibility = View.INVISIBLE
@@ -1172,7 +1189,46 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            "hide" -> hideExtToBg()
             "stop" -> stopExtBgMedia()
+            "pause" -> {
+                val js = """
+                    (function(){
+                      try {
+                        window.__kralExtKeepUntil = 0;
+                        var ms = window.__kralMsHandlers || {};
+                        var v = document.querySelector('video,audio');
+                        if (v && !v.paused) {
+                          if (typeof ms.pause === 'function') { try { ms.pause(); return; } catch(e){} }
+                          v.pause();
+                          return;
+                        }
+                        var btn = document.querySelector('#play-pause-button[aria-label*="Duraklat" i], #play-pause-button[aria-label*="Pause" i], button[aria-label*="Duraklat" i], button[aria-label*="Pause" i]');
+                        if (btn) btn.click();
+                      } catch(e){}
+                    })();
+                """.trimIndent()
+                mainHandler.post { try { extWebView.evaluateJavascript(js, null) } catch (_: Exception) {} }
+            }
+            "play" -> {
+                val js = """
+                    (function(){
+                      try {
+                        window.__kralExtKeepUntil = Date.now() + 3500;
+                        var ms = window.__kralMsHandlers || {};
+                        var v = document.querySelector('video,audio');
+                        if (v && v.paused) {
+                          if (typeof ms.play === 'function') { try { ms.play(); return; } catch(e){} }
+                          v.play().catch(function(){});
+                          return;
+                        }
+                        var btn = document.querySelector('#play-pause-button[aria-label*="Oynat" i], #play-pause-button[aria-label*="Play" i], button[aria-label*="Oynat" i], button[aria-label*="Play" i]');
+                        if (btn) btn.click();
+                      } catch(e){}
+                    })();
+                """.trimIndent()
+                mainHandler.post { try { extWebView.evaluateJavascript(js, null) } catch (_: Exception) {} }
+            }
             "toggle" -> {
                 val js = """
                     (function(){
@@ -1354,6 +1410,9 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         BridgeService.uiForeground = false
+        hostExtCloser = null
+        hostExtMediaCtrl = null
+        hostExtIsActive = null
         isDestroyedFlag = true
         extBgActive = false
         mainHandler.removeCallbacksAndMessages(null)
@@ -1402,6 +1461,11 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun extMediaControl(cmd: String) {
             controlExtMedia(cmd)
+        }
+
+        @JavascriptInterface
+        fun hideExtToBg() {
+            this@MainActivity.hideExtToBg()
         }
 
         @JavascriptInterface

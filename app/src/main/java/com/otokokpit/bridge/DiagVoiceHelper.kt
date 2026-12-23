@@ -131,15 +131,44 @@ class DiagVoiceHelper(
 
     // İnternet beklemeden anında %100 hatasız çalışan kokpit komutları
     private fun tryInstantLocalControl(cmd: String): Boolean {
+        // Explicit YouTube vs YouTube Music search/play (NEVER mix them up, return true so LLM doesn't run too!)
+        val hasQWord = cmd.contains("?") || Regex("\\b(neden|nasıl|nedir|kim|ne zaman|yorumla|anlat|açıkla|öner|tavsiye|hakkında|bilgi)\\b").containsMatchIn(cmd)
+        if (!hasQWord && !cmd.contains("kapat") && Regex("\\b(aç|çal|oynat|izle|dinle|ara)\\b").containsMatchIn(cmd)) {
+            val wantYtmEarly = VoiceCommandCache.isExplicitYtMusic(cmd)
+            val wantYtOnlyEarly = VoiceCommandCache.isExplicitYoutubeOnly(cmd)
+            if (wantYtmEarly) {
+                val q = cmd.replace(Regex("\\b(youtube|you|tube|yt|music|müzik|müziği|müziğini|müzikten|musicten|den|dan|ten|tan|aç|çal|oynat|dinle|ara|bana|bir|bi|lütfen)\\b"), " ")
+                    .replace(Regex("\\s+"), " ").trim()
+                if (q.length >= 2) { onYtVoice(q, true); return true }
+                onUiAction(6, ""); onReplyText("YouTube Music açılıyor"); BridgeService.notifyCarUiChanged(); onSpeak("YouTube Music açılıyor"); onResumeWake(1200L); return true
+            }
+            if (wantYtOnlyEarly) {
+                val q = cmd.replace(Regex("\\b(youtube|you|tube|youtubedan|youtube'dan|youtubeda|youtube'da|yt|dan|den|aç|çal|oynat|izle|dinle|ara|bana|bir|bi|lütfen)\\b"), " ")
+                    .replace(Regex("\\s+"), " ").trim()
+                if (q.length >= 2) { onYtVoice(q, false); return true }
+                onUiAction(3, ""); onReplyText("YouTube açılıyor"); BridgeService.notifyCarUiChanged(); onSpeak("YouTube açılıyor"); onResumeWake(1200L); return true
+            }
+        }
+
         val exactReply = when (cmd) {
-            // Ana Menü / Ana Ekran (%100 garantili)
+            // Ana Menü / Ana Ekran (%100 garantili — dış uygulamayı arka plana alır)
             "ana menüyü aç", "ana menü aç", "ana menü", "ana menüye dön", "ana menüye git", "ana menüye geç",
             "ana ekranı aç", "ana ekran aç", "ana ekran", "ana ekrana dön", "ana ekrana git", "ana ekrana geç",
             "ana sayfayı aç", "ana sayfa aç", "ana sayfa", "ana sayfaya dön", "ana sayfaya git",
-            "menüyü aç", "menüye dön", "başa dön", "ev ekranı", "ev ekranını aç" -> {
+            "menüyü aç", "menüye dön", "menüye geç", "kokpite dön", "başa dön", "ev ekranı", "ev ekranını aç" -> {
                 onUiCmd("go_home"); "Ana menü açıldı"
             }
             "geri çık", "geri dön", "geri git" -> { onUiCmd("go_back"); "Geri dönüldü" }
+
+            // Uygulamayı / Dış Medyayı tamamen kapat
+            "uygulamayı kapat", "uygulama kapat", "bunu kapat", "kapat bunu", "dış uygulamayı kapat",
+            "youtube u kapat", "youtube kapat", "youtube mu kapat", "youtube u durdur",
+            "yt music kapat", "yt müziği kapat", "youtube müzik kapat", "youtube müziği kapat", "müziği kapat",
+            "tod u kapat", "tod kapat", "todu kapat", "netflix i kapat", "netflix kapat", "netflixi kapat",
+            "prime kapat", "prime video kapat", "spotify kapat", "spotifyı kapat", "disney kapat",
+            "yayını kapat", "hepsini kapat", "ekranı kapat", "uygulamadan çık", "çık" -> {
+                onAppControl("close_app", ""); onUiCmd("close_app"); "Uygulama kapatıldı"
+            }
 
             // Temel Menüler
             "getz aç", "getzi aç", "getz menüsü", "getz menüsünü aç", "getz ekranı", "obd aç", "obd menüsü", "obd ekranı" -> {
@@ -212,9 +241,24 @@ class DiagVoiceHelper(
     // Soru/sohbet/arama içermeyen kısa kokpit komutlarını LLM beklemeden (0 ms) uygular
     private fun tryFastSmartLocal(cmd: String): String? {
         val words = cmd.split(" ").filter { it.isNotBlank() }
-        if (words.isEmpty() || words.size > 6) return null
+        if (words.isEmpty() || words.size > 7) return null
         val isQuestion = cmd.contains("?") || Regex("\\b(neden|nasıl|nedir|kim|ne zaman|yorumla|anlat|açıkla|öner|tavsiye|ne var|hangisi|hakkında|bilgi)\\b").containsMatchIn(cmd)
         if (isQuestion) return null
+
+        // Explicit close app phrases
+        if (Regex("\\b(kapat|çık)\\b").containsMatchIn(cmd) &&
+            Regex("\\b(uygulama|uygulamayı|youtube|yt|tod|netflix|prime|disney|spotify|tabii|yayın|video|müzik)\\b").containsMatchIn(cmd) &&
+            !cmd.contains("ekranı") && !cmd.contains("kadran") && !cmd.contains("radyo") && !cmd.contains("bas") && !cmd.contains("demo") && !cmd.contains("dinleme") && !cmd.contains("uyarı")
+        ) {
+            onAppControl("close_app", ""); onUiCmd("close_app")
+            return "Uygulama kapatıldı"
+        }
+
+        // Explicit return home phrases
+        if (Regex("\\b(ana menü|ana ekran|ana sayfa|kokpite dön|başa dön)\\b").containsMatchIn(cmd)) {
+            onUiCmd("go_home")
+            return "Ana menü açıldı"
+        }
 
         // Yüzde ses seviyesi: "sesi yüzde 50 yap", "sesi 40 yap"
         Regex("sesi?\\s+(?:yüzde\\s+)?(\\d{1,3})(?:\\s+yap|\\s+et)?$").find(cmd)?.let { m ->
@@ -339,6 +383,7 @@ class DiagVoiceHelper(
             "park_save" -> onAppControl("park_save", "")
             "tab_home", "go_home" -> onUiCmd("go_home")
             "go_back" -> onUiCmd("go_back")
+            "close_app", "exit_app" -> { onAppControl("close_app", ""); onUiCmd("close_app") }
             "tab_obd", "tab_diag" -> onUiAction(1, "")
             "tab_tv" -> onUiAction(2, "")
             "open_youtube" -> onUiAction(3, "")
@@ -386,8 +431,11 @@ class DiagVoiceHelper(
             cmd.contains("dinleme") || cmd.contains("uyu") -> {
                 onStopAutoListen(); onReplyText("Dinleme kapatıldı"); onSpeak("Tamam, dinlemeyi kapattım"); return
             }
-            cmd.contains("ana menü") || cmd.contains("ana ekran") || cmd.contains("ana sayfa") || cmd.contains("başa dön") -> {
+            cmd.contains("ana menü") || cmd.contains("ana ekran") || cmd.contains("ana sayfa") || cmd.contains("başa dön") || cmd.contains("kokpite dön") -> {
                 onUiCmd("go_home"); reply = "Ana menü açıldı"
+            }
+            (cmd.contains("kapat") || cmd.contains("çık")) && (cmd.contains("uygulama") || cmd.contains("youtube") || cmd.contains("yt") || cmd.contains("tod") || cmd.contains("netflix") || cmd.contains("prime") || cmd.contains("spotify") || cmd.contains("disney")) -> {
+                onAppControl("close_app", ""); onUiCmd("close_app"); reply = "Uygulama kapatıldı"
             }
             cmd.contains("tam ekran") && (cmd.contains("çık") || cmd.contains("kapat")) -> { onUiCmd("video_exit_fullscreen"); reply = "Tam ekrandan çıkıldı" }
             cmd.contains("tam ekran") || cmd.contains("ekranı büyüt") -> { onUiCmd("video_fullscreen"); reply = "Tam ekran yapıldı" }
@@ -417,7 +465,7 @@ class DiagVoiceHelper(
             cmd.contains("benzinlik") || cmd.contains("akaryakıt") -> { onAppControl("nav_go", "benzinlik"); reply = "Yakındaki benzinlikler açılıyor" }
             cmd.contains("otopark") -> { onAppControl("nav_go", "otopark"); reply = "Yakındaki otoparklar açılıyor" }
             cmd.contains("yol tarifi") || cmd.contains("navigasyon") -> { onUiAction(8, ""); reply = "Yol tarifi açılıyor" }
-            cmd.contains("trt 1") || cmd.contains("trt1") || cmd.contains("star tv") || cmd.contains("show tv") || cmd.contains("habertürk") || cmd.contains("halk tv") || cmd.contains("ntv") || cmd.contains("atv") || cmd.contains("kanal d") || cmd.contains("tv") || cmd.contains("televizyon") -> {
+            cmd.contains("trt 1") || cmd.contains("trt1") || cmd.contains("star tv") || cmd.contains("show tv") || cmd.contains("habertürk") || cmd.contains("halk tv") || cmd.contains("ntv") || Regex("\\batv\\b").containsMatchIn(cmd) || cmd.contains("kanal d") || cmd.contains("televizyon") || Regex("\\btv\\b").containsMatchIn(cmd) -> {
                 onPlayTvByName(cmd)
                 if (cmd.contains("tam ekran")) onUiCmd("video_fullscreen")
                 reply = "TV kanalı açılıyor"
@@ -461,13 +509,24 @@ class DiagVoiceHelper(
                 val stats = getStats(); executeAction("tab_obd", "")
                 reply = "Motor suyu ${stats.first} derece, hızınız ${stats.second} kilometre"
             }
-            cmd.contains("youtube music") || cmd.contains("yt music") || cmd.contains("yt müzik") || cmd.contains("müzik") || cmd.contains("şarkı") || cmd.contains("çal") || cmd.contains("dinle") -> {
-                val q = cmd.replace(Regex("\\b(youtube|yt|music|müziği|müziğini|müzik|şarkı|şarkısı|aç|çal|dinle|oynat|bana|bir|lütfen)\\b"), "").trim()
+            // Explicit YouTube Music FIRST, then explicit YouTube ONLY (even if user said "müzik"!), then generic music
+            VoiceCommandCache.isExplicitYtMusic(cmd) -> {
+                val q = cmd.replace(Regex("\\b(youtube|you|tube|yt|music|müziği|müziğini|müzik|müzikten|musicten|şarkı|şarkısı|aç|çal|dinle|oynat|bana|bir|lütfen|den|dan)\\b"), " ").replace(Regex("\\s+"), " ").trim()
                 if (q.length >= 2) { onYtVoice(q, true); return }
                 executeAction("open_yt_music", ""); reply = "YouTube Music açıldı"
             }
-            cmd.contains("youtube") || cmd.contains("belgesel") || cmd.contains("video") || cmd.contains("film") || cmd.contains("izle") -> {
-                val q = cmd.replace(Regex("\\b(youtube|youtubeda|youtube'da|video|videoları|aç|izle|oynat|bana|bir|lütfen)\\b"), "").trim()
+            VoiceCommandCache.isExplicitYoutubeOnly(cmd) -> {
+                val q = cmd.replace(Regex("\\b(youtube|youtubedan|youtube'dan|youtubeda|youtube'da|you|tube|yt|video|videoları|aç|izle|çal|dinle|oynat|bana|bir|lütfen|dan|den)\\b"), " ").replace(Regex("\\s+"), " ").trim()
+                if (q.length >= 2) { onYtVoice(q, false); return }
+                executeAction("open_youtube", ""); reply = "YouTube açıldı"
+            }
+            cmd.contains("müzik") || cmd.contains("şarkı") || cmd.contains("çal") || cmd.contains("dinle") -> {
+                val q = cmd.replace(Regex("\\b(müziği|müziğini|müzik|şarkı|şarkısı|aç|çal|dinle|oynat|bana|bir|lütfen)\\b"), " ").replace(Regex("\\s+"), " ").trim()
+                if (q.length >= 2) { onYtVoice(q, true); return }
+                executeAction("open_yt_music", ""); reply = "YouTube Music açıldı"
+            }
+            cmd.contains("belgesel") || cmd.contains("video") || cmd.contains("film") || cmd.contains("izle") -> {
+                val q = cmd.replace(Regex("\\b(video|videoları|aç|izle|oynat|bana|bir|lütfen)\\b"), " ").replace(Regex("\\s+"), " ").trim()
                 if (q.length >= 2) { onYtVoice(q, false); return }
                 executeAction("open_youtube", ""); reply = "YouTube açıldı"
             }
@@ -475,8 +534,7 @@ class DiagVoiceHelper(
                 reply = "Komutu tam anlayamadım, tekrar söyler misiniz?"
             }
         }
-        if (reply.isNotEmpty()) { onReplyText(reply); onSpeak(reply) }
-        BridgeService.notifyCarUiChanged()
+        if (reply.isNotEmpty()) { onReplyText(reply); BridgeService.notifyCarUiChanged(); onSpeak(reply) }
         onResumeWake(1300L)
     }
 }

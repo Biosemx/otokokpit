@@ -157,13 +157,35 @@ class MediaWeatherVoice(
         pool = pool, aiBrain = aiBrain, obd = obd,
         getStats = getObdStats,
         getWeather = { Triple(cityName, weatherDesc, weatherTemp) },
-        onUiAction = { tab, url -> pendingTab = tab; pendingUrl = url; pendingActionId = System.currentTimeMillis() },
-        onUiCmd = { cmd -> pendingUiCmd = cmd; pendingUiCmdId = System.currentTimeMillis() },
+        onUiAction = { tab, url ->
+            if (url.isBlank() && tab !in listOf(3, 6)) {
+                MainActivity.hostExtCloser?.invoke(false)
+            }
+            pendingTab = tab; pendingUrl = url; pendingActionId = System.currentTimeMillis()
+        },
+        onUiCmd = { cmd ->
+            when (cmd) {
+                "go_home" -> {
+                    MainActivity.hostExtCloser?.invoke(false)
+                    BridgeService.emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("goHome", true))
+                }
+                "close_app" -> {
+                    stopRadio()
+                    MainActivity.hostExtCloser?.invoke(true)
+                    BridgeService.emitSyncEvent("phone", "aa", "media_stop", JSONObject().put("stopExt", true))
+                    BridgeService.emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("goHome", true))
+                }
+                "close_video" -> MainActivity.hostExtCloser?.invoke(true)
+                "open_speedo", "go:eq", "go:fav" -> MainActivity.hostExtCloser?.invoke(false)
+            }
+            if (cmd.startsWith("open_platform:")) MainActivity.hostExtCloser?.invoke(false)
+            pendingUiCmd = cmd; pendingUiCmdId = System.currentTimeMillis()
+        },
         onPlayRadio = { playRadio(it) },
         onStopRadio = { stopRadio() },
-        onPlayTvByName = { playTvByVoiceName(it) },
+        onPlayTvByName = { MainActivity.hostExtCloser?.invoke(true); playTvByVoiceName(it) },
         onYtVoice = { q, audioOnly -> ytVoiceSearchAndPlay(q, audioOnly) },
-        onCloseVideo = { ytCloseActionId = System.currentTimeMillis() },
+        onCloseVideo = { MainActivity.hostExtCloser?.invoke(true); ytCloseActionId = System.currentTimeMillis() },
         onRefreshRadios = { refreshAllRadios(false) },
         onRefreshWeather = { refreshLocationNow { _, _ -> pool.execute { fetchWeatherAndCity(true) } } },
         onStopAutoListen = { setAutoListenMode(false) },
@@ -697,25 +719,93 @@ class MediaWeatherVoice(
         playRadio(list[(idx + delta + list.size) % list.size].id)
     }
 
+    private fun normalizeYtSearchQuery(rawQuery: String): String {
+        val q = rawQuery.trim()
+        val low = q.lowercase(Locale("tr", "TR"))
+        return when {
+            low.isEmpty() ||
+                low == "güzel bir müzik" || low == "güzel müzik" ||
+                low == "güzel bir şarkı" || low == "güzel şarkı" ||
+                low == "rastgele müzik" || low == "rastgele şarkı" ||
+                low == "bir müzik" || low == "bir şarkı" || low == "müzik" || low == "şarkı" -> "türkçe popüler hit müzik"
+            else -> q
+        }
+    }
+
+    private fun isYtTurboEnabled(): Boolean = try {
+        JSONObject(prefs.getString("extra_cfg", "{}") ?: "{}").optBoolean("ytTurbo", false)
+    } catch (_: Exception) {
+        false
+    }
+
     private fun ytVoiceSearchAndPlay(query: String, audioOnly: Boolean) {
-        pendingTab = if (audioOnly) 6 else 3
-        pendingUrl = ""
-        pendingActionId = System.currentTimeMillis()
-        lastAiReply = "'$query' aranıyor..."
+        val searchQ = normalizeYtSearchQuery(query)
+        val appLabel = if (audioOnly) "YouTube Music" else "YouTube"
+        val useTurbo = isYtTurboEnabled()
+        lastAiReply = "$appLabel'da '$searchQ' aranıyor..."
+        BridgeService.notifyCarUiChanged()
         pool.execute {
             try {
-                val first = ytEngine.search(query).firstOrNull()
-                if (first == null) { lastAiReply = "Sonuç bulunamadı."; speak("Sonuç bulunamadı."); return@execute }
-                val stream = ytEngine.extractStream(first.url)
-                if (audioOnly || stream.videoUrl.isEmpty()) {
-                    playDirectAudio(stream.title, stream.audioUrl, first.thumb, "YouTube Music")
-                    lastAiReply = "🎵 Çalınıyor: ${stream.title}"; speak("${stream.title} çalınıyor")
+                // Stop ExoPlayer radio/local first so there is never competing audio or a split-brain bilgi barı
+                stopRadio()
+                val first = ytEngine.search(searchQ).firstOrNull()
+                if (!useTurbo) {
+                    val targetUrl = if (first != null && first.id.isNotBlank()) {
+                        if (audioOnly) "https://music.youtube.com/watch?v=${first.id}"
+                        else "https://m.youtube.com/watch?v=${first.id}"
+                    } else {
+                        val enc = URLEncoder.encode(searchQ, "UTF-8")
+                        if (audioOnly) "https://music.youtube.com/search?q=$enc"
+                        else "https://m.youtube.com/results?search_query=$enc"
+                    }
+                    pendingTab = 0
+                    pendingUrl = targetUrl
+                    pendingActionId = System.currentTimeMillis()
+                    if (first != null && first.title.isNotBlank()) {
+                        val shortT = first.title.take(55)
+                        lastAiReply = "${if (audioOnly) "🎵" else "▶️"} $appLabel: $shortT"
+                        speak("$appLabel'da $shortT açılıyor")
+                    } else {
+                        lastAiReply = "$appLabel'da '$searchQ' açılıyor"
+                        speak("$appLabel'da $searchQ aranıyor")
+                    }
                 } else {
-                    stopRadio(); ytPlayVideoId = stream.id; ytPlayVideoUrl = stream.videoUrl
-                    ytPlayTitle = stream.title; ytPlayActionId = System.currentTimeMillis()
-                    lastAiReply = "🎬 Açılıyor: ${stream.title}"; speak("${stream.title} açılıyor")
+                    MainActivity.hostExtCloser?.invoke(true)
+                    if (first == null) {
+                        lastAiReply = "Sonuç bulunamadı."
+                        speak("Sonuç bulunamadı.")
+                        return@execute
+                    }
+                    val stream = ytEngine.extractStream(first.url, first.title)
+                    if (audioOnly || stream.videoUrl.isEmpty()) {
+                        if (stream.audioUrl.isNotBlank()) {
+                            pendingTab = 6; pendingUrl = ""; pendingActionId = System.currentTimeMillis()
+                            playDirectAudio(stream.title, stream.audioUrl, first.thumb, "YouTube Music")
+                            lastAiReply = "🎵 Çalınıyor: ${stream.title}"
+                            speak("${stream.title} çalınıyor")
+                        } else {
+                            // Stream extract failed — seamlessly fall back to real WebView instead of dead player
+                            pendingTab = 0
+                            pendingUrl = if (audioOnly) "https://music.youtube.com/watch?v=${first.id}" else "https://m.youtube.com/watch?v=${first.id}"
+                            pendingActionId = System.currentTimeMillis()
+                            lastAiReply = "${if (audioOnly) "🎵" else "▶️"} ${stream.title}"
+                            speak("${stream.title} açılıyor")
+                        }
+                    } else {
+                        ytPlayVideoId = stream.id; ytPlayVideoUrl = stream.videoUrl
+                        ytPlayTitle = stream.title; ytPlayActionId = System.currentTimeMillis()
+                        lastAiReply = "🎬 Açılıyor: ${stream.title}"
+                        speak("${stream.title} açılıyor")
+                    }
                 }
-            } catch (_: Exception) { lastAiReply = "YouTube yüklenemedi."; speak("YouTube yüklenemedi.") }
+            } catch (_: Exception) {
+                val enc = URLEncoder.encode(searchQ, "UTF-8")
+                pendingTab = 0
+                pendingUrl = if (audioOnly) "https://music.youtube.com/search?q=$enc" else "https://m.youtube.com/results?search_query=$enc"
+                pendingActionId = System.currentTimeMillis()
+                lastAiReply = "$appLabel açılıyor"
+                speak("$appLabel açılıyor")
+            }
             BridgeService.notifyCarUiChanged()
         }
     }

@@ -143,8 +143,11 @@ class AiBrain(
             !(prefs.getString("ai_key_openrouter", "") ?: "").trim().isEmpty()
     }
 
+    private val cmdCache = VoiceCommandCache(prefs)
+
     fun clearMemory() {
         history.clear()
+        cmdCache.clear()
     }
 
     private fun tryGroq(key: String, customModel: String, systemPrompt: String, userText: String): String? {
@@ -209,6 +212,13 @@ class AiBrain(
         if (provider == "custom" && customUrl.isEmpty()) return null
         if (provider != "custom" && key.isEmpty() && groqBackupKey.isEmpty() && orBackupKey.isEmpty()) return null
 
+        // 0) Instant 0 ms replay from persistent learned voice command cache
+        cmdCache.lookup(userText)?.let { cached ->
+            lastLlmProvider = "Önbellek (0 ms)"
+            lastError = ""
+            return cached
+        }
+
         val memBlock = if (history.isEmpty()) "Yok" else history.takeLast(6).joinToString("\n") { "${it.first}: ${it.second}" }
         val systemPrompt = """
 Sen KRAL araç içi Türkçe sesli asistanı, tam yetkili kokpit kumandası ve 2006 Hyundai Getz 1.5 CRDi VGT (D4FA dizel) motor uzmanısın.
@@ -230,9 +240,11 @@ Kullanılabilir Aksiyonlar (actions dizisi içinde bir veya birden fazla kullana
 - Radyo aç: play_radio (target=radyo_id) | Radyo/medya durdur: stop_radio
 - TV aç: play_tv (target=kanal adı, örn "TRT 1", "Star TV", "NTV", "Habertürk")
 - Video Tam Ekran / Çıkış / Sadece Ses: video_fullscreen, video_exit_fullscreen, tv_audio_only, close_video
-- Şarkı/müzik çal (YT Music üzerinden ses): play_yt_music (target=şarkı/sanatçı/tür)
-- Video/belgesel/film izle (YouTube): play_yt_video (target=aranacak konu)
-- Sadece ekran aç: tab_home ("ana menüyü aç" / "ana ekrana dön"), tab_obd (Hyundai Getz), tab_tv, tab_radio, tab_media, open_youtube, open_yt_music, tab_web, tab_nav, tab_park, tab_settings, tab_eq
+- YouTube vs YouTube Music (ÇOK ÖNEMLİ — KARIŞTIRMA!):
+  * Sürücü açıkça "YouTube'dan ..." / "YouTube'da ..." dediyse ("Music"/"Müzik" demeden, müzik istese bile!) HER ZAMAN play_yt_video (target=aranacak konu) kullan!
+  * Sürücü "YouTube Music" / "YT Music" / "YT Müzik" dediyse VEYA hiç "YouTube" demeden genel olarak "şarkı/müzik çal" dediyse play_yt_music (target=şarkı/sanatçı/tür) kullan!
+- Açık dış uygulamayı tamamen kapat (YouTube, YT Music, TOD, Netflix, Prime, Spotify vs.): close_app
+- Sadece ekran aç: go_home ("ana menüyü aç" / "ana ekrana dön" — arka planda müzik çalmaya devam eder, ekran ana menüye döner), go_back, tab_obd (Hyundai Getz), tab_tv, tab_radio, tab_media, open_youtube, open_yt_music, tab_web, tab_nav, tab_park, tab_settings, tab_eq
 - Platform aç: open_platform (target="netflix"|"prime"|"disney"|"tod"|"spotify"|"tabii"|"exxen"|"gain")
 - Telefondan uygulama aç: launch_app (target=uygulama adı, örn "WhatsApp", "Waze")
 - Medya kontrol: media_pause, media_play, media_next, media_prev, fav_add_current
@@ -291,7 +303,8 @@ SADECE şu JSON formatında yanıt ver:
         if (rawText == null) return null
 
         lastError = ""
-        val result = parseAiJson(rawText)
+        val result = VoiceCommandCache.enforceExplicitApp(userText, parseAiJson(rawText))
+        cmdCache.store(userText, result)
         history.add("Sürücü" to userText)
         history.add("Asistan" to result.reply)
         while (history.size > 12) history.removeAt(0)

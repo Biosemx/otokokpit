@@ -585,24 +585,51 @@ class BridgeService : Service() {
             "media_pause" -> {
                 if (mwv.activeMediaType == "tv") {
                     mwv.pendingUiCmd = "video_pause"; mwv.pendingUiCmdId = System.currentTimeMillis()
-                } else if (mwv.radioPlaying) mwv.stopRadio()
-                else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+                } else if (mwv.radioPlaying && mwv.activeMediaType in listOf("radio", "local", "yt")) {
+                    mwv.stopRadio()
+                } else if (MainActivity.hostExtIsActive?.invoke() == true || isAaConnected()) {
+                    if (MainActivity.hostExtIsActive?.invoke() == true) MainActivity.hostExtMediaCtrl?.invoke("pause")
+                    if (isAaConnected()) emitSyncEvent("phone", "aa", "ext_media_cmd", JSONObject().put("cmd", "pause"))
+                } else {
+                    sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+                }
             }
             "media_play" -> {
                 if (mwv.activeMediaType == "tv") {
                     mwv.pendingUiCmd = "video_play"; mwv.pendingUiCmdId = System.currentTimeMillis()
-                } else if (mwv.activeMediaType in listOf("radio", "yt", "local")) mwv.togglePlayPause()
-                else sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+                } else if (mwv.activeMediaType in listOf("radio", "yt", "local")) {
+                    mwv.togglePlayPause()
+                } else if (MainActivity.hostExtIsActive?.invoke() == true || isAaConnected()) {
+                    if (MainActivity.hostExtIsActive?.invoke() == true) MainActivity.hostExtMediaCtrl?.invoke("play")
+                    if (isAaConnected()) emitSyncEvent("phone", "aa", "ext_media_cmd", JSONObject().put("cmd", "play"))
+                } else {
+                    sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+                }
             }
-            "media_next" -> when (mwv.activeMediaType) {
-                "tv" -> mwv.skipTv(1)
-                "radio" -> mwv.skipRadio(1)
+            "media_next" -> when {
+                mwv.activeMediaType == "tv" -> mwv.skipTv(1)
+                mwv.activeMediaType == "radio" -> mwv.skipRadio(1)
+                MainActivity.hostExtIsActive?.invoke() == true || isAaConnected() -> {
+                    if (MainActivity.hostExtIsActive?.invoke() == true) MainActivity.hostExtMediaCtrl?.invoke("next")
+                    if (isAaConnected()) emitSyncEvent("phone", "aa", "ext_media_cmd", JSONObject().put("cmd", "next"))
+                }
                 else -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
             }
-            "media_prev" -> when (mwv.activeMediaType) {
-                "tv" -> mwv.skipTv(-1)
-                "radio" -> mwv.skipRadio(-1)
+            "media_prev" -> when {
+                mwv.activeMediaType == "tv" -> mwv.skipTv(-1)
+                mwv.activeMediaType == "radio" -> mwv.skipRadio(-1)
+                MainActivity.hostExtIsActive?.invoke() == true || isAaConnected() -> {
+                    if (MainActivity.hostExtIsActive?.invoke() == true) MainActivity.hostExtMediaCtrl?.invoke("prev")
+                    if (isAaConnected()) emitSyncEvent("phone", "aa", "ext_media_cmd", JSONObject().put("cmd", "prev"))
+                }
                 else -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            }
+            "close_app" -> {
+                mwv.stopRadio()
+                MainActivity.hostExtCloser?.invoke(true)
+                mwv.pendingUiCmd = "close_app"; mwv.pendingUiCmdId = System.currentTimeMillis()
+                emitSyncEvent("phone", "aa", "media_stop", JSONObject().put("stopExt", true))
+                emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("goHome", true))
             }
             "eq_preset" -> {
                 eqManager.updateSettings(true, value.ifBlank { "Düz" }, null, eqManager.preampDb, eqManager.bassEnabled, eqManager.bassPct, eqManager.boostEnabled, eqManager.boostPct)

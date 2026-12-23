@@ -325,6 +325,7 @@ async function initApp() {
 window.onAndroidReady = function () { pollState(); };
 
 window.kralGoHomeFromHost = function () {
+  try { window.AndroidHost?.hideExtToBg?.(); } catch (e) {}
   if (document.querySelector('.video-stage.fs')) setVideoFullscreen(false);
   closeSpeedo();
   closeFullPlayer();
@@ -558,8 +559,16 @@ function handleSyncEvent(ev) {
       if (_isPhoneClient) return;
       if (p.goHome) window.kralGoHomeFromHost();
     } else if (ev.kind === 'media_stop') {
+      if (p.stopExt) {
+        try { window.AndroidHost?.stopExtBgMedia?.(); } catch (e) {}
+        extBgMedia = { active: false };
+      }
       closeActiveVideo(false);
       closeFullPlayer();
+    } else if (ev.kind === 'ext_media_cmd') {
+      if (!_isPhoneClient && p.cmd) {
+        try { window.AndroidHost?.extMediaControl?.(p.cmd); } catch (e) {}
+      }
     } else if (ev.kind === 'video_cmd') {
       const act = p.action || '';
       if (act === 'close_local' || act === 'close') {
@@ -681,17 +690,55 @@ function runUiCmd(cmd) {
   if (cmd === 'video_pause') { videoUserPaused = true; document.getElementById('kralVid')?.pause(); syncVideoPlayUi(); return; }
   if (cmd === 'video_play') { videoUserPaused = false; document.getElementById('kralVid')?.play?.()?.catch?.(() => {}); syncVideoPlayUi(); return; }
   if (cmd === 'tv_audio_only') { switchTvAudioOnly(); return; }
-  if (cmd === 'close_video') { closeActiveVideo(true); return; }
-  if (cmd === 'open_speedo') { closeModal(); closeFullPlayer(); openSpeedo(); return; }
+  if (cmd === 'close_video') {
+    if (extBgMedia && extBgMedia.active) {
+      try { window.AndroidHost?.stopExtBgMedia?.(); } catch (e) {}
+      extBgMedia = { active: false };
+    }
+    closeActiveVideo(true);
+    return;
+  }
+  if (cmd === 'close_app') {
+    try { window.AndroidHost?.stopExtBgMedia?.(); } catch (e) {}
+    extBgMedia = { active: false };
+    closeActiveVideo(true);
+    closeSpeedo();
+    closeFullPlayer();
+    closeModal();
+    setVideoFullscreen(false);
+    goView('home');
+    if (_isPhoneClient && !_inSyncApply) {
+      emitSync('media_stop', { stopExt: true }, 'aa');
+      emitSync('return_cockpit', { goHome: true }, 'aa');
+    }
+    if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
+    return;
+  }
+  if (cmd.startsWith('ext_')) {
+    const ec = cmd.slice(4);
+    try { window.AndroidHost?.extMediaControl?.(ec); } catch (e) {}
+    return;
+  }
+  if (cmd === 'open_speedo') { try { window.AndroidHost?.hideExtToBg?.(); } catch (e) {} closeModal(); closeFullPlayer(); openSpeedo(); return; }
   if (cmd === 'close_speedo') { closeSpeedo(); return; }
   if (cmd === 'speedo_next') { if (!spOpen) openSpeedo(); stepSpeedoMode(1); return; }
   if (cmd === 'speedo_prev') { if (!spOpen) openSpeedo(); stepSpeedoMode(-1); return; }
   if (cmd === 'speedo_demo') { if (!spOpen) openSpeedo(); if (!spDemoRunning) toggleGaugeDemo(); return; }
   if (cmd.startsWith('speedo_mode:')) { const m = parseInt(cmd.split(':')[1], 10); if (!spOpen) openSpeedo(); if (!isNaN(m)) setSpeedoMode(m); return; }
   if (cmd === 'fav_add_current') { toggleCurrentFav(); return; }
-  if (cmd === 'go_home') { closeSpeedo(); closeFullPlayer(); closeModal(); setVideoFullscreen(false); goView('home'); if (window._resetIdleToSpeedo) window._resetIdleToSpeedo(); return; }
-  if (cmd === 'go_back') { window.kokpitBack(); if (window._resetIdleToSpeedo) window._resetIdleToSpeedo(); return; }
-  if (cmd.startsWith('go:')) { closeSpeedo(); closeFullPlayer(); closeModal(); openDashItem(cmd.slice(3)); if (window._resetIdleToSpeedo) window._resetIdleToSpeedo(); return; }
+  if (cmd === 'go_home') {
+    try { window.AndroidHost?.hideExtToBg?.(); } catch (e) {}
+    closeSpeedo(); closeFullPlayer(); closeModal(); setVideoFullscreen(false); goView('home');
+    if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
+    return;
+  }
+  if (cmd === 'go_back') {
+    try { window.AndroidHost?.hideExtToBg?.(); } catch (e) {}
+    window.kokpitBack();
+    if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
+    return;
+  }
+  if (cmd.startsWith('go:')) { try { window.AndroidHost?.hideExtToBg?.(); } catch (e) {} closeSpeedo(); closeFullPlayer(); closeModal(); openDashItem(cmd.slice(3)); if (window._resetIdleToSpeedo) window._resetIdleToSpeedo(); return; }
   if (cmd.startsWith('open_platform:')) { closeSpeedo(); closeFullPlayer(); closeModal(); openDashItem(cmd.slice(14)); if (window._resetIdleToSpeedo) window._resetIdleToSpeedo(); }
 }
 
@@ -803,17 +850,21 @@ async function applyLiveState(s) {
     } else if (activeVideoSource.type === 'yt') { closeActiveVideo(false); toast('20 km/s üstü: Video güvenlik için kapatıldı'); }
   }
 
-  // Sesli asistan komutları kadranda olsa dahi ANINDA kadrandan çıkıp hedef menüye gider!
+  // Sesli asistan komutları kadranda veya dış uygulamada (YouTube/TOD) olsa dahi ANINDA hedef menüye gider!
   if (s.pendingActionId && s.pendingActionId !== lastPendingActionId) {
     lastPendingActionId = s.pendingActionId; localStorage.setItem('kral_ack_pending', String(s.pendingActionId));
     await ackServerAction();
     closeSpeedo();
     closeFullPlayer();
     closeModal();
-    if (s.pendingUrl) openExternalSite(s.pendingUrl);
-    else if (s.pendingTab !== undefined && s.pendingTab !== null) {
+    if (s.pendingUrl) {
+      openExternalSite(s.pendingUrl);
+    } else if (s.pendingTab !== undefined && s.pendingTab !== null) {
       const map = { 0: 'home', 1: 'getz', 2: 'tv', 3: 'yt', 4: 'radio', 5: 'media', 6: 'ytm', 7: 'web', 8: 'nav', 9: 'park', 10: 'settings' };
       const target = map[s.pendingTab];
+      if (target && target !== 'yt' && target !== 'ytm') {
+        try { window.AndroidHost?.hideExtToBg?.(); } catch (e) {}
+      }
       if (target) openDashItem(target);
     }
     if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
@@ -826,6 +877,7 @@ async function applyLiveState(s) {
   }
   if (s.ytPlayActionId && s.ytPlayActionId !== lastYtActionId) {
     lastYtActionId = s.ytPlayActionId; localStorage.setItem('kral_ack_yt', String(s.ytPlayActionId)); ackServerAction();
+    try { window.AndroidHost?.stopExtBgMedia?.(); } catch (e) {}
     closeSpeedo();
     closeFullPlayer();
     closeModal();
@@ -834,10 +886,14 @@ async function applyLiveState(s) {
   }
   if (s.ytCloseActionId && s.ytCloseActionId !== lastYtCloseId) {
     lastYtCloseId = s.ytCloseActionId; localStorage.setItem('kral_ack_yt_close', String(s.ytCloseActionId)); ackServerAction();
+    try { window.AndroidHost?.stopExtBgMedia?.(); } catch (e) {}
+    extBgMedia = { active: false };
     closeActiveVideo(false);
   }
   if (s.tvPlayActionId && s.tvPlayActionId !== lastTvActionId) {
     lastTvActionId = s.tvPlayActionId; localStorage.setItem('kral_ack_tv', String(s.tvPlayActionId)); ackServerAction();
+    try { window.AndroidHost?.stopExtBgMedia?.(); } catch (e) {}
+    extBgMedia = { active: false };
     const cached = tvChannelsCache.find(c => c.id === s.tvPlayId);
     const urls = s.tvPlayUrls || cached?.urls || null;
     if (isFullPlayerOpen()) {
