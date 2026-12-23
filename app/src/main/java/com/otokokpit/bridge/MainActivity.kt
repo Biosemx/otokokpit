@@ -1508,7 +1508,12 @@ class MainActivity : Activity() {
                 if (isDestroyedFlag || !::extWebView.isInitialized) return@post
                 try {
                     extWebView.evaluateJavascript(
-                        "(function(){try{window.__kralExtVol=$volStr;window.__kralExtMuted=$muteStr;document.querySelectorAll('video,audio').forEach(function(e){try{if(!window.__kralAaMute){e.volume=window.__kralExtVol;e.muted=window.__kralExtMuted;}}catch(ex){}});}catch(e){}})();",
+                        "(function(){try{window.__kralExtVol=$volStr;window.__kralExtVolPct=$clamped;window.__kralExtMuted=$muteStr;" +
+                            "if(!window.__kralAaMute){" +
+                            "document.querySelectorAll('video,audio').forEach(function(e){try{e.volume=window.__kralExtVol;e.muted=window.__kralExtMuted;}catch(ex){}});" +
+                            "var mp=document.getElementById('movie_player');if(mp){try{if(typeof mp.setVolume==='function')mp.setVolume(window.__kralExtVolPct);if(window.__kralExtMuted&&typeof mp.mute==='function')mp.mute();else if(!window.__kralExtMuted&&typeof mp.unMute==='function')mp.unMute();}catch(ex){}}" +
+                            "var pb=document.querySelector('ytmusic-player-bar');if(pb&&pb.playerApi){try{if(typeof pb.playerApi.setVolume==='function')pb.playerApi.setVolume(window.__kralExtVolPct);if(window.__kralExtMuted&&typeof pb.playerApi.mute==='function')pb.playerApi.mute();else if(!window.__kralExtMuted&&typeof pb.playerApi.unMute==='function')pb.playerApi.unMute();}catch(ex){}}" +
+                            "}}catch(e){}})();",
                         null
                     )
                 } catch (_: Exception) {}

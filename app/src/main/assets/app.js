@@ -286,7 +286,7 @@ window.onExtBgMedia = function (info, fromSync) {
       if (st.radioPlaying || (st.activeMediaType && st.activeMediaType !== 'none')) {
         st.radioPlaying = false;
         st.activeMediaType = 'none';
-        fetch('/api/radio/stop').catch(() => {});
+        fetch('/api/radio/stop?fromExt=1').catch(() => {});
       }
     }
   } else {
@@ -647,20 +647,54 @@ function handleSyncEvent(ev) {
       closeFullPlayer();
     } else if (ev.kind === 'ext_media_cmd') {
       if (!_isPhoneClient && p.cmd) {
-        try { window.AndroidHost?.extMediaControl?.(p.cmd); } catch (e) {}
+        if (p.byVoice) {
+          if (p.cmd === 'pause') {
+            if (extBgMedia && extBgMedia.active && extBgMedia.playing) {
+              window._voicePausedExt = true;
+              try { window.AndroidHost?.extMediaControl?.('pause'); } catch (e) {}
+            }
+          } else if (p.cmd === 'play') {
+            if (window._voicePausedExt) {
+              window._voicePausedExt = false;
+              try { window.AndroidHost?.extMediaControl?.('play'); } catch (e) {}
+            }
+          }
+        } else {
+          window._voicePausedExt = false;
+          try { window.AndroidHost?.extMediaControl?.(p.cmd); } catch (e) {}
+        }
       }
     } else if (ev.kind === 'video_cmd') {
       const act = p.action || '';
       if (act === 'close_local' || act === 'close') {
+        window._voicePausedVideo = false;
         closeActiveVideo(false);
         if (act === 'close' && isFullPlayerOpen()) closeFullPlayer();
       } else if (act === 'pause') {
-        videoUserPaused = true;
-        document.getElementById('kralVid')?.pause();
+        const v = document.getElementById('kralVid');
+        if (p.byVoice) {
+          if (v && !v.paused && !videoUserPaused) {
+            window._voicePausedVideo = true;
+            v.pause();
+          }
+        } else {
+          window._voicePausedVideo = false;
+          videoUserPaused = true;
+          v?.pause();
+        }
         syncVideoPlayUi();
       } else if (act === 'play') {
-        videoUserPaused = false;
-        document.getElementById('kralVid')?.play?.()?.catch?.(() => {});
+        const v = document.getElementById('kralVid');
+        if (p.byVoice) {
+          if (window._voicePausedVideo) {
+            window._voicePausedVideo = false;
+            if (v && !videoUserPaused) v.play?.()?.catch?.(() => {});
+          }
+        } else {
+          window._voicePausedVideo = false;
+          videoUserPaused = false;
+          v?.play?.()?.catch?.(() => {});
+        }
         syncVideoPlayUi();
       } else if (act === 'fs_on') {
         setVideoFullscreen(true);
@@ -2025,6 +2059,9 @@ function stopExtIfActive() {
     _extBgHoldUntil = 0;
     extBgMedia = { active: false };
     try { window.AndroidHost?.stopExtBgMedia?.(); } catch (e) {}
+    if (_isPhoneClient && !_inSyncApply) {
+      emitSync('media_stop', { stopExt: true }, 'aa');
+    }
   }
 }
 
@@ -2193,7 +2230,10 @@ function closeActiveVideo(stopBackend) {
   updateTvGridHighlight('');
   if (stopBackend) {
     if (isFullPlayerOpen()) document.getElementById('fullPlayer')?.classList.remove('show');
-    if (_isPhoneClient && !_inSyncApply) emitSync('video_cmd', { action: 'close' });
+    if (_isPhoneClient && !_inSyncApply) {
+      emitSync('video_cmd', { action: 'close' });
+      if (wasTv) emitSync('media_stop', { stopExt: false }, 'aa');
+    }
     if (wasTv) fetch('/api/radio/stop').then(pollState);
   }
   if (window._resetIdleToSpeedo) window._resetIdleToSpeedo();
@@ -2910,10 +2950,13 @@ function mediaToggle() {
     return;
   }
   const mi = getEffectiveMediaInfo(st);
-  if (mi.source === 'ext' && window.AndroidHost?.extMediaControl) {
+  if (mi.source === 'ext' && (window.AndroidHost?.extMediaControl || _isPhoneClient)) {
     _extBgHoldUntil = Date.now() + 2800;
-    extBgMedia.playing = !extBgMedia.playing;
-    window.AndroidHost.extMediaControl('toggle');
+    const nextPlay = !extBgMedia.playing;
+    extBgMedia.playing = nextPlay;
+    const explicitCmd = nextPlay ? 'play' : 'pause';
+    if (window.AndroidHost?.extMediaControl) window.AndroidHost.extMediaControl(explicitCmd);
+    if (_isPhoneClient && !_inSyncApply) emitSync('ext_media_cmd', { cmd: explicitCmd }, 'aa');
     syncVideoPlayUi();
     return;
   }
@@ -2921,9 +2964,11 @@ function mediaToggle() {
 }
 function mediaSkip(dir) {
   const mi = getEffectiveMediaInfo(st);
-  if (mi.source === 'ext' && window.AndroidHost?.extMediaControl) {
+  if (mi.source === 'ext' && (window.AndroidHost?.extMediaControl || _isPhoneClient)) {
     _extBgHoldUntil = Date.now() + 5500;
-    window.AndroidHost.extMediaControl(dir > 0 ? 'next' : 'prev');
+    const cmd = dir > 0 ? 'next' : 'prev';
+    if (window.AndroidHost?.extMediaControl) window.AndroidHost.extMediaControl(cmd);
+    if (_isPhoneClient && !_inSyncApply) emitSync('ext_media_cmd', { cmd }, 'aa');
     syncVideoPlayUi();
     return;
   }
@@ -2959,6 +3004,7 @@ function stopMedia() {
   const mi = getEffectiveMediaInfo(st);
   if (mi.source === 'ext') {
     stopExtIfActive();
+    if (_isPhoneClient && !_inSyncApply) emitSync('media_stop', { stopExt: true }, 'aa');
     closeFullPlayer();
     syncVideoPlayUi();
     restoreStaticArtIfNeeded(st);
@@ -2968,7 +3014,7 @@ function stopMedia() {
   stopExtIfActive();
   closeActiveVideo(false);
   closeFullPlayer();
-  if (_isPhoneClient && !_inSyncApply) emitSync('media_stop', {}, 'aa');
+  if (_isPhoneClient && !_inSyncApply) emitSync('media_stop', { stopExt: false }, 'aa');
   fetch('/api/radio/stop').then(() => { toast('Medya durduruldu'); pollState(); });
 }
 function openChannelsFromDock() {

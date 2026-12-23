@@ -220,10 +220,12 @@ class DiagVoiceHelper(
             "kadranı değiştir", "sonraki kadran", "kadran değiştir" -> { onUiCmd("speedo_next"); "Kadran değiştirildi" }
             "kadran testi yap", "kadran testi" -> { onUiCmd("speedo_demo"); "Kadran testi başlatıldı" }
             "favorilere ekle", "bunu favorilere ekle" -> { onUiCmd("fav_add_current"); "Favorilere eklendi" }
-            "duraklat", "durdur", "radyoyu kapat", "radyo kapat" -> { onAppControl("media_pause", ""); "Duraklatıldı" }
-            "devam et", "oynat" -> { onAppControl("media_play", ""); "Devam ediliyor" }
-            "sonraki", "sonraki kanal", "sonraki parça", "atla" -> { onAppControl("media_next", ""); "Sonraki" }
-            "önceki", "önceki kanal", "önceki parça" -> { onAppControl("media_prev", ""); "Önceki" }
+            "duraklat", "durdur", "radyoyu kapat", "radyo kapat", "radyoyu durdur", "radyo durdur",
+            "tv kapat", "tv durdur", "tv yi kapat", "tv yi durdur", "televizyonu kapat", "televizyonu durdur",
+            "müziği durdur", "şarkıyı durdur", "videoyu durdur", "yayını durdur" -> { onAppControl("media_pause", ""); "Duraklatıldı" }
+            "devam et", "oynat", "radyoyu devam ettir", "radyoyu oynat", "tv devam et", "müziği devam ettir" -> { onAppControl("media_play", ""); "Devam ediliyor" }
+            "sonraki", "sonraki kanal", "sonraki parça", "sonraki şarkı", "atla" -> { onAppControl("media_next", ""); "Sonraki" }
+            "önceki", "önceki kanal", "önceki parça", "önceki şarkı" -> { onAppControl("media_prev", ""); "Önceki" }
             "sesi aç", "sesi artır", "sesi yükselt" -> { onAppControl("set_volume", "up"); "Ses açıldı" }
             "sesi kıs", "sesi azalt", "sesi düşür" -> { onAppControl("set_volume", "down"); "Ses kısıldı" }
             "sesi kapat", "sessize al", "sessiz" -> { onAppControl("set_volume", "mute"); "Ses kapatıldı" }

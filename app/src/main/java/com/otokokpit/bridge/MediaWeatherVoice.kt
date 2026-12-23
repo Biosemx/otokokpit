@@ -122,6 +122,61 @@ class MediaWeatherVoice(
     private var duckFocusReq: AudioFocusRequest? = null
     private val dummyFocusListener = AudioManager.OnAudioFocusChangeListener {}
     @Volatile private var lastPartialSpoken = ""
+    @Volatile private var userMuted = false
+    @Volatile private var voicePauseActive = false
+    @Volatile private var pausedNativeForVoice = false
+    @Volatile private var pausedTvForVoice = false
+    @Volatile private var pausedExtPhoneForVoice = false
+    @Volatile private var pausedExtAaForVoice = false
+    @Volatile private var skipAutoResumeOnce = false
+
+    fun setUserMuted(muted: Boolean) {
+        userMuted = muted
+        mainHandler.post {
+            try {
+                if (!voicePauseActive) {
+                    exoPlayer?.volume = if (muted) 0f else 1.0f
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun cancelVoiceAutoResume() {
+        skipAutoResumeOnce = true
+        pausedNativeForVoice = false
+        pausedTvForVoice = false
+        pausedExtPhoneForVoice = false
+        pausedExtAaForVoice = false
+    }
+
+    fun pauseNativeMedia() {
+        cancelVoiceAutoResume()
+        mainHandler.post {
+            try { exoPlayer?.pause() } catch (_: Exception) {}
+            radioPlaying = false
+            BridgeService.notifyCarUiChanged()
+        }
+    }
+
+    fun resumeNativeMedia() {
+        cancelVoiceAutoResume()
+        mainHandler.post {
+            val p = exoPlayer
+            if (p != null && p.mediaItemCount > 0) {
+                try {
+                    p.volume = if (userMuted) 0f else 1.0f
+                    p.playWhenReady = true
+                    p.play()
+                    radioPlaying = true
+                } catch (_: Exception) {}
+                BridgeService.notifyCarUiChanged()
+            } else if (activeRadioId.isNotEmpty() && activeMediaType == "radio" && activeMediaUrl.isNotEmpty()) {
+                playRadioUrl(activeRadioId, activeRadioName, activeMediaUrl, activeMediaLogo, activeMediaSub)
+            } else {
+                playRadio("powerturk")
+            }
+        }
+    }
 
     private val listenTimeoutRunnable = Runnable {
         if (captureBusy.get() || voiceState == "preparing" || voiceState == "listening" || voiceState == "processing") {
@@ -158,6 +213,7 @@ class MediaWeatherVoice(
         getStats = getObdStats,
         getWeather = { Triple(cityName, weatherDesc, weatherTemp) },
         onUiAction = { tab, url ->
+            if (url.isNotBlank() || tab in listOf(2, 3, 4, 5, 6)) cancelVoiceAutoResume()
             if (url.isBlank() && tab !in listOf(3, 6)) {
                 MainActivity.hostExtCloser?.invoke(false)
             }
@@ -170,22 +226,23 @@ class MediaWeatherVoice(
                     BridgeService.emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("goHome", true))
                 }
                 "close_app" -> {
+                    cancelVoiceAutoResume()
                     stopRadio()
                     MainActivity.hostExtCloser?.invoke(true)
                     BridgeService.emitSyncEvent("phone", "aa", "media_stop", JSONObject().put("stopExt", true))
                     BridgeService.emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("goHome", true))
                 }
-                "close_video" -> MainActivity.hostExtCloser?.invoke(true)
+                "close_video" -> { cancelVoiceAutoResume(); MainActivity.hostExtCloser?.invoke(true) }
                 "open_speedo", "go:eq", "go:fav" -> MainActivity.hostExtCloser?.invoke(false)
             }
-            if (cmd.startsWith("open_platform:")) MainActivity.hostExtCloser?.invoke(false)
+            if (cmd.startsWith("open_platform:")) { cancelVoiceAutoResume(); MainActivity.hostExtCloser?.invoke(false) }
             pendingUiCmd = cmd; pendingUiCmdId = System.currentTimeMillis()
         },
-        onPlayRadio = { playRadio(it) },
-        onStopRadio = { stopRadio() },
-        onPlayTvByName = { MainActivity.hostExtCloser?.invoke(true); playTvByVoiceName(it) },
-        onYtVoice = { q, audioOnly -> ytVoiceSearchAndPlay(q, audioOnly) },
-        onCloseVideo = { MainActivity.hostExtCloser?.invoke(true); ytCloseActionId = System.currentTimeMillis() },
+        onPlayRadio = { cancelVoiceAutoResume(); playRadio(it) },
+        onStopRadio = { cancelVoiceAutoResume(); stopRadio() },
+        onPlayTvByName = { cancelVoiceAutoResume(); MainActivity.hostExtCloser?.invoke(true); playTvByVoiceName(it) },
+        onYtVoice = { q, audioOnly -> cancelVoiceAutoResume(); ytVoiceSearchAndPlay(q, audioOnly) },
+        onCloseVideo = { cancelVoiceAutoResume(); MainActivity.hostExtCloser?.invoke(true); ytCloseActionId = System.currentTimeMillis() },
         onRefreshRadios = { refreshAllRadios(false) },
         onRefreshWeather = { refreshLocationNow { _, _ -> pool.execute { fetchWeatherAndCity(true) } } },
         onStopAutoListen = { setAutoListenMode(false) },
@@ -215,7 +272,31 @@ class MediaWeatherVoice(
 
     private fun duckMediaAudio() {
         mainHandler.post {
-            try { exoPlayer?.volume = 0.03f } catch (_: Exception) {}
+            if (!voicePauseActive) {
+                voicePauseActive = true
+                skipAutoResumeOnce = false
+                try {
+                    val p = exoPlayer
+                    if (p != null && (p.isPlaying || p.playWhenReady) && activeMediaType in listOf("radio", "local", "yt")) {
+                        pausedNativeForVoice = true
+                        p.pause()
+                    } else if (p != null) {
+                        p.volume = 0.03f
+                    }
+                } catch (_: Exception) {}
+                if (activeMediaType == "tv" && radioPlaying) {
+                    pausedTvForVoice = true
+                    BridgeService.emitSyncEvent("phone", "all", "video_cmd", JSONObject().put("action", "pause").put("byVoice", true))
+                }
+                if (MainActivity.hostExtIsActive?.invoke() == true) {
+                    pausedExtPhoneForVoice = true
+                    MainActivity.hostExtMediaCtrl?.invoke("pause")
+                }
+                if (BridgeService.isAaConnected() && BridgeService.isExtMediaPlaying()) {
+                    pausedExtAaForVoice = true
+                    BridgeService.emitSyncEvent("phone", "aa", "ext_media_cmd", JSONObject().put("cmd", "pause").put("byVoice", true))
+                }
+            }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     if (duckFocusReq == null) {
@@ -223,7 +304,7 @@ class MediaWeatherVoice(
                             .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
                             .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
-                        duckFocusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                        duckFocusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                             .setAudioAttributes(attrs)
                             .setOnAudioFocusChangeListener(dummyFocusListener)
                             .build()
@@ -234,7 +315,7 @@ class MediaWeatherVoice(
                     audioManager.requestAudioFocus(
                         dummyFocusListener,
                         AudioManager.STREAM_MUSIC,
-                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
                     )
                 }
             } catch (_: Exception) {}
@@ -243,7 +324,6 @@ class MediaWeatherVoice(
 
     private fun restoreMediaAudio() {
         mainHandler.post {
-            try { exoPlayer?.volume = 1.0f } catch (_: Exception) {}
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     duckFocusReq?.let { audioManager.abandonAudioFocusRequest(it) }
@@ -252,6 +332,42 @@ class MediaWeatherVoice(
                     audioManager.abandonAudioFocus(dummyFocusListener)
                 }
             } catch (_: Exception) {}
+
+            val doResume = !skipAutoResumeOnce
+            val resumeNative = pausedNativeForVoice && doResume
+            val resumeTv = pausedTvForVoice && doResume
+            val resumeExtPhone = pausedExtPhoneForVoice && doResume
+            val resumeExtAa = pausedExtAaForVoice && doResume
+
+            voicePauseActive = false
+            skipAutoResumeOnce = false
+            pausedNativeForVoice = false
+            pausedTvForVoice = false
+            pausedExtPhoneForVoice = false
+            pausedExtAaForVoice = false
+
+            try {
+                exoPlayer?.volume = if (userMuted) 0f else 1.0f
+                if (resumeNative && activeMediaType in listOf("radio", "local", "yt")) {
+                    exoPlayer?.let { p ->
+                        if (p.mediaItemCount > 0) {
+                            p.playWhenReady = true
+                            p.play()
+                            radioPlaying = true
+                        }
+                    }
+                    BridgeService.notifyCarUiChanged()
+                }
+            } catch (_: Exception) {}
+            if (resumeTv && activeMediaType == "tv") {
+                BridgeService.emitSyncEvent("phone", "all", "video_cmd", JSONObject().put("action", "play").put("byVoice", true))
+            }
+            if (resumeExtPhone && MainActivity.hostExtIsActive?.invoke() == true) {
+                MainActivity.hostExtMediaCtrl?.invoke("play")
+            }
+            if (resumeExtAa && BridgeService.isAaConnected()) {
+                BridgeService.emitSyncEvent("phone", "aa", "ext_media_cmd", JSONObject().put("cmd", "play").put("byVoice", true))
+            }
         }
     }
 
@@ -617,7 +733,7 @@ class MediaWeatherVoice(
                 activeMediaUrl = finalUrl; radioPlaying = true
                 try {
                     val player = ensurePlayer()
-                    player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(finalUrl)); player.prepare(); player.playWhenReady = true
+                    player.volume = if (userMuted) 0f else 1.0f; player.setMediaItem(MediaItem.fromUri(finalUrl)); player.prepare(); player.playWhenReady = true
                 } catch (_: Exception) { activeRadioName = "$name (Açılamadı)"; radioPlaying = false }
                 BridgeService.notifyCarUiChanged()
             }
@@ -676,7 +792,7 @@ class MediaWeatherVoice(
             activeRadioName = title; activeMediaSub = sub; activeMediaLogo = logo; activeMediaUrl = audioUrl; radioPlaying = true
             try {
                 val player = ensurePlayer()
-                player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(audioUrl)); player.prepare(); player.playWhenReady = true
+                player.volume = if (userMuted) 0f else 1.0f; player.setMediaItem(MediaItem.fromUri(audioUrl)); player.prepare(); player.playWhenReady = true
             } catch (_: Exception) { activeRadioName = "Ses açılamadı"; radioPlaying = false }
             BridgeService.notifyCarUiChanged()
         }
@@ -688,7 +804,7 @@ class MediaWeatherVoice(
             activeRadioName = title; activeMediaSub = "Telefon Medyası"; activeMediaLogo = ""; activeMediaUrl = uriStr; radioPlaying = true
             try {
                 val player = ensurePlayer()
-                player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(uriStr)); player.prepare(); player.playWhenReady = true
+                player.volume = if (userMuted) 0f else 1.0f; player.setMediaItem(MediaItem.fromUri(uriStr)); player.prepare(); player.playWhenReady = true
             } catch (_: Exception) { activeRadioName = "Dosya açılamadı"; radioPlaying = false }
             BridgeService.notifyCarUiChanged()
         }
@@ -701,10 +817,20 @@ class MediaWeatherVoice(
     }
 
     fun togglePlayPause() {
+        cancelVoiceAutoResume()
         mainHandler.post {
             val p = exoPlayer
             if (p != null && p.mediaItemCount > 0) {
-                if (p.isPlaying) { p.pause(); radioPlaying = false } else { p.play(); radioPlaying = true }
+                if (p.isPlaying || p.playWhenReady) {
+                    p.pause()
+                    p.playWhenReady = false
+                    radioPlaying = false
+                } else {
+                    p.volume = if (userMuted) 0f else 1.0f
+                    p.playWhenReady = true
+                    p.play()
+                    radioPlaying = true
+                }
                 BridgeService.notifyCarUiChanged()
             } else if (activeRadioId.isNotEmpty() && activeMediaType == "radio" && activeMediaUrl.isNotEmpty()) {
                 playRadioUrl(activeRadioId, activeRadioName, activeMediaUrl, activeMediaLogo, activeMediaSub)
@@ -815,7 +941,7 @@ class MediaWeatherVoice(
         val url = candidateUrls.getOrNull(currentUrlIdx) ?: return
         try {
             val player = ensurePlayer()
-            player.volume = 1.0f; player.setMediaItem(MediaItem.fromUri(url)); player.prepare(); player.playWhenReady = true
+            player.volume = if (userMuted) 0f else 1.0f; player.setMediaItem(MediaItem.fromUri(url)); player.prepare(); player.playWhenReady = true
             activeMediaUrl = url
         } catch (_: Exception) { activeRadioName = "${st.name} (Açılamadı)"; radioPlaying = false; BridgeService.notifyCarUiChanged() }
     }

@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import org.json.JSONObject
 import org.vosk.Model
@@ -59,6 +60,7 @@ class WakeWordEngine(
         "]"
 
     private val kralRegex = Regex("\\b(hey kral|kralım|kral|kıral)\\b")
+    private val strictKralRegex = Regex("\\b(hey kral|kralım|kral)\\b")
 
     private fun hasModelFiles(): Boolean =
         File(modelDir, "final.mdl").exists() || File(modelDir, "am/final.mdl").exists()
@@ -111,16 +113,21 @@ class WakeWordEngine(
         return sqrt(sum / len)
     }
 
-    private fun extractCommand(text: String): Triple<Boolean, String, Boolean> {
+    private fun extractCommand(text: String, mediaActive: Boolean): Triple<Boolean, String, Boolean> {
         val rawLow = text.lowercase(Locale("tr", "TR")).trim()
         val hadUnk = rawLow.contains("[unk]")
         val clean = rawLow.replace("[unk]", " ").replace(Regex("\\s+"), " ").trim()
-        val m = kralRegex.find(clean) ?: return Triple(false, "", hadUnk)
+        val rx = if (mediaActive) strictKralRegex else kralRegex
+        val m = rx.find(clean) ?: return Triple(false, "", hadUnk)
         val after = clean.substring(m.range.last + 1).trim()
         if ((after.startsWith("fm") || after.startsWith("pop") || after.startsWith("tv") || after.startsWith("radyo")) &&
             !clean.contains("aç") && !clean.contains("çal")
         ) {
             return Triple(false, "", hadUnk)
+        }
+        // Medya çalarken şarkı/TV diyaloğundan gelen tekil "[unk] kral [unk]" gürültülerini reddet
+        if (mediaActive && hadUnk && !clean.contains("hey kral") && !clean.contains("kralım") && after.length < 4) {
+            return Triple(false, "", true)
         }
         return Triple(true, after, hadUnk)
     }
@@ -165,12 +172,14 @@ class WakeWordEngine(
         var recognizer: Recognizer? = null
         var recorder: AudioRecord? = null
         var ns: NoiseSuppressor? = null
+        var aec: AcousticEchoCanceler? = null
 
         fun releaseRecorder() {
+            try { aec?.release() } catch (_: Exception) {}
             try { ns?.release() } catch (_: Exception) {}
             try { recorder?.stop() } catch (_: Exception) {}
             try { recorder?.release() } catch (_: Exception) {}
-            ns = null; recorder = null; activeRecorder = null
+            aec = null; ns = null; recorder = null; activeRecorder = null
             recorderActive.set(false)
         }
 
@@ -185,21 +194,23 @@ class WakeWordEngine(
 
             val shortBuf = ShortArray(512)
             var peakRms = 0.0
-            var noiseFloor = 75.0
+            var noiseFloor = 85.0
             var lastResetMs = System.currentTimeMillis()
             var lastGateCheckMs = 0L
             var gateAllowed = false
+            var mediaPlaying = false
 
-            // Çift kare doğrulama + tek nefes komut bekleme penceresi
+            // Çift kare (medya açıkken 4 kare) doğrulama + tek nefes komut bekleme penceresi
             var kralSeenCount = 0
             var kralFirstSeenMs = 0L
             var lastSpeechActiveMs = 0L
 
             while (shouldRun.get()) {
                 val gateNow = System.currentTimeMillis()
-                if (gateNow - lastGateCheckMs >= 500L) {
+                if (gateNow - lastGateCheckMs >= 450L) {
                     lastGateCheckMs = gateNow
                     gateAllowed = BridgeService.shouldListenForWakeWord(context)
+                    mediaPlaying = BridgeService.isAnyMediaPlaying(context)
                 }
 
                 if (paused.get() || isMuted() || !gateAllowed) {
@@ -225,6 +236,11 @@ class WakeWordEngine(
                             ns = NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
                         } catch (_: Exception) {}
                     }
+                    if (AcousticEchoCanceler.isAvailable()) {
+                        try {
+                            aec = AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
+                        } catch (_: Exception) {}
+                    }
                     recorder = rec
                     activeRecorder = rec
                     recognizer.reset()
@@ -246,11 +262,16 @@ class WakeWordEngine(
                     val now = System.currentTimeMillis()
                     val rms = calcRms(shortBuf, read)
                     if (rms > peakRms) peakRms = rms
-                    // Sessiz karelerde ortam gürültü tabanını uyarlamalı güncelle
-                    if (kralSeenCount == 0 && rms < noiseFloor * 1.8) {
-                        noiseFloor = (noiseFloor * 0.96 + rms * 0.04).coerceIn(45.0, 260.0)
+                    // Sessiz/medya karelerinde ortam gürültü tabanını uyarlamalı güncelle
+                    val maxFloor = if (mediaPlaying) 900.0 else 280.0
+                    if (kralSeenCount == 0 && rms < noiseFloor * (if (mediaPlaying) 2.2 else 1.8)) {
+                        noiseFloor = (noiseFloor * 0.95 + rms * 0.05).coerceIn(55.0, maxFloor)
                     }
-                    val speechThresh = maxOf(140.0, noiseFloor * 2.15)
+                    val speechThresh = if (mediaPlaying) {
+                        maxOf(420.0, noiseFloor * 3.4)
+                    } else {
+                        maxOf(180.0, noiseFloor * 2.35)
+                    }
                     if (rms >= speechThresh) lastSpeechActiveMs = now
 
                     val isFinal = recognizer.acceptWaveForm(shortBuf, read)
@@ -258,27 +279,30 @@ class WakeWordEngine(
                     val field = if (isFinal) "text" else "partial"
                     val heard = try { JSONObject(jsonStr).optString(field, "") } catch (_: Exception) { "" }
 
-                    val (hasKral, afterCmd, hadUnk) = extractCommand(heard)
+                    val (hasKral, afterCmd, hadUnk) = extractCommand(heard, mediaPlaying)
                     if (hasKral && peakRms >= speechThresh) {
                         if (kralSeenCount == 0) kralFirstSeenMs = now
                         kralSeenCount++
 
-                        val confirmed = isFinal || (kralSeenCount >= 2 && (now - kralFirstSeenMs) >= 85L)
+                        val confirmed = if (mediaPlaying) {
+                            isFinal || (kralSeenCount >= 4 && (now - kralFirstSeenMs) >= 220L)
+                        } else {
+                            isFinal || (kralSeenCount >= 2 && (now - kralFirstSeenMs) >= 95L)
+                        }
                         val cleanInstantCmd = afterCmd.length >= 4 && !hadUnk && !afterCmd.contains("kral")
 
-                        // Tek nefeste komut veriliyorsa (örn. "Kral ana menüyü aç") 280ms'ye kadar cümleyi bekle;
-                        // kullanıcı sadece "Kral" deyip durduysa veya bilinmeyen kelime söylediyse hemen mikrofonu aç!
                         val elapsedAfterKral = now - kralFirstSeenMs
                         val userStillTalking = (now - lastSpeechActiveMs) < 190L
                         val readyToFire = confirmed && (
                             (cleanInstantCmd && (isFinal || !userStillTalking || elapsedAfterKral >= 280L)) ||
-                            hadUnk ||
+                            (!mediaPlaying && hadUnk) ||
                             isFinal ||
-                            (!userStillTalking && elapsedAfterKral >= 240L) ||
-                            elapsedAfterKral >= 460L
+                            (!userStillTalking && elapsedAfterKral >= 260L) ||
+                            elapsedAfterKral >= 480L
                         )
+                        val cooldownMs = if (mediaPlaying) 3500L else 2200L
 
-                        if (readyToFire && (now - lastTriggerMs > 2200L)) {
+                        if (readyToFire && (now - lastTriggerMs > cooldownMs)) {
                             lastTriggerMs = now
                             kralSeenCount = 0
                             kralFirstSeenMs = 0L
@@ -298,7 +322,7 @@ class WakeWordEngine(
                         kralFirstSeenMs = 0L
                     }
 
-                    if (isFinal || (kralSeenCount == 0 && now - lastResetMs > 4200L)) {
+                    if (isFinal || (kralSeenCount == 0 && now - lastResetMs > 3800L)) {
                         if (!isFinal) recognizer.reset()
                         peakRms = 0.0
                         kralSeenCount = 0

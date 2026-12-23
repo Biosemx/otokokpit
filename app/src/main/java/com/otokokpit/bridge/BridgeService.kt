@@ -100,7 +100,10 @@ class BridgeService : Service() {
             val now = System.currentTimeMillis()
             lastCockpitBeatMs = now
             when (client) {
-                "phone" -> lastPhoneSeenMs = now
+                "phone" -> {
+                    lastPhoneSeenMs = now
+                    activeInstance?.let { srv -> notifyVolumeChanged(srv, "phone") }
+                }
                 "aa" -> {
                     lastAaSeenMs = now
                     if (!url.isNullOrBlank()) aaCurrentUrl = url
@@ -124,6 +127,25 @@ class BridgeService : Service() {
             } catch (_: Exception) {}
         }
 
+        fun isExtMediaPlaying(): Boolean {
+            return try {
+                val o = JSONObject(extMediaJson)
+                o.optBoolean("active", false) && o.optBoolean("playing", false)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun isAnyMediaPlaying(ctx: Context): Boolean {
+            if (radioPlayingFlag || isExtMediaPlaying()) return true
+            return try {
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                am?.isMusicActive == true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         fun guessExtType(url: String): String {
             val u = url.lowercase(Locale.US)
             return when {
@@ -137,6 +159,7 @@ class BridgeService : Service() {
         fun currentMusicVolumePct(ctx: Context): Int {
             return try {
                 val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && am.isStreamMute(AudioManager.STREAM_MUSIC)) return 0
                 val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                 ((am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100.0) / maxV).roundToInt().coerceIn(0, 100)
             } catch (_: Exception) {
@@ -149,6 +172,7 @@ class BridgeService : Service() {
             musicVolumePct = pct
             if (forceEmit || pct != lastEmittedVolPct) {
                 lastEmittedVolPct = pct
+                activeInstance?.mwv?.setUserMuted(pct == 0)
                 emitSyncEvent(src, "aa", "volume", JSONObject().put("pct", pct))
             }
         }
@@ -693,14 +717,16 @@ class BridgeService : Service() {
                     "mute" -> 0
                     else -> value.toIntOrNull()?.let { ((it.coerceIn(0, 100) * maxV) / 100.0).roundToInt() } ?: curV
                 }
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, targetV, 0)
-                notifyVolumeChanged(this, "phone")
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, targetV, if (uiForeground) AudioManager.FLAG_SHOW_UI else 0)
+                notifyVolumeChanged(this, "phone", forceEmit = true)
             }
             "media_pause" -> {
+                mwv.cancelVoiceAutoResume()
                 if (mwv.activeMediaType == "tv") {
-                    mwv.pendingUiCmd = "video_pause"; mwv.pendingUiCmdId = System.currentTimeMillis()
+                    mwv.radioPlaying = false
+                    emitSyncEvent("phone", "all", "video_cmd", JSONObject().put("action", "pause"))
                 } else if (mwv.radioPlaying && mwv.activeMediaType in listOf("radio", "local", "yt")) {
-                    mwv.stopRadio()
+                    mwv.pauseNativeMedia()
                 } else if (MainActivity.hostExtIsActive?.invoke() == true || isAaConnected()) {
                     if (MainActivity.hostExtIsActive?.invoke() == true) MainActivity.hostExtMediaCtrl?.invoke("pause")
                     if (isAaConnected()) emitSyncEvent("phone", "aa", "ext_media_cmd", JSONObject().put("cmd", "pause"))
@@ -709,10 +735,12 @@ class BridgeService : Service() {
                 }
             }
             "media_play" -> {
+                mwv.cancelVoiceAutoResume()
                 if (mwv.activeMediaType == "tv") {
-                    mwv.pendingUiCmd = "video_play"; mwv.pendingUiCmdId = System.currentTimeMillis()
+                    mwv.radioPlaying = true
+                    emitSyncEvent("phone", "all", "video_cmd", JSONObject().put("action", "play"))
                 } else if (mwv.activeMediaType in listOf("radio", "yt", "local")) {
-                    mwv.togglePlayPause()
+                    mwv.resumeNativeMedia()
                 } else if (MainActivity.hostExtIsActive?.invoke() == true || isAaConnected()) {
                     if (MainActivity.hostExtIsActive?.invoke() == true) MainActivity.hostExtMediaCtrl?.invoke("play")
                     if (isAaConnected()) emitSyncEvent("phone", "aa", "ext_media_cmd", JSONObject().put("cmd", "play"))
@@ -721,24 +749,27 @@ class BridgeService : Service() {
                 }
             }
             "media_next" -> when {
-                mwv.activeMediaType == "tv" -> mwv.skipTv(1)
-                mwv.activeMediaType == "radio" -> mwv.skipRadio(1)
+                mwv.activeMediaType == "tv" -> { mwv.cancelVoiceAutoResume(); mwv.skipTv(1) }
+                mwv.activeMediaType == "radio" -> { mwv.cancelVoiceAutoResume(); mwv.skipRadio(1) }
                 MainActivity.hostExtIsActive?.invoke() == true || isAaConnected() -> {
+                    mwv.cancelVoiceAutoResume()
                     if (MainActivity.hostExtIsActive?.invoke() == true) MainActivity.hostExtMediaCtrl?.invoke("next")
                     if (isAaConnected()) emitSyncEvent("phone", "aa", "ext_media_cmd", JSONObject().put("cmd", "next"))
                 }
                 else -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
             }
             "media_prev" -> when {
-                mwv.activeMediaType == "tv" -> mwv.skipTv(-1)
-                mwv.activeMediaType == "radio" -> mwv.skipRadio(-1)
+                mwv.activeMediaType == "tv" -> { mwv.cancelVoiceAutoResume(); mwv.skipTv(-1) }
+                mwv.activeMediaType == "radio" -> { mwv.cancelVoiceAutoResume(); mwv.skipRadio(-1) }
                 MainActivity.hostExtIsActive?.invoke() == true || isAaConnected() -> {
+                    mwv.cancelVoiceAutoResume()
                     if (MainActivity.hostExtIsActive?.invoke() == true) MainActivity.hostExtMediaCtrl?.invoke("prev")
                     if (isAaConnected()) emitSyncEvent("phone", "aa", "ext_media_cmd", JSONObject().put("cmd", "prev"))
                 }
                 else -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             }
             "close_app" -> {
+                mwv.cancelVoiceAutoResume()
                 mwv.stopRadio()
                 MainActivity.hostExtCloser?.invoke(true)
                 mwv.pendingUiCmd = "close_app"; mwv.pendingUiCmdId = System.currentTimeMillis()
@@ -1085,9 +1116,29 @@ class BridgeService : Service() {
                     "/api/radio/browse" -> writeJson(out, JSONObject().put("ok", true).put("items", radioDir.browseCategory(query["cat"] ?: "tr", query["q"] ?: "")))
                     "/api/radio/countries" -> writeJson(out, JSONObject().put("ok", true).put("items", radioDir.listCountries()))
                     "/api/radio/tags" -> writeJson(out, JSONObject().put("ok", true).put("items", radioDir.listTags()))
-                    "/api/radio/stop" -> { diagLogger.write("MEDYA", "Durduruldu"); mwv.stopRadio(); writeJsonOk(out) }
+                    "/api/radio/stop" -> {
+                        diagLogger.write("MEDYA", "Durduruldu")
+                        mwv.cancelVoiceAutoResume()
+                        val wasTv = mwv.activeMediaType == "tv"
+                        mwv.stopRadio()
+                        if (query["fromExt"] != "1") {
+                            if (wasTv) emitSyncEvent("phone", "aa", "video_cmd", JSONObject().put("action", "close"))
+                            emitSyncEvent("phone", "aa", "media_stop", JSONObject().put("stopExt", false))
+                        }
+                        writeJsonOk(out)
+                    }
                     "/api/radio/refresh" -> { mwv.refreshAllRadios(); writeJsonOk(out) }
-                    "/api/media/toggle" -> { mwv.togglePlayPause(); writeJsonOk(out) }
+                    "/api/media/toggle" -> {
+                        mwv.cancelVoiceAutoResume()
+                        if (mwv.activeMediaType == "tv") {
+                            val nextPlay = !mwv.radioPlaying
+                            mwv.radioPlaying = nextPlay
+                            emitSyncEvent("phone", "all", "video_cmd", JSONObject().put("action", if (nextPlay) "play" else "pause"))
+                        } else {
+                            mwv.togglePlayPause()
+                        }
+                        writeJsonOk(out)
+                    }
                     "/api/media/skip" -> {
                         val dir = query["dir"]?.toIntOrNull() ?: 1
                         if (mwv.activeMediaType == "tv") mwv.skipTv(dir) else mwv.skipRadio(dir)
