@@ -926,6 +926,35 @@ function getDashLayout() {
   return { sorted: [...order.filter(id => allIds.includes(id)), ...allIds.filter(id => !order.includes(id))], hidden };
 }
 
+function brandLogoHtml(id) {
+  switch (id) {
+    case 'yt':
+      return `<svg class="brand-svg" viewBox="0 0 48 48" aria-label="YouTube"><rect x="3" y="10" width="42" height="28" rx="8.5" fill="#FF0000"/><polygon points="20,17.5 32.5,24 20,30.5" fill="#FFFFFF"/></svg>`;
+    case 'ytm':
+      return `<svg class="brand-svg" viewBox="0 0 48 48" aria-label="YouTube Music"><circle cx="24" cy="24" r="21" fill="#FF0000"/><circle cx="24" cy="24" r="13.2" fill="none" stroke="#FFFFFF" stroke-width="2.1"/><polygon points="20.4,17.8 31.4,24 20.4,30.2" fill="#FFFFFF"/></svg>`;
+    case 'tod':
+      return `<img src="/tod-logo.png" alt="TOD" class="tod-logo-img">`;
+    case 'google':
+      return `<svg class="brand-svg" viewBox="0 0 48 48" aria-label="Google"><path fill="#EA4335" d="M24 9.5c3.54 0 6.72 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59a14.5 14.5 0 0 1 0-9.18l-7.98-6.19a24.0 24.0 0 0 0 0 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
+    case 'netflix':
+      return `<svg class="brand-svg" viewBox="0 0 48 48" aria-label="Netflix"><rect width="48" height="48" rx="10" fill="#141414"/><path d="M13 8h6.4l9.2 21.8V8H35v32h-6.2L19.4 18V40H13V8z" fill="#E50914"/><path d="M13 8h6.4L35 40h-6.2L13 8z" fill="#FF1E2D" opacity="0.28"/></svg>`;
+    case 'prime':
+      return `<svg class="brand-svg wide" viewBox="0 0 88 44" aria-label="Prime Video"><text x="44" y="23" text-anchor="middle" fill="#FFFFFF" font-family="Arial,sans-serif" font-weight="800" font-size="19" letter-spacing="-0.4">prime</text><path d="M14 29c18 11 42 11 60 0" fill="none" stroke="#00A8E1" stroke-width="3.6" stroke-linecap="round"/><path d="M68 25l7.5 3.6-2.4 7.8" fill="none" stroke="#00A8E1" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    case 'disney':
+      return `<svg class="brand-svg wide" viewBox="0 0 88 44" aria-label="Disney+"><path d="M10 21C24 6 58 6 70 22" fill="none" stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round"/><text x="38" y="34" text-anchor="middle" fill="#FFFFFF" font-family="Georgia,serif" font-weight="700" font-size="20">D</text><text x="64" y="33" text-anchor="middle" fill="#38BDF8" font-family="Arial,sans-serif" font-weight="900" font-size="24">+</text></svg>`;
+    case 'tabii':
+      return `<svg class="brand-svg wide" viewBox="0 0 88 40" aria-label="tabii"><text x="44" y="28" text-anchor="middle" fill="#00DC82" font-family="Arial,sans-serif" font-weight="900" font-size="26" letter-spacing="-0.8">tabii</text></svg>`;
+    case 'spotify':
+      return `<svg class="brand-svg" viewBox="0 0 48 48" aria-label="Spotify"><circle cx="24" cy="24" r="21" fill="#1DB954"/><path d="M13 18.5c8.4-2.4 17.6-1.9 24.4 2" fill="none" stroke="#09100C" stroke-width="3.2" stroke-linecap="round"/><path d="M14.8 25c6.8-1.9 14.3-1.5 19.9 1.7" fill="none" stroke="#09100C" stroke-width="2.7" stroke-linecap="round"/><path d="M16.6 31c5.2-1.4 11-1.1 15.5 1.3" fill="none" stroke="#09100C" stroke-width="2.3" stroke-linecap="round"/></svg>`;
+    case 'exxen':
+      return `<svg class="brand-svg wide" viewBox="0 0 88 40" aria-label="Exxen"><rect x="4" y="6" width="80" height="28" rx="7" fill="#FACC15"/><text x="44" y="27" text-anchor="middle" fill="#0A0A0A" font-family="Arial,sans-serif" font-weight="900" font-size="18" letter-spacing="1.2">EXXEN</text></svg>`;
+    case 'gain':
+      return `<svg class="brand-svg wide" viewBox="0 0 88 40" aria-label="GAİN"><text x="44" y="28" text-anchor="middle" fill="#F43F5E" font-family="Arial,sans-serif" font-weight="900" font-size="24" letter-spacing="1.8">GAİN</text></svg>`;
+    default:
+      return '';
+  }
+}
+
 function renderHome() {
   const box = document.getElementById('viewBox'); if (!box) return;
   const { sorted, hidden } = getDashLayout();
@@ -945,7 +974,11 @@ function renderHome() {
       : (id === 'sync'
           ? `<span id="dcDot_sync" class="dc-live-dot${syncMeta.cls ? ' ' + syncMeta.cls : ''}"></span>`
           : '<span class="dc-go">›</span>');
-    return `<div class="dash-card${isHidden ? ' passive' : ''}${id === 'tod' ? ' tod-card' : ''}" data-card-id="${id}" style="--dc-glow:${d.tint};--dc-edge:${d.edge || 'var(--accent)'};--dc-ico-bg:${d.icoBg}" role="button" tabindex="0" onclick="onDashCardClick('${id}')"><div class="dc-top"><div class="dc-ico">${id === 'tod' ? '<img src="/tod-logo.png" alt="TOD" class="tod-logo-img">' : d.ico}</div>${rightTop}</div><div class="dc-bot"><div class="dc-lbl">${esc(d.lbl)}</div><div class="dc-sub"${id === 'sync' ? ' id="dcSub_sync"' : ''}>${esc(sub)}</div></div><div class="dc-wm">${id === 'tod' ? '' : d.ico}</div></div>`;
+    const brandHtml = brandLogoHtml(id);
+    const icoInner = brandHtml || d.ico;
+    const icoCls = 'dc-ico' + (brandHtml && id !== 'tod' ? ' has-brand' : '');
+    const wmInner = brandHtml ? '' : d.ico;
+    return `<div class="dash-card${isHidden ? ' passive' : ''}${id === 'tod' ? ' tod-card' : ''}" data-card-id="${id}" style="--dc-glow:${d.tint};--dc-edge:${d.edge || 'var(--accent)'};--dc-ico-bg:${d.icoBg}" role="button" tabindex="0" onclick="onDashCardClick('${id}')"><div class="dc-top"><div class="${icoCls}">${icoInner}</div>${rightTop}</div><div class="dc-bot"><div class="dc-lbl">${esc(d.lbl)}</div><div class="dc-sub"${id === 'sync' ? ' id="dcSub_sync"' : ''}>${esc(sub)}</div></div><div class="dc-wm">${wmInner}</div></div>`;
   }).join('');
   box.innerHTML = `${banner}<div id="dashGrid" class="dash-grid${dashEditMode ? ' editing' : ''}">${cards}</div>`;
   initDashLongPressAndDrag();
@@ -2018,13 +2051,13 @@ function playLocalIdx(i, type) {
 function renderWebView() {
   const box = document.getElementById('viewBox'); if (!box) return;
   const links = [
-    { name: 'Google', url: 'https://www.google.com', ico: '🔍' }, { name: 'YT Müzik', url: 'https://music.youtube.com', ico: '🎵' },
-    { name: 'YouTube', url: 'https://m.youtube.com', ico: '▶️' }, { name: 'Netflix', url: 'https://www.netflix.com', ico: '🎞️' },
-    { name: 'Prime Video', url: 'https://www.primevideo.com', ico: '📦' }, { name: 'Disney+', url: 'https://www.disneyplus.com', ico: '✨' },
-    { name: 'TOD TV', url: 'https://www.todtv.com.tr', ico: '⚽' }, { name: 'tabii', url: 'https://www.tabii.com', ico: '📡' },
-    { name: 'Spotify', url: 'https://open.spotify.com', ico: '🎧' }
+    { id: 'google', name: 'Google', url: 'https://www.google.com', ico: '🔍' }, { id: 'ytm', name: 'YT Müzik', url: 'https://music.youtube.com', ico: '🎵' },
+    { id: 'yt', name: 'YouTube', url: 'https://m.youtube.com', ico: '▶️' }, { id: 'netflix', name: 'Netflix', url: 'https://www.netflix.com', ico: '🎞️' },
+    { id: 'prime', name: 'Prime Video', url: 'https://www.primevideo.com', ico: '📦' }, { id: 'disney', name: 'Disney+', url: 'https://www.disneyplus.com', ico: '✨' },
+    { id: 'tod', name: 'TOD TV', url: 'https://www.todtv.com.tr', ico: '⚽' }, { id: 'tabii', name: 'tabii', url: 'https://www.tabii.com', ico: '📡' },
+    { id: 'spotify', name: 'Spotify', url: 'https://open.spotify.com', ico: '🎧' }
   ];
-  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Web Tarayıcı</div></div><div class="row-actions"><input id="webUrlIn" class="inp" style="flex:1" placeholder="https://..." onkeydown="if(event.key==='Enter')openExternalSite(this.value)"><button class="p-btn" onclick="openExternalSite(document.getElementById('webUrlIn').value)">Git</button></div><div class="ch-grid">${links.map(l => `<div class="ch-card" onclick="openExternalSite('${l.url}')"><div class="ch-logo">${l.ico}</div><div class="ch-meta"><div class="ch-name">${l.name}</div><div class="ch-info">${l.url}</div></div></div>`).join('')}</div>`;
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Web Tarayıcı</div></div><div class="row-actions"><input id="webUrlIn" class="inp" style="flex:1" placeholder="https://..." onkeydown="if(event.key==='Enter')openExternalSite(this.value)"><button class="p-btn" onclick="openExternalSite(document.getElementById('webUrlIn').value)">Git</button></div><div class="ch-grid">${links.map(l => { const bHtml = brandLogoHtml(l.id); return `<div class="ch-card" onclick="openExternalSite('${l.url}')"><div class="ch-logo${bHtml ? ' has-brand' : ''}">${bHtml || l.ico}</div><div class="ch-meta"><div class="ch-name">${l.name}</div><div class="ch-info">${l.url}</div></div></div>`; }).join('')}</div>`;
 }
 function openExternalSite(url) {
   if (!url) return;

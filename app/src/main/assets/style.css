@@ -454,12 +454,21 @@ body.has-wallpaper .tod-card { background:linear-gradient(155deg, rgba(24, 19, 8
 @media (orientation: landscape) and (min-width: 561px) {
   #miniBar, #miniBar.has-media, #miniBar.show { display:none !important; }
 }
-/* Dikey telefon: üstteki medya barı gizli, sadece alttaki bilgi barı kalsın; hava durumu kompakt */
+/* Dikey telefon (OtoKokpit & KRAL Tam Ekran): üstteki medya barı gizli, alttaki bilgi barı kalsın; sıfır çakışma */
 @media (orientation: portrait), (max-width: 560px) {
   #hdrMediaBar, .hdr-media-bar.show { display:none !important; }
   #miniBar.has-media { display:flex; }
-  #wWidget { padding:5px 10px; gap:6px; background:var(--card); border-color:rgba(255,255,255,0.08); box-shadow:none; }
+  #hdr { padding-right:0 !important; gap:6px; }
+  .hdr-left { min-width:0; flex:1 1 auto; }
+  #greetTxt { font-size:15.5px; }
+  .hdr-sub { font-size:10px; }
+  #wWidget { padding:4px 8px; gap:4px; background:var(--card); border-color:rgba(255,255,255,0.08); box-shadow:none; flex-shrink:0; }
+  #wIco { font-size:17px; }
+  #wTemp { font-size:14px; }
   #wWidget .w-meta, #wWidget .w-detail-strip { display:none !important; }
+  .hdr-right { gap:5px; flex-shrink:0; }
+  #clockTxt { font-size:14px; margin-right:0; }
+  .hdr-ico { width:34px; height:34px; font-size:16px; border-radius:11px; }
 }
 /* Dikey Telefon — 3 sabit düzenli satır, her kadranda sıfır taşma */
 @media (max-width:600px) {
@@ -529,8 +538,17 @@ body.has-wallpaper .tod-card { background:linear-gradient(155deg, rgba(24, 19, 8
 .sp-nav-arr { width: 42px !important; height: 42px !important; font-size: 26px !important; display: flex; align-items: center; justify-content: center; }
 #speedoOverlay.zen .sp-cluster-stage svg { max-width: none !important; max-height: none !important; width: 100% !important; height: 100% !important; }
 
-/* ============ AA ÜST BAR BOŞLUĞU + SOL DOCK MİNİ TV ============ */
-body:not(.is-phone) #hdr { padding-right: 74px; }
+/* ============ AA YATAY ÜST BAR BOŞLUĞU + SOL DOCK MİNİ TV ============ */
+@media (orientation: landscape) and (min-width: 561px) {
+  body:not(.is-phone) #hdr { padding-right: 74px; }
+}
+.dc-ico.has-brand { width:auto; min-width:46px; padding:5px 7px; background:rgba(8,12,20,0.62); border-color:rgba(255,255,255,0.12); }
+.brand-svg { width:30px; height:30px; display:block; flex-shrink:0; }
+.brand-svg.wide { width:auto; height:24px; max-width:74px; }
+.ch-logo.has-brand { background:rgba(8,12,20,0.72); border:1px solid rgba(255,255,255,0.10); padding:4px; display:flex; align-items:center; justify-content:center; }
+.ch-logo.has-brand .tod-logo-img { height:20px; max-width:36px; }
+.ch-logo.has-brand .brand-svg { width:26px; height:26px; }
+.ch-logo.has-brand .brand-svg.wide { width:auto; height:auto; max-width:38px; max-height:26px; }
 #ldArt.tv-dock-active { position: relative; padding: 0; background: #000; border-color: var(--accent); cursor: pointer; }
 #ldArt .video-stage { margin: 0 !important; width: 100%; height: 100%; border: none; border-radius: 15px; display: flex; flex-direction: column; }
 #ldArt .video-stage video { width: 100%; height: 100%; max-height: none; object-fit: cover; border-radius: 15px; }
