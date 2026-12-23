@@ -129,7 +129,12 @@
       <button id="spTestGasBtn" class="sp-reset sp-test-btn" onclick="resetSpeedoHudTimer();toggleGaugeDemo()">▶ Test</button>
       <button id="spSoundBtn" class="sp-reset sp-sound-btn" onclick="resetSpeedoHudTimer();openEngineSound()">🔊 Motor Sesi</button>
       <button class="sp-reset sp-cust-btn" onclick="resetSpeedoHudTimer();openGaugeCustom()">🎨 Özelleştir</button>
-      <button class="sp-reset" onclick="resetSpeedoHudTimer();resetTripStats()" title="Yolculuk Sıfırla">🔄</button>
+      <button id="spTripResetBtn" class="sp-reset sp-trip-btn" onclick="resetSpeedoHudTimer();resetTripStats(this)" title="Yolculuk Verilerini Sıfırla">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+        </svg>
+        <span class="sp-trip-lbl">Sıfırla</span>
+      </button>
       <span id="spMotorPill" class="sp-pill">Motor Kapalı</span>
     </div>
   </div>
@@ -150,6 +155,7 @@
       <div class="sp-cd-body">
         <div class="gc-group"><div class="gc-lbl">Halka / Neon Rengi</div><div id="gcAccentRow" class="gc-swatches"></div></div>
         <div class="gc-group"><div class="gc-lbl">İbre Rengi</div><div id="gcNeedleRow" class="gc-swatches"></div></div>
+        <div class="gc-group"><div class="gc-lbl">Kadran Rengi (Rakam &amp; Çizgiler)</div><div id="gcDialRow" class="gc-swatches"></div></div>
         <div class="gc-group"><div class="gc-lbl">Kadran Zemini</div><div id="gcFaceRow" class="gc-chips"></div></div>
         <div class="gc-group"><div class="gc-lbl">Maksimum Hız Skalası</div><div id="gcMaxRow" class="gc-chips"></div></div>
         <div class="gc-group"><div class="gc-lbl">Rakam Stili</div><div id="gcFontRow" class="gc-chips"></div></div>

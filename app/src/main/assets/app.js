@@ -65,12 +65,12 @@ const MODE_NAMES = [
   'Buz Mavi Konsol'
 ];
 const GAUGE_DEFAULTS = {
-  0: { accent: '#22D3EE', needle: '#FF3B30', face: 'glass', maxSpd: 240, font: 'clean', showGear: true, showShift: true, showBars: true },
-  1: { accent: '#EF4444', needle: '#FACC15', face: 'stealth', maxSpd: 240, font: 'clean', showGear: true, showShift: true, showBars: true },
-  2: { accent: '#A855F7', needle: '#38BDF8', face: 'glass', maxSpd: 240, font: 'clean', showGear: true, showShift: true, showBars: true },
-  3: { accent: '#EF4444', needle: '#FF3B30', face: 'carbon', maxSpd: 240, font: 'tech', showGear: true, showShift: true, showBars: true },
-  4: { accent: '#22D3EE', needle: '#FACC15', face: 'glass', maxSpd: 240, font: 'tech', showGear: true, showShift: true, showBars: true },
-  5: { accent: '#22D3EE', needle: '#E0F2FE', face: 'glass', maxSpd: 240, font: 'clean', showGear: true, showShift: true, showBars: true }
+  0: { accent: '#22D3EE', needle: '#FF3B30', dialColor: '#F8FAFC', face: 'glass', maxSpd: 240, font: 'clean', showGear: true, showShift: true, showBars: true },
+  1: { accent: '#EF4444', needle: '#FACC15', dialColor: '#F8FAFC', face: 'stealth', maxSpd: 240, font: 'clean', showGear: true, showShift: true, showBars: true },
+  2: { accent: '#A855F7', needle: '#38BDF8', dialColor: '#F8FAFC', face: 'glass', maxSpd: 240, font: 'clean', showGear: true, showShift: true, showBars: true },
+  3: { accent: '#EF4444', needle: '#FF3B30', dialColor: '#F8FAFC', face: 'carbon', maxSpd: 240, font: 'tech', showGear: true, showShift: true, showBars: true },
+  4: { accent: '#22D3EE', needle: '#FACC15', dialColor: '#F8FAFC', face: 'glass', maxSpd: 240, font: 'tech', showGear: true, showShift: true, showBars: true },
+  5: { accent: '#22D3EE', needle: '#FFFFFF', dialColor: '#F8FAFC', face: 'glass', maxSpd: 240, font: 'clean', showGear: true, showShift: true, showBars: true }
 };
 var gaugeCfgs = {};
 
@@ -2195,7 +2195,14 @@ function closeSpeedo() {
   if (wasOpen && _isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'close_speedo' });
 }
 
-function resetTripStats() {
+function resetTripStats(btn) {
+  const el = btn || document.getElementById('spTripResetBtn');
+  if (el) {
+    el.classList.remove('spinning');
+    void el.offsetWidth;
+    el.classList.add('spinning');
+    setTimeout(() => el.classList.remove('spinning'), 680);
+  }
   tripStats = { distKm: 0, sec: 0, maxSpd: 0, fuelL: 0, lastMs: Date.now() };
   updateSpeedoLive(st);
   toast('Yolculuk verileri sıfırlandı');
@@ -2423,38 +2430,109 @@ function wedgePath(cx, cy, rOut, rIn, a1, a2) {
 function miniClockSvg(cx, cy, r, accent) {
   const d = new Date(), h = d.getHours() % 12, m = d.getMinutes(), ha = (h + m / 60) * 30, ma = m * 6;
   let tk = '';
-  for (let i = 0; i < 12; i++) { const a = i * 30, p1 = polar(cx, cy, r - 6, a), p2 = polar(cx, cy, r - 1.5, a); tk += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${i % 3 === 0 ? '#fff' : '#64748B'}" stroke-width="${i % 3 === 0 ? 1.8 : 1}"/>`; }
+  for (let i = 0; i < 12; i++) { const a = i * 30, p1 = polar(cx, cy, r - 6, a), p2 = polar(cx, cy, r - 1.5, a); tk += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${i % 3 === 0 ? '#FFFFFF' : '#94A3B8'}" stroke-width="${i % 3 === 0 ? 1.8 : 1}"/>`; }
   const hp = polar(cx, cy, r * 0.5, ha), mp = polar(cx, cy, r * 0.72, ma);
-  return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#050811" stroke="${accent}" stroke-width="1.8"/>${tk}<line x1="${cx}" y1="${cy}" x2="${hp.x.toFixed(1)}" y2="${hp.y.toFixed(1)}" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><line x1="${cx}" y1="${cy}" x2="${mp.x.toFixed(1)}" y2="${mp.y.toFixed(1)}" stroke="${accent}" stroke-width="1.6" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="2.4" fill="#fff"/>`;
+  return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#050811" stroke="${accent}" stroke-width="1.8"/>${tk}<line class="clk-hand" x1="${cx}" y1="${cy}" x2="${hp.x.toFixed(1)}" y2="${hp.y.toFixed(1)}" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round"/><line class="clk-hand" x1="${cx}" y1="${cy}" x2="${mp.x.toFixed(1)}" y2="${mp.y.toFixed(1)}" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="2.5" fill="#FFFFFF"/>`;
 }
-function drawTicks(cx, cy, R, maxVal, steps, majStep, startAng, sweep, redFrom, fnt, sz, labelDiv) {
+function drawTicks(cx, cy, R, maxVal, steps, majStep, startAng, sweep, redFrom, fnt, sz, labelDiv, dialCol = '#F8FAFC') {
   let out = '';
   for (let i = 0; i <= steps; i++) {
     const a = startAng + (i / steps) * sweep, maj = i % majStep === 0, val = (i / steps) * maxVal;
     const isRed = redFrom !== null && val >= redFrom - 0.001;
     const p1 = polar(cx, cy, R - (maj ? 15 : 8), a), p2 = polar(cx, cy, R - 2, a);
-    out += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${isRed ? '#EF4444' : maj ? '#F8FAFC' : '#64748B'}" stroke-width="${maj ? 2.4 : 1.15}"/>`;
+    const tickCol = isRed ? '#EF4444' : dialCol;
+    out += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${tickCol}" stroke-opacity="${isRed || maj ? '1' : '0.44'}" stroke-width="${maj ? 2.4 : 1.15}"/>`;
     if (maj) {
       const tp = polar(cx, cy, R - (sz >= 13 ? 30 : 28), a);
       const lbl = labelDiv ? (val / labelDiv) : Math.round(val);
-      out += `<text x="${tp.x.toFixed(1)}" y="${(tp.y + sz * 0.35).toFixed(1)}" fill="${isRed ? '#EF4444' : '#F8FAFC'}" font-size="${sz}" text-anchor="middle" style="${fnt}">${lbl}</text>`;
+      out += `<text x="${tp.x.toFixed(1)}" y="${(tp.y + sz * 0.35).toFixed(1)}" fill="${isRed ? '#EF4444' : dialCol}" font-size="${sz}" text-anchor="middle" style="${fnt}">${lbl}</text>`;
     }
   }
   return out;
 }
 
+function gaugeNeedleSvg(cx, cy, len, tail, ang, color, filterId) {
+  // Gerçekçi konik spor ibre (sıfır genişlikli SVG filtre kırpma hatası olmadan tam renkli)
+  const tipY = cy - len, baseY = cy + tail;
+  const pts = `${cx},${tipY} ${(cx + 3.4).toFixed(1)},${cy} ${(cx + 2.1).toFixed(1)},${baseY} ${(cx - 2.1).toFixed(1)},${baseY} ${(cx - 3.4).toFixed(1)},${cy}`;
+  const hiPts = `${cx},${tipY + 4} ${(cx + 1.0).toFixed(1)},${cy - 2} ${(cx - 1.0).toFixed(1)},${cy - 2}`;
+  return `<g transform="rotate(${ang.toFixed(1)} ${cx} ${cy})">` +
+    `<polygon class="g-needle" points="${pts}" fill="${color}" stroke="${color}" stroke-width="0.8" stroke-linejoin="round"${filterId ? ` filter="url(#${filterId})"` : ''}/>` +
+    `<polygon points="${hiPts}" fill="#FFFFFF" opacity="0.26"/>` +
+  `</g>` +
+  `<circle cx="${cx}" cy="${cy}" r="12" fill="#0A0F1A" stroke="#334155" stroke-width="2.2"/>` +
+  `<circle cx="${cx}" cy="${cy}" r="6" fill="#161E2E" stroke="${color}" stroke-width="1.6"/>` +
+  `<circle cx="${cx}" cy="${cy}" r="2.4" fill="${color}"/>`;
+}
+
+function gaugeArcPointerSvg(cx, cy, rOut, rIn, ang, color, filterId) {
+  // Yaylı kadranlarda 0 km/s'de dahi ibre rengini anında net gösteren parlak göstergeli ibre ucu
+  const tipY = cy - rOut, inY = cy - rIn;
+  const pts = `${cx},${tipY} ${(cx + 3.8).toFixed(1)},${inY} ${(cx - 3.8).toFixed(1)},${inY}`;
+  return `<g transform="rotate(${ang.toFixed(1)} ${cx} ${cy})">` +
+    `<polygon class="g-needle" points="${pts}" fill="${color}" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="0.7"${filterId ? ` filter="url(#${filterId})"` : ''}/>` +
+  `</g>`;
+}
+
 function gaugeFaceDefs(face, acc) {
   return `
-    <pattern id="gfCarbon" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#06080D"/><path d="M0 0h4v4H0zM4 4h4v4H4z" fill="#161C29"/><path d="M0 0h4v1H0zM4 4h4v1H4z" fill="rgba(255,255,255,0.05)"/></pattern>
-    <radialGradient id="gfMetal" cx="35%" cy="30%" r="72%"><stop offset="0%" stop-color="#273244"/><stop offset="52%" stop-color="#111826"/><stop offset="100%" stop-color="#060910"/></radialGradient>
-    <radialGradient id="gfGlass" cx="50%" cy="42%" r="68%"><stop offset="0%" stop-color="${acc}" stop-opacity="0.22"/><stop offset="56%" stop-color="#071020" stop-opacity="0.94"/><stop offset="100%" stop-color="#03060D"/></radialGradient>
-    <radialGradient id="gfStealth" cx="50%" cy="50%" r="65%"><stop offset="0%" stop-color="#090B10"/><stop offset="100%" stop-color="#020306"/></radialGradient>`;
+    <pattern id="gfCarbon" width="10" height="10" patternUnits="userSpaceOnUse">
+      <rect width="10" height="10" fill="#06080E"/>
+      <path d="M0 0h5v5H0zM5 5h5v5H5z" fill="#131926"/>
+      <path d="M0 0h5v1.6H0zM5 5h5v1.6H5z" fill="#232D42" opacity="0.85"/>
+      <path d="M5 0h5v1.2H5zM0 5h5v1.2H0z" fill="#0A0E17"/>
+    </pattern>
+    <radialGradient id="gfMetal" cx="32%" cy="26%" r="74%">
+      <stop offset="0%" stop-color="#38475F"/><stop offset="32%" stop-color="#1A2436"/><stop offset="68%" stop-color="#0D1320"/><stop offset="100%" stop-color="#04070D"/>
+    </radialGradient>
+    <radialGradient id="gfGlass" cx="50%" cy="38%" r="68%">
+      <stop offset="0%" stop-color="${acc}" stop-opacity="0.24"/><stop offset="48%" stop-color="#091326" stop-opacity="0.96"/><stop offset="100%" stop-color="#02050B"/>
+    </radialGradient>
+    <radialGradient id="gfStealth" cx="50%" cy="48%" r="68%">
+      <stop offset="0%" stop-color="#0E121B"/><stop offset="70%" stop-color="#05070B"/><stop offset="100%" stop-color="#010204"/>
+    </radialGradient>
+    <pattern id="gfAlcantara" width="6" height="6" patternUnits="userSpaceOnUse">
+      <rect width="6" height="6" fill="#0D1017"/>
+      <circle cx="1.5" cy="1.5" r="0.8" fill="#1C2230" opacity="0.8"/>
+      <circle cx="4.5" cy="4.2" r="0.7" fill="#171C28" opacity="0.85"/>
+      <circle cx="4.5" cy="1.2" r="0.5" fill="#283044" opacity="0.45"/>
+    </pattern>
+    <pattern id="gfHex" width="16" height="14" patternUnits="userSpaceOnUse">
+      <rect width="16" height="14" fill="#050810"/>
+      <path d="M4 0 L12 0 L16 7 L12 14 L4 14 L0 7 Z" fill="none" stroke="#1E293B" stroke-width="1.15"/>
+      <path d="M4 1 L12 1 L15 7" fill="none" stroke="${acc}" stroke-opacity="0.18" stroke-width="0.7"/>
+    </pattern>
+    <radialGradient id="gfSunburst" cx="50%" cy="50%" r="58%">
+      <stop offset="0%" stop-color="#334155"/><stop offset="28%" stop-color="#172033"/><stop offset="56%" stop-color="#243148"/><stop offset="82%" stop-color="#0B111E"/><stop offset="100%" stop-color="#04070E"/>
+    </radialGradient>
+    <pattern id="gfGtStripe" width="44" height="44" patternUnits="userSpaceOnUse">
+      <rect width="44" height="44" fill="#070A12"/>
+      <rect x="14" y="0" width="6" height="44" fill="${acc}" fill-opacity="0.16"/>
+      <rect x="24" y="0" width="6" height="44" fill="${acc}" fill-opacity="0.16"/>
+      <line x1="0" y1="22" x2="44" y2="22" stroke="#FFFFFF" stroke-opacity="0.03" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="gfTopSheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="42%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.28"/>
+    </linearGradient>`;
 }
 function gaugeFaceFill(face) {
   if (face === 'carbon') return 'url(#gfCarbon)';
   if (face === 'metal') return 'url(#gfMetal)';
   if (face === 'stealth') return 'url(#gfStealth)';
+  if (face === 'alcantara') return 'url(#gfAlcantara)';
+  if (face === 'hex') return 'url(#gfHex)';
+  if (face === 'sunburst') return 'url(#gfSunburst)';
+  if (face === 'gt_stripe') return 'url(#gfGtStripe)';
   return 'url(#gfGlass)';
+}
+function gaugeDialOverlay(cx, cy, R, face) {
+  const rings = face === 'metal' || face === 'sunburst'
+    ? `<circle cx="${cx}" cy="${cy}" r="${(R * 0.86).toFixed(1)}" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="0.9"/><circle cx="${cx}" cy="${cy}" r="${(R * 0.64).toFixed(1)}" fill="none" stroke="#FFFFFF" stroke-opacity="0.05" stroke-width="0.9"/>`
+    : '';
+  const glassArc = `<path d="M ${(cx - R * 0.78).toFixed(1)} ${(cy - R * 0.34).toFixed(1)} A ${R} ${R} 0 0 1 ${(cx + R * 0.78).toFixed(1)} ${(cy - R * 0.34).toFixed(1)} Q ${cx} ${(cy - R * 0.08).toFixed(1)} ${(cx - R * 0.78).toFixed(1)} ${(cy - R * 0.34).toFixed(1)} Z" fill="url(#gfTopSheen)" opacity="${face === 'stealth' ? '0.35' : '0.85'}"/>`;
+  return `${rings}<circle cx="${cx}" cy="${cy}" r="${R}" fill="url(#gfTopSheen)" opacity="0.35"/>${glassArc}`;
 }
 function samplePolyline(pts, ratio) {
   const r = Math.min(1, Math.max(0, ratio));
@@ -2489,6 +2567,7 @@ function renderGaugeFrame(s) {
   const cfg = Object.assign({}, def, gaugeCfgs[spMode] || {});
   const acc = cfg.accent || def.accent;
   const ndl = cfg.needle || def.needle;
+  const dialCol = cfg.dialColor || def.dialColor || '#F8FAFC';
   const face = cfg.face || def.face || 'glass';
   const faceFill = gaugeFaceFill(face);
   const faceDefs = gaugeFaceDefs(face, acc);
@@ -2512,6 +2591,7 @@ function renderGaugeFrame(s) {
   setTxt('spGps', s.hasRealGps ? (s.city || 'GPS AKTİF').toUpperCase() : 'KONUM BEKLENİYOR');
   // 4.000 RPM ve sonrası kırmızı yay açısı: -135 + (4/6)*270 = +45° -> +135°
   const redAngStart = 45, redAngEnd = 135;
+  const rpmNdl = rpm >= 4000 ? '#EF4444' : ndl;
 
   if (spMode === 0) {
     const lx = 228, ly = 188, rx = 652, ry = 188, R = 128;
@@ -2520,7 +2600,7 @@ function renderGaugeFrame(s) {
     stage.innerHTML = `<svg viewBox="0 0 880 370"><defs>${faceDefs}
       <radialGradient id="bBg" cx="50%" cy="48%" r="68%"><stop offset="0%" stop-color="${acc}" stop-opacity="0.22"/><stop offset="58%" stop-color="#030A18"/><stop offset="100%" stop-color="#010308"/></radialGradient>
       <linearGradient id="bFl" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${acc}" stop-opacity="0"/><stop offset="100%" stop-color="${acc}" stop-opacity="0.32"/></linearGradient>
-      <filter id="bGl"><feGaussianBlur stdDeviation="4.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <filter id="bGl" filterUnits="userSpaceOnUse" x="-40" y="-40" width="960" height="450"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     </defs><rect width="880" height="370" fill="url(#bBg)"/>
     <polygon points="270,370 400,220 480,220 610,370" fill="url(#bFl)"/>
     <line x1="270" y1="370" x2="405" y2="218" stroke="${acc}" stroke-width="2" opacity="0.65" filter="url(#bGl)"/>
@@ -2539,23 +2619,23 @@ function renderGaugeFrame(s) {
       <g transform="rotate(${tempA.toFixed(1)} 792 224)"><line x1="792" y1="228" x2="792" y2="170" stroke="${ndl}" stroke-width="3" stroke-linecap="round"/></g>
       <text x="816" y="302" fill="${highTemp ? '#EF4444' : acc}" font-size="11" font-weight="800" text-anchor="middle">${temp}°C</text>
     ` : ''}
-    <circle cx="${lx}" cy="${ly}" r="${R + 9}" fill="${faceFill}" stroke="${acc}" stroke-width="7" opacity="0.62" filter="url(#bGl)"/>
+    <circle cx="${lx}" cy="${ly}" r="${R + 9}" fill="none" stroke="${acc}" stroke-width="7" opacity="0.62" filter="url(#bGl)"/>
     <circle cx="${lx}" cy="${ly}" r="${R + 3}" fill="${faceFill}" stroke="#E0F2FE" stroke-width="2.2"/>
-    <circle cx="${lx}" cy="${ly}" r="48" fill="#030A18" stroke="${acc}" stroke-width="2" opacity="0.86"/>
-    ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0)}
+    ${gaugeDialOverlay(lx, ly, R + 1, face)}
+    <circle cx="${lx}" cy="${ly}" r="48" fill="#030A18" stroke="${acc}" stroke-width="2" opacity="0.88"/>
+    ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0, dialCol)}
     <text x="${lx}" y="${ly + 32}" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">km/h</text>
-    <text x="${lx}" y="${ly + 82}" fill="#FFFFFF" font-size="30" text-anchor="middle" style="${fnt}">${spd}</text>
-    <g transform="rotate(${sa.toFixed(1)} ${lx} ${ly})"><line x1="${lx}" y1="${ly + 18}" x2="${lx}" y2="${ly - 114}" stroke="${ndl}" stroke-width="4.5" stroke-linecap="round" filter="url(#bGl)"/><line x1="${lx}" y1="${ly + 12}" x2="${lx}" y2="${ly - 110}" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/></g>
-    <circle cx="${lx}" cy="${ly}" r="11" fill="#050811" stroke="${ndl}" stroke-width="2.4"/>
-    <circle cx="${rx}" cy="${ry}" r="${R + 9}" fill="${faceFill}" stroke="${acc}" stroke-width="7" opacity="0.62" filter="url(#bGl)"/>
+    <text x="${lx}" y="${ly + 82}" fill="${dialCol}" font-size="30" text-anchor="middle" style="${fnt}">${spd}</text>
+    ${gaugeNeedleSvg(lx, ly, 114, 18, sa, ndl, 'bGl')}
+    <circle cx="${rx}" cy="${ry}" r="${R + 9}" fill="none" stroke="${acc}" stroke-width="7" opacity="0.62" filter="url(#bGl)"/>
     <circle cx="${rx}" cy="${ry}" r="${R + 3}" fill="${faceFill}" stroke="#E0F2FE" stroke-width="2.2"/>
+    ${gaugeDialOverlay(rx, ry, R + 1, face)}
     <path d="${arcPath(rx, ry, R + 1, redAngStart, redAngEnd)}" fill="none" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
-    <circle cx="${rx}" cy="${ry}" r="48" fill="#030A18" stroke="${acc}" stroke-width="2" opacity="0.86"/>
-    ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 15, 0)}
+    <circle cx="${rx}" cy="${ry}" r="48" fill="#030A18" stroke="${acc}" stroke-width="2" opacity="0.88"/>
+    ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 15, 0, dialCol)}
     <text x="${rx}" y="${ry + 32}" fill="${acc}" font-size="10.5" font-weight="800" text-anchor="middle">1/min x 1000</text>
-    ${cfg.showGear ? `<text x="${rx}" y="${ry + 84}" fill="#E0F2FE" font-size="32" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
-    <g transform="rotate(${ra.toFixed(1)} ${rx} ${ry})"><line x1="${rx}" y1="${ry + 18}" x2="${rx}" y2="${ry - 114}" stroke="${rpm >= 4000 ? '#EF4444' : ndl}" stroke-width="4.5" stroke-linecap="round" filter="url(#bGl)"/><line x1="${rx}" y1="${ry + 12}" x2="${rx}" y2="${ry - 110}" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/></g>
-    <circle cx="${rx}" cy="${ry}" r="11" fill="#050811" stroke="${ndl}" stroke-width="2.4"/>
+    ${cfg.showGear ? `<text x="${rx}" y="${ry + 84}" fill="${dialCol}" font-size="32" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
+    ${gaugeNeedleSvg(rx, ry, 114, 18, ra, rpmNdl, 'bGl')}
     ${cfg.showBars ? `<rect x="276" y="328" width="328" height="30" rx="8" fill="rgba(2,10,28,0.88)" stroke="${acc}" stroke-opacity="0.55"/>
     <text x="342" y="348" fill="${acc}" font-size="11.5" font-weight="800" text-anchor="middle">TRIP <tspan fill="#fff">${distStr}</tspan> km</text>
     <text x="442" y="348" fill="${acc}" font-size="11.5" font-weight="800" text-anchor="middle">${avgCons} <tspan fill="#94A3B8">L/100</tspan></text>
@@ -2568,25 +2648,29 @@ function renderGaugeFrame(s) {
     const sa = -135 + Math.min(1, spd / maxSpd) * 270, ra = -135 + Math.min(1, rpm / 6000) * 270;
     stage.innerHTML = `<svg viewBox="0 0 880 370"><defs>${faceDefs}
       <radialGradient id="rIn" cx="50%" cy="50%" r="54%"><stop offset="45%" stop-color="#050101"/><stop offset="82%" stop-color="${acc}" stop-opacity="0.48"/><stop offset="100%" stop-color="${acc}" stop-opacity="0.88"/></radialGradient>
-      <filter id="rGl"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <filter id="rGl" filterUnits="userSpaceOnUse" x="-40" y="-40" width="960" height="450"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     </defs><rect width="880" height="370" fill="#020102"/>
     <path d="M 190 368 L 410 245 L 470 245 L 690 368" fill="${acc}" fill-opacity="0.08" stroke="${acc}" stroke-width="2.2" filter="url(#rGl)"/>
     ${cfg.showShift ? shiftStripSvg(rpm, motorOn, lowVolt, milOn, highTemp, acc) : ''}
     ${miniClockSvg(440, 118, 34, acc)}
     <text x="440" y="172" fill="#E2E8F0" font-size="13" font-weight="800" text-anchor="middle">${outTemp !== '--' ? '+' + outTemp + '.0 °C' : '-- °C'}</text>
     <circle cx="${lx}" cy="${ly}" r="${R + 8}" fill="${face === 'stealth' ? 'url(#rIn)' : faceFill}" stroke="${acc}" stroke-width="2.6" filter="url(#rGl)"/>
+    ${gaugeDialOverlay(lx, ly, R + 6, face)}
     <circle cx="${lx}" cy="${ly}" r="64" fill="#060203" stroke="${acc}" stroke-opacity="0.55" stroke-width="1.5"/>
-    ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0)}
-    <text x="${lx}" y="${ly + 16}" fill="#FFFFFF" font-size="50" text-anchor="middle" style="${fnt}">${spd}</text>
+    ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0, dialCol)}
+    <text x="${lx}" y="${ly + 16}" fill="${dialCol}" font-size="50" text-anchor="middle" style="${fnt}">${spd}</text>
     <text x="${lx}" y="${ly + 36}" fill="${acc}" font-size="12" font-weight="800" text-anchor="middle">km/h</text>
     <path d="${arcPath(lx, ly, R + 8, -135, sa)}" fill="none" stroke="${ndl}" stroke-width="6" stroke-linecap="round" filter="url(#rGl)"/>
+    ${gaugeArcPointerSvg(lx, ly, R + 6, R - 20, sa, ndl, 'rGl')}
     <circle cx="${rx}" cy="${ry}" r="${R + 8}" fill="${face === 'stealth' ? 'url(#rIn)' : faceFill}" stroke="${acc}" stroke-width="2.6" filter="url(#rGl)"/>
+    ${gaugeDialOverlay(rx, ry, R + 6, face)}
     <path d="${arcPath(rx, ry, R + 1, redAngStart, redAngEnd)}" fill="none" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
     <circle cx="${rx}" cy="${ry}" r="64" fill="#060203" stroke="${acc}" stroke-opacity="0.55" stroke-width="1.5"/>
-    ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 16, 0)}
-    ${cfg.showGear ? `<text x="${rx}" y="${ry + 22}" fill="#FFFFFF" font-size="58" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
+    ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 16, 0, dialCol)}
+    ${cfg.showGear ? `<text x="${rx}" y="${ry + 22}" fill="${dialCol}" font-size="58" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
     <text x="${rx}" y="${ry + 44}" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">${motorOn ? rpm + ' RPM' : 'READY'}</text>
-    <path d="${arcPath(rx, ry, R + 8, -135, ra)}" fill="none" stroke="${rpm >= 4000 ? '#EF4444' : ndl}" stroke-width="6" stroke-linecap="round" filter="url(#rGl)"/>
+    <path d="${arcPath(rx, ry, R + 8, -135, ra)}" fill="none" stroke="${rpmNdl}" stroke-width="6" stroke-linecap="round" filter="url(#rGl)"/>
+    ${gaugeArcPointerSvg(rx, ry, R + 6, R - 20, ra, rpmNdl, 'rGl')}
     ${cfg.showBars ? `
       <path d="${arcPath(74, 250, 52, -145, -40)}" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="6"/>
       <path d="${arcPath(74, 250, 52, -145, -145 + railR * 105)}" fill="none" stroke="${acc}" stroke-width="6"/>
@@ -2614,7 +2698,7 @@ function renderGaugeFrame(s) {
     stage.innerHTML = `<svg viewBox="0 0 880 370"><defs>${faceDefs}
       <linearGradient id="mBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#050814"/><stop offset="100%" stop-color="#0B132B"/></linearGradient>
       <linearGradient id="mWdg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${acc}" stop-opacity="0.86"/><stop offset="100%" stop-color="${ndl}" stop-opacity="0.34"/></linearGradient>
-      <filter id="mGl"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <filter id="mGl" filterUnits="userSpaceOnUse" x="-40" y="-40" width="960" height="450"><feGaussianBlur stdDeviation="4.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     </defs><rect width="880" height="370" fill="url(#mBg)"/>
     ${cfg.showShift ? shiftStripSvg(rpm, motorOn, lowVolt, milOn, highTemp, acc) : ''}
     <rect x="296" y="64" width="288" height="44" rx="10" fill="rgba(15,23,42,0.88)" stroke="${acc}" stroke-opacity="0.6"/>
@@ -2624,7 +2708,7 @@ function renderGaugeFrame(s) {
     <text x="528" y="83" fill="#94A3B8" font-size="9" font-weight="800" text-anchor="middle">RADIO</text>
     <text x="528" y="99" fill="#E0F2FE" font-size="10.5" font-weight="800" text-anchor="middle">${esc(radioShort)}</text>
     <polygon points="310,270 365,152 515,152 570,270" fill="${acc}" fill-opacity="0.14" stroke="${acc}" stroke-width="1.5"/>
-    <ellipse cx="440" cy="240" rx="92" ry="18" fill="none" stroke="${ndl}" stroke-width="3.6" filter="url(#mGl)"/>
+    <ellipse cx="440" cy="240" rx="92" ry="18" fill="none" stroke="${acc}" stroke-width="3.6" filter="url(#mGl)"/>
     <g transform="translate(368,166)">
       <path d="M18 58 L30 22 Q72 8 114 22 L126 58 L124 72 L20 72 Z" fill="#0B1120" stroke="${acc}" stroke-width="1.8"/>
       <path d="M36 26 Q72 16 108 26 L114 44 L30 44 Z" fill="${acc}" opacity="0.22"/>
@@ -2633,17 +2717,21 @@ function renderGaugeFrame(s) {
       <rect x="26" y="68" width="20" height="10" rx="3" fill="#020617"/><rect x="98" y="68" width="20" height="10" rx="3" fill="#020617"/>
     </g>
     <circle cx="${lx}" cy="${ly}" r="${R}" fill="${faceFill}" stroke="${acc}" stroke-width="3.5" filter="url(#mGl)"/>
+    ${gaugeDialOverlay(lx, ly, R - 1, face)}
     <path d="${wedgePath(lx, ly, R - 4, 56, -135, sa)}" fill="url(#mWdg)"/>
-    <circle cx="${lx}" cy="${ly}" r="52" fill="#0C1024" stroke="${ndl}" stroke-width="2.4"/>
-    ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz - 0.5, 0)}
-    <text x="${lx}" y="${ly + 14}" fill="#FFFFFF" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
+    <circle cx="${lx}" cy="${ly}" r="52" fill="#0C1024" stroke="${acc}" stroke-width="2.2"/>
+    ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz - 0.5, 0, dialCol)}
+    ${gaugeArcPointerSvg(lx, ly, R - 3, 55, sa, ndl, 'mGl')}
+    <text x="${lx}" y="${ly + 14}" fill="${dialCol}" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
     <text x="${lx}" y="${ly + 82}" fill="#94A3B8" font-size="11" font-weight="800" text-anchor="middle">km/h</text>
     <circle cx="${rx}" cy="${ry}" r="${R}" fill="${faceFill}" stroke="${acc}" stroke-width="3.5" filter="url(#mGl)"/>
+    ${gaugeDialOverlay(rx, ry, R - 1, face)}
     <path d="${wedgePath(rx, ry, R - 4, 56, -135, ra)}" fill="url(#mWdg)"/>
     <path d="${arcPath(rx, ry, R - 1, redAngStart, redAngEnd)}" fill="none" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
-    <circle cx="${rx}" cy="${ry}" r="52" fill="#0C1024" stroke="${ndl}" stroke-width="2.4"/>
-    ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 14, 0)}
-    <text x="${rx}" y="${ry + 12}" fill="#FFFFFF" font-size="28" text-anchor="middle" style="${fnt}">${rpm}</text>
+    <circle cx="${rx}" cy="${ry}" r="52" fill="#0C1024" stroke="${acc}" stroke-width="2.2"/>
+    ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 14, 0, dialCol)}
+    ${gaugeArcPointerSvg(rx, ry, R - 3, 55, ra, rpmNdl, 'mGl')}
+    <text x="${rx}" y="${ry + 12}" fill="${dialCol}" font-size="28" text-anchor="middle" style="${fnt}">${rpm}</text>
     <text x="${rx}" y="${ry + 82}" fill="#94A3B8" font-size="11" font-weight="800" text-anchor="middle">RPM</text>
     ${cfg.showBars ? `
       <text x="275" y="294" fill="#94A3B8" font-size="10.5" font-weight="800">RAY ${railBar} bar</text>${segs(275, 300, railR, false)}
@@ -2660,29 +2748,29 @@ function renderGaugeFrame(s) {
     const sa = -135 + Math.min(1, spd / maxSpd) * 270, ra = -135 + Math.min(1, rpm / 6000) * 270;
     stage.innerHTML = `<svg viewBox="0 0 880 370"><defs>${faceDefs}
       <linearGradient id="cbFl" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${acc}" stop-opacity="0"/><stop offset="100%" stop-color="${acc}" stop-opacity="0.3"/></linearGradient>
-      <filter id="cbGl"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <filter id="cbGl" filterUnits="userSpaceOnUse" x="-40" y="-40" width="960" height="450"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     </defs><rect width="880" height="370" fill="#020307"/>
     <polygon points="275,370 390,235 490,235 605,370" fill="url(#cbFl)"/>
     ${cfg.showShift ? shiftStripSvg(rpm, motorOn, lowVolt, milOn, highTemp, acc) : ''}
     <text x="348" y="54" fill="#E2E8F0" font-size="12" font-weight="800">${outTemp !== '--' ? outTemp + '.0 °C' : '--'}</text>
     <text x="532" y="54" fill="#E2E8F0" font-size="12" font-weight="800" text-anchor="end">${hm}</text>
     <rect x="380" y="106" width="120" height="106" rx="16" fill="rgba(8,14,24,0.92)" stroke="${acc}" stroke-width="2" filter="url(#cbGl)"/>
-    <text x="440" y="154" fill="#FFFFFF" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
+    <text x="440" y="154" fill="${dialCol}" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
     <text x="440" y="175" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">km/h • ${distStr} km</text>
     ${cfg.showBars ? `<text x="440" y="198" fill="#94A3B8" font-size="10.5" font-weight="700" text-anchor="middle">${avgCons} L/100 • ${volt.toFixed(1)}V</text>` : ''}
     <circle cx="${lx}" cy="${ly}" r="${R + 10}" fill="${faceFill}" stroke="${acc}" stroke-width="8" filter="url(#cbGl)"/>
+    ${gaugeDialOverlay(lx, ly, R + 2, face)}
     <circle cx="${lx}" cy="${ly}" r="${R + 2}" fill="none" stroke="#E2E8F0" stroke-width="1.6"/>
-    ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0)}
-    <g transform="rotate(${sa.toFixed(1)} ${lx} ${ly})"><line x1="${lx}" y1="${ly + 16}" x2="${lx}" y2="${ly - 118}" stroke="${ndl}" stroke-width="4.5" stroke-linecap="round"/><line x1="${lx}" y1="${ly + 12}" x2="${lx}" y2="${ly - 114}" stroke="#FFFFFF" stroke-width="1.2"/></g>
-    <circle cx="${lx}" cy="${ly}" r="14" fill="#0F172A" stroke="${ndl}" stroke-width="3"/>
-    ${cfg.showGear ? `<text x="${lx}" y="${ly + 76}" fill="#E2E8F0" font-size="18" font-weight="900" text-anchor="middle">N  [${gear}]  D</text>` : ''}
+    ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0, dialCol)}
+    ${gaugeNeedleSvg(lx, ly, 118, 18, sa, ndl, 'cbGl')}
+    ${cfg.showGear ? `<text x="${lx}" y="${ly + 76}" fill="${dialCol}" font-size="18" font-weight="900" text-anchor="middle">N  [${gear}]  D</text>` : ''}
     ${cfg.showBars ? `<text x="${lx}" y="${ly + 102}" fill="#94A3B8" font-size="10.5" font-weight="800" text-anchor="middle">RAY ${railBar} bar</text>` : ''}
     <circle cx="${rx}" cy="${ry}" r="${R + 10}" fill="${faceFill}" stroke="${acc}" stroke-width="8" filter="url(#cbGl)"/>
+    ${gaugeDialOverlay(rx, ry, R + 2, face)}
     <circle cx="${rx}" cy="${ry}" r="${R + 2}" fill="none" stroke="#E2E8F0" stroke-width="1.6"/>
     <path d="${arcPath(rx, ry, R + 1, redAngStart, redAngEnd)}" fill="none" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
-    ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 15, 0)}
-    <g transform="rotate(${ra.toFixed(1)} ${rx} ${ry})"><line x1="${rx}" y1="${ry + 16}" x2="${rx}" y2="${ry - 118}" stroke="${rpm >= 4000 ? '#EF4444' : ndl}" stroke-width="4.5" stroke-linecap="round"/><line x1="${rx}" y1="${ry + 12}" x2="${rx}" y2="${ry - 114}" stroke="#FFFFFF" stroke-width="1.2"/></g>
-    <circle cx="${rx}" cy="${ry}" r="14" fill="#0F172A" stroke="${ndl}" stroke-width="3"/>
+    ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 15, 0, dialCol)}
+    ${gaugeNeedleSvg(rx, ry, 118, 18, ra, rpmNdl, 'cbGl')}
     ${cfg.showBars ? `<text x="${rx}" y="${ry + 80}" fill="#E2E8F0" font-size="13" font-weight="800" text-anchor="middle">TURBO ${boostBar.toFixed(2)} b</text>
     <text x="${rx}" y="${ry + 102}" fill="${highTemp ? '#EF4444' : '#94A3B8'}" font-size="10.5" font-weight="800" text-anchor="middle">50 • ${temp}°C • 130</text>` : ''}</svg>`;
     return;
@@ -2701,7 +2789,7 @@ function renderGaugeFrame(s) {
       const [px, py] = samplePolyline(lPts, i / spMaj);
       const ox = px < 110 ? 22 : py < 72 ? 4 : 18;
       const oy = py < 72 ? 19 : 5;
-      spdLabels += `<text x="${(px + ox).toFixed(1)}" y="${(py + oy).toFixed(1)}" fill="#E2E8F0" font-size="10.5" text-anchor="middle" style="${fnt}">${val}</text>`;
+      spdLabels += `<text x="${(px + ox).toFixed(1)}" y="${(py + oy).toFixed(1)}" fill="${dialCol}" font-size="10.5" text-anchor="middle" style="${fnt}">${val}</text>`;
     }
     let rpmLabels = '';
     for (let i = 0; i <= 6; i++) {
@@ -2709,12 +2797,14 @@ function renderGaugeFrame(s) {
       const ox = px > 770 ? -20 : py < 72 ? -4 : -16;
       const oy = py < 72 ? 19 : 5;
       const isRed = i >= 4;
-      rpmLabels += `<text x="${(px + ox).toFixed(1)}" y="${(py + oy).toFixed(1)}" fill="${isRed ? '#EF4444' : '#E2E8F0'}" font-size="12.5" text-anchor="middle" style="${fnt}">${i}</text>`;
+      rpmLabels += `<text x="${(px + ox).toFixed(1)}" y="${(py + oy).toFixed(1)}" fill="${isRed ? '#EF4444' : dialCol}" font-size="12.5" text-anchor="middle" style="${fnt}">${i}</text>`;
     }
     const redSegPts = [samplePolyline(rPts, 4 / 6), rPts[3], rPts[4]];
     const redCurve = `M ${redSegPts[0][0].toFixed(1)} ${redSegPts[0][1].toFixed(1)} L ${rPts[3][0]} ${rPts[3][1]} L ${rPts[4][0]} ${rPts[4][1]}`;
+    const [spDotX, spDotY] = samplePolyline(lPts, spR);
+    const [rpDotX, rpDotY] = samplePolyline(rPts, rpR);
     stage.innerHTML = `<svg viewBox="0 0 880 370"><defs>${faceDefs}
-      <filter id="mkGl"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <filter id="mkGl" filterUnits="userSpaceOnUse" x="-40" y="-40" width="960" height="450"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     </defs><rect width="880" height="370" fill="${faceFill}"/>
     ${cfg.showShift ? shiftStripSvg(rpm, motorOn, lowVolt, milOn, highTemp, acc) : ''}
     <polygon points="365,270 432,90 448,90 515,270" fill="${acc}" fill-opacity="0.18"/>
@@ -2726,16 +2816,18 @@ function renderGaugeFrame(s) {
       <rect x="60" y="34" width="14" height="5" rx="2" fill="#E0F2FE" filter="url(#mkGl)"/>
     </g>
     <path d="${lCurve}" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="8" stroke-linejoin="round"/>
-    <path d="${lCurve}" fill="none" stroke="${acc}" stroke-width="5.5" stroke-dasharray="${Math.round(spR * 390)} 440" stroke-linejoin="round" filter="url(#mkGl)"/>
-    <path d="${lCurve}" fill="none" stroke="#F8FAFC" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="${lCurve}" fill="none" stroke="${ndl}" stroke-width="5.5" stroke-dasharray="${Math.round(spR * 390)} 440" stroke-linejoin="round" filter="url(#mkGl)"/>
+    <path d="${lCurve}" fill="none" stroke="${dialCol}" stroke-opacity="0.65" stroke-width="1.3" stroke-linejoin="round"/>
+    <circle class="g-needle" cx="${spDotX.toFixed(1)}" cy="${spDotY.toFixed(1)}" r="6" fill="${ndl}" stroke="#FFFFFF" stroke-width="1.5" filter="url(#mkGl)"/>
     ${spdLabels}
     <rect x="150" y="156" width="128" height="46" rx="8" fill="rgba(5,12,27,0.88)" stroke="${acc}" stroke-opacity="0.55"/>
-    <text x="202" y="191" fill="#FFFFFF" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
+    <text x="202" y="191" fill="${dialCol}" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
     <text x="254" y="188" fill="#94A3B8" font-size="11" font-weight="700">km/h</text>
     <path d="${rCurve}" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="8" stroke-linejoin="round"/>
     <path d="${redCurve}" fill="none" stroke="rgba(239,68,68,0.55)" stroke-width="8" stroke-linejoin="round"/>
-    <path d="${rCurve}" fill="none" stroke="${rpm >= 4000 ? '#EF4444' : ndl}" stroke-width="5.5" stroke-dasharray="${Math.round(rpR * 390)} 440" stroke-linejoin="round" filter="url(#mkGl)"/>
-    <path d="${rCurve}" fill="none" stroke="#F8FAFC" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="${rCurve}" fill="none" stroke="${rpmNdl}" stroke-width="5.5" stroke-dasharray="${Math.round(rpR * 390)} 440" stroke-linejoin="round" filter="url(#mkGl)"/>
+    <path d="${rCurve}" fill="none" stroke="${dialCol}" stroke-opacity="0.65" stroke-width="1.3" stroke-linejoin="round"/>
+    <circle class="g-needle" cx="${rpDotX.toFixed(1)}" cy="${rpDotY.toFixed(1)}" r="6" fill="${rpmNdl}" stroke="#FFFFFF" stroke-width="1.5" filter="url(#mkGl)"/>
     ${rpmLabels}
     ${cfg.showBars ? `
       <text x="660" y="148" fill="#E2E8F0" font-size="12" font-weight="800" text-anchor="middle">TRIP <tspan fill="#fff">${distStr} km</tspan></text>
@@ -2751,7 +2843,7 @@ function renderGaugeFrame(s) {
   const ra = -135 + Math.min(1, rpm / 6000) * 270, sa = -135 + Math.min(1, spd / maxSpd) * 270;
   stage.innerHTML = `<svg viewBox="0 0 880 370"><defs>${faceDefs}
     <radialGradient id="cBg" cx="50%" cy="50%" r="70%"><stop offset="0%" stop-color="${acc}" stop-opacity="0.22"/><stop offset="100%" stop-color="#030712"/></radialGradient>
-    <filter id="cGl"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="cGl" filterUnits="userSpaceOnUse" x="-40" y="-40" width="960" height="450"><feGaussianBlur stdDeviation="4.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   </defs><rect width="880" height="370" fill="url(#cBg)"/>
   ${cfg.showShift ? shiftStripSvg(rpm, motorOn, lowVolt, milOn, highTemp, acc) : ''}
   ${cfg.showBars ? `<rect x="336" y="74" width="208" height="218" rx="14" fill="rgba(4,12,28,0.9)" stroke="${acc}" stroke-width="1.6"/>
@@ -2762,30 +2854,41 @@ function renderGaugeFrame(s) {
   <text x="360" y="212" fill="#94A3B8" font-size="11" font-weight="700">EMME</text><text x="520" y="212" fill="#fff" font-size="14" font-weight="900" text-anchor="end">${iatTemp} °C</text>
   <text x="360" y="244" fill="#94A3B8" font-size="11" font-weight="700">AKÜ</text><text x="520" y="244" fill="${lowVolt ? '#EF4444' : '#34D399'}" font-size="14" font-weight="900" text-anchor="end">${volt.toFixed(1)} V</text>
   <text x="440" y="274" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">${hm}  •  ${outTemp}°C</text>` : ''}
-  <circle cx="${lx}" cy="${ly}" r="${R + 7}" fill="${faceFill}" stroke="${acc}" stroke-width="5" opacity="0.82" filter="url(#cGl)"/>
+  <circle cx="${lx}" cy="${ly}" r="${R + 7}" fill="${faceFill}" stroke="${acc}" stroke-width="5" opacity="0.88" filter="url(#cGl)"/>
+  ${gaugeDialOverlay(lx, ly, R + 4, face)}
   <path d="${arcPath(lx, ly, R + 1, redAngStart, redAngEnd)}" fill="none" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
-  <path d="${arcPath(lx, ly, R - 2, -135, ra)}" fill="none" stroke="${rpm >= 4000 ? '#EF4444' : ndl}" stroke-width="8" stroke-linecap="round"/>
-  ${drawTicks(lx, ly, R, 6, 30, 5, -135, 270, 4, fnt, 14, 0)}
-  ${cfg.showGear ? `<text x="${lx}" y="${ly + 14}" fill="#FFFFFF" font-size="48" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
+  <path d="${arcPath(lx, ly, R - 2, -135, ra)}" fill="none" stroke="${rpmNdl}" stroke-width="8" stroke-linecap="round"/>
+  ${drawTicks(lx, ly, R, 6, 30, 5, -135, 270, 4, fnt, 14, 0, dialCol)}
+  ${gaugeArcPointerSvg(lx, ly, R + 4, R - 22, ra, rpmNdl, 'cGl')}
+  ${cfg.showGear ? `<text x="${lx}" y="${ly + 14}" fill="${dialCol}" font-size="48" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
   <text x="${lx}" y="${ly + 38}" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">${rpm} RPM</text>
-  <circle cx="${rx}" cy="${ry}" r="${R + 7}" fill="${faceFill}" stroke="${acc}" stroke-width="5" opacity="0.82" filter="url(#cGl)"/>
+  <circle cx="${rx}" cy="${ry}" r="${R + 7}" fill="${faceFill}" stroke="${acc}" stroke-width="5" opacity="0.88" filter="url(#cGl)"/>
+  ${gaugeDialOverlay(rx, ry, R + 4, face)}
   <path d="${arcPath(rx, ry, R - 2, -135, sa)}" fill="none" stroke="${ndl}" stroke-width="8" stroke-linecap="round"/>
-  ${drawTicks(rx, ry, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0)}
-  <text x="${rx}" y="${ry + 16}" fill="#FFFFFF" font-size="48" text-anchor="middle" style="${fnt}">${spd}</text>
+  ${drawTicks(rx, ry, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0, dialCol)}
+  ${gaugeArcPointerSvg(rx, ry, R + 4, R - 22, sa, ndl, 'cGl')}
+  <text x="${rx}" y="${ry + 16}" fill="${dialCol}" font-size="48" text-anchor="middle" style="${fnt}">${spd}</text>
   <text x="${rx}" y="${ry + 38}" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">km/h</text>
   ${cfg.showBars ? `<text x="64" y="340" fill="${highTemp ? '#EF4444' : acc}" font-size="12" font-weight="800">${temp}°C</text>
   <text x="816" y="340" fill="${acc}" font-size="12" font-weight="800" text-anchor="end">TRIP ${distStr} km</text>` : ''}</svg>`;
 }
 
-const ACCENT_PALETTE = ['#22D3EE', '#EF4444', '#F97316', '#EC4899', '#FACC15', '#22C55E', '#D9B45B', '#A855F7'];
-const NEEDLE_PALETTE = ['#E0F2FE', '#FF3B30', '#FACC15', '#38BDF8', '#22C55E', '#F43F5E'];
+const ACCENT_PALETTE = ['#22D3EE', '#38BDF8', '#3B82F6', '#6366F1', '#A855F7', '#EC4899', '#F43F5E', '#EF4444', '#F97316', '#F59E0B', '#D9B45B', '#FACC15', '#22C55E', '#10B981'];
+const NEEDLE_PALETTE = ['#FF3B30', '#EF4444', '#F97316', '#F59E0B', '#FACC15', '#D9B45B', '#22C55E', '#10B981', '#22D3EE', '#38BDF8', '#6366F1', '#A855F7', '#EC4899', '#FFFFFF'];
+const DIAL_PALETTE = ['#F8FAFC', '#CBD5E1', '#E0F2FE', '#38BDF8', '#22D3EE', '#34D399', '#A3E635', '#FDE047', '#F59E0B', '#D9B45B', '#FB923C', '#FB7185', '#C084FC', '#EF4444'];
+const FACE_OPTIONS = [
+  ['carbon', '3D Karbon'], ['metal', 'Titanyum Metal'], ['glass', 'Safir Cam'], ['stealth', 'Mat Stealth'],
+  ['alcantara', 'Alcantara Süet'], ['hex', 'Petek Spor'], ['sunburst', 'Lüks Sunburst'], ['gt_stripe', 'GT Yarış']
+];
 function openGaugeCustom() { closeEngineSound(); clearTimeout(spHudTimer); document.getElementById('spCustomDrawer')?.classList.add('show'); setTxt('spCdSub', MODE_NAMES[spMode]); renderGaugeCustomControls(); }
 function closeGaugeCustom() { document.getElementById('spCustomDrawer')?.classList.remove('show'); if (spOpen && spHudOpen) resetSpeedoHudTimer(); }
 function renderGaugeCustomControls() {
-  const cfg = gaugeCfgs[spMode];
+  const cfg = Object.assign({}, GAUGE_DEFAULTS[spMode], gaugeCfgs[spMode] || {});
   document.getElementById('gcAccentRow').innerHTML = ACCENT_PALETTE.map(c => `<div class="gc-swatch${cfg.accent === c ? ' on' : ''}" style="background:${c}" onclick="setGaugeField('accent','${c}')"></div>`).join('');
   document.getElementById('gcNeedleRow').innerHTML = NEEDLE_PALETTE.map(c => `<div class="gc-swatch${cfg.needle === c ? ' on' : ''}" style="background:${c}" onclick="setGaugeField('needle','${c}')"></div>`).join('');
-  document.getElementById('gcFaceRow').innerHTML = [['carbon', 'Karbon'], ['metal', 'Metal'], ['glass', 'Cam'], ['stealth', 'Stealth']].map(([k, l]) => `<button class="chip${cfg.face === k ? ' on' : ''}" onclick="setGaugeField('face','${k}')">${l}</button>`).join('');
+  const dialRow = document.getElementById('gcDialRow');
+  if (dialRow) dialRow.innerHTML = DIAL_PALETTE.map(c => `<div class="gc-swatch${cfg.dialColor === c ? ' on' : ''}" style="background:${c}" onclick="setGaugeField('dialColor','${c}')"></div>`).join('');
+  document.getElementById('gcFaceRow').innerHTML = FACE_OPTIONS.map(([k, l]) => `<button class="chip${cfg.face === k ? ' on' : ''}" onclick="setGaugeField('face','${k}')">${l}</button>`).join('');
   document.getElementById('gcMaxRow').innerHTML = [180, 220, 240, 260].map(v => `<button class="chip${cfg.maxSpd === v ? ' on' : ''}" onclick="setGaugeField('maxSpd',${v})">${v}</button>`).join('');
   document.getElementById('gcFontRow').innerHTML = [['italic', 'İtalik'], ['tech', 'Tekno'], ['clean', 'Sade']].map(([k, l]) => `<button class="chip${cfg.font === k ? ' on' : ''}" onclick="setGaugeField('font','${k}')">${l}</button>`).join('');
   document.getElementById('gcTogGear')?.classList.toggle('on', !!cfg.showGear);

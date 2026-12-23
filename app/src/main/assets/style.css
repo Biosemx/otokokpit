@@ -285,13 +285,20 @@ body.is-phone #btnSpeedoHdr { display:none !important; }
 .sp-cd-body { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:14px; padding:12px 0; }
 .gc-group { display:flex; flex-direction:column; gap:7px; }
 .gc-lbl { font-size:11.5px; font-weight:800; color:var(--muted); text-transform:uppercase; }
-.gc-swatches { display:flex; gap:8px; flex-wrap:wrap; }
-.gc-swatch { width:30px; height:30px; border-radius:50%; border:2px solid rgba(255,255,255,0.2); cursor:pointer; }
-.gc-swatch.on { border-color:#fff; transform:scale(1.12); box-shadow:0 0 12px rgba(255,255,255,0.45); }
-.gc-chips { display:flex; gap:7px; flex-wrap:wrap; }
+.gc-swatches { display:grid; grid-template-columns:repeat(7, 1fr); gap:8px; justify-items:center; }
+.gc-swatch { width:28px; height:28px; border-radius:50%; border:2px solid rgba(255,255,255,0.22); cursor:pointer; transition:transform 0.14s, box-shadow 0.16s, border-color 0.16s; }
+.gc-swatch:active { transform:scale(0.9); }
+.gc-swatch.on { border-color:#fff; transform:scale(1.15); box-shadow:0 0 0 2px rgba(255,255,255,0.35), 0 0 12px rgba(255,255,255,0.5); }
+.gc-chips { display:flex; gap:6px; flex-wrap:wrap; }
 .gc-tog-row { display:flex; align-items:center; justify-content:space-between; font-size:13px; font-weight:700; padding:4px 0; }
 .sp-cd-foot { display:flex; gap:8px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.08); }
 .sp-cd-foot button { flex:1; }
+.sp-trip-btn { display:inline-flex; align-items:center; justify-content:center; gap:5px; background:linear-gradient(145deg, rgba(28,38,58,0.92), rgba(14,19,32,0.96)); border:1px solid rgba(217,180,91,0.42); color:#FDE68A; box-shadow:inset 0 1px 0 rgba(255,255,255,0.09); transition:transform 0.14s, border-color 0.2s, box-shadow 0.2s; }
+.sp-trip-btn svg { width:14px; height:14px; display:block; flex-shrink:0; }
+.sp-trip-btn:hover { border-color:var(--accent); box-shadow:0 0 12px var(--accent-glow); }
+.sp-trip-btn:active { transform:scale(0.94); }
+.sp-trip-btn.spinning svg { animation:kralSpin 0.65s ease-out 1; }
+@media (max-width: 680px) { .sp-trip-lbl { display:none; } }
 
 @media (max-width:960px) {
   #leftDock { width:204px; padding:10px; }
