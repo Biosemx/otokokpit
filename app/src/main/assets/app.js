@@ -3,30 +3,30 @@ const EQ_FREQ = ['31', '62', '125', '250', '500', '1K', '2K', '4K', '8K', '16K']
 const DEFAULT_HIDDEN = ['media', 'mirror', 'phone_apps', 'netflix', 'prime', 'disney', 'tabii', 'exxen', 'gain', 'spotify'];
 
 const DASH_DEFS = [
-  { id: 'getz', ico: '🚗', lbl: 'Getz', sub: 'OBD2, test ve arıza sil', tint: 'rgba(16, 85, 62, 0.52)', icoBg: 'rgba(16, 185, 129, 0.25)' },
-  { id: 'tv', ico: '📺', lbl: 'TV', sub: 'Canlı TV ve IPTV', tint: 'rgba(110, 82, 28, 0.48)', icoBg: 'rgba(217, 180, 91, 0.24)' },
-  { id: 'yt', ico: '▶️', lbl: 'YouTube', sub: 'Kişisel m.youtube.com', tint: 'rgba(120, 28, 32, 0.50)', icoBg: 'rgba(239, 68, 68, 0.26)' },
-  { id: 'ytm', ico: '🎵', lbl: 'YT Müzik', sub: 'Kişisel music.youtube.com', tint: 'rgba(122, 62, 18, 0.50)', icoBg: 'rgba(249, 115, 22, 0.24)' },
-  { id: 'radio', ico: '📻', lbl: 'Radyo', sub: 'İnternet Radyoları', tint: 'rgba(18, 86, 78, 0.52)', icoBg: 'rgba(20, 184, 166, 0.24)' },
-  { id: 'media', ico: '🎬', lbl: 'Medya', sub: 'Telefondaki video ve müzikler', tint: 'rgba(72, 42, 120, 0.50)', icoBg: 'rgba(139, 92, 246, 0.24)' },
-  { id: 'web', ico: '🌐', lbl: 'Web', sub: 'Tarayıcı ve Medya', tint: 'rgba(20, 68, 120, 0.50)', icoBg: 'rgba(59, 130, 246, 0.24)' },
-  { id: 'tod', ico: '⚽', lbl: 'TOD', sub: 'todtv.com.tr', tint: 'rgba(16, 72, 54, 0.55)', icoBg: 'transparent' },
-  { id: 'nav', ico: '🧭', lbl: 'Yol Tarifi', sub: 'Ev, iş ve kayıtlı yerler', tint: 'rgba(24, 82, 52, 0.50)', icoBg: 'rgba(34, 197, 94, 0.22)' },
-  { id: 'park', ico: '🅿️', lbl: 'Arabam nerede?', sub: 'Park yeri kaydı & rota', tint: 'rgba(24, 72, 68, 0.50)', icoBg: 'rgba(16, 185, 129, 0.22)' },
-  { id: 'fav', ico: '❤️', lbl: 'Favoriler', sub: 'Kayıtlı kanal & şarkılar', tint: 'rgba(105, 28, 56, 0.48)', icoBg: 'rgba(244, 63, 94, 0.22)' },
-  { id: 'short', ico: '⚡', lbl: 'Kısayollar', sub: 'Özel web bağlantıları', tint: 'rgba(92, 74, 24, 0.48)', icoBg: 'rgba(245, 158, 11, 0.22)' },
-  { id: 'sync', ico: '🔗', lbl: 'Canlı Senkronizasyon', sub: 'AA & Telefon bağlantısı', tint: 'rgba(14, 74, 92, 0.52)', icoBg: 'rgba(56, 189, 248, 0.24)' },
-  { id: 'settings', ico: '⚙️', lbl: 'Ayarlar', sub: 'Kokpit & sistem', tint: 'rgba(42, 52, 72, 0.52)', icoBg: 'rgba(148, 163, 184, 0.20)' },
-  { id: 'eq', ico: '🎛️', lbl: 'Ekolayzır', sub: '10 bant ses & bas', tint: 'rgba(64, 46, 112, 0.50)', icoBg: 'rgba(168, 85, 247, 0.22)' },
-  { id: 'mirror', ico: '🪞', lbl: 'Ekran Yansıtma', sub: 'Mirror Modu', tint: 'rgba(30, 60, 96, 0.48)', icoBg: 'rgba(56, 189, 248, 0.22)' },
-  { id: 'phone_apps', ico: '📱', lbl: 'Telefon Uygulamaları', sub: 'Uygulamalar', tint: 'rgba(45, 65, 85, 0.48)', icoBg: 'rgba(148, 163, 184, 0.22)' },
-  { id: 'netflix', ico: '🎞️', lbl: 'Netflix', sub: 'netflix.com', tint: 'rgba(130, 18, 24, 0.55)', icoBg: 'rgba(229, 9, 20, 0.28)' },
-  { id: 'prime', ico: '📦', lbl: 'Prime Video', sub: 'primevideo.com', tint: 'rgba(12, 74, 116, 0.55)', icoBg: 'rgba(0, 168, 225, 0.26)' },
-  { id: 'disney', ico: '✨', lbl: 'Disney+', sub: 'disneyplus.com', tint: 'rgba(18, 46, 110, 0.55)', icoBg: 'rgba(59, 130, 246, 0.26)' },
-  { id: 'tabii', ico: '📡', lbl: 'tabii', sub: 'tabii.com', tint: 'rgba(16, 92, 68, 0.52)', icoBg: 'rgba(16, 185, 129, 0.26)' },
-  { id: 'exxen', ico: '🟡', lbl: 'Exxen', sub: 'exxen.com', tint: 'rgba(116, 86, 16, 0.52)', icoBg: 'rgba(250, 204, 21, 0.24)' },
-  { id: 'gain', ico: '🔺', lbl: 'GAİN', sub: 'gain.tv', tint: 'rgba(98, 24, 48, 0.52)', icoBg: 'rgba(244, 63, 94, 0.25)' },
-  { id: 'spotify', ico: '🎧', lbl: 'Spotify', sub: 'open.spotify.com', tint: 'rgba(18, 96, 48, 0.55)', icoBg: 'rgba(30, 215, 96, 0.25)' }
+  { id: 'getz', ico: '🚗', lbl: 'Getz', sub: 'OBD2, test ve arıza sil', tint: 'rgba(16, 185, 129, 0.16)', edge: '#10B981', icoBg: 'rgba(16, 185, 129, 0.24)' },
+  { id: 'tv', ico: '📺', lbl: 'TV', sub: 'Canlı TV ve IPTV', tint: 'rgba(226, 196, 122, 0.15)', edge: '#E2C47A', icoBg: 'rgba(226, 196, 122, 0.22)' },
+  { id: 'yt', ico: '▶️', lbl: 'YouTube', sub: 'Kişisel m.youtube.com', tint: 'rgba(239, 68, 68, 0.18)', edge: '#EF4444', icoBg: 'rgba(239, 68, 68, 0.24)' },
+  { id: 'ytm', ico: '🎵', lbl: 'YT Müzik', sub: 'Kişisel music.youtube.com', tint: 'rgba(249, 115, 22, 0.17)', edge: '#F97316', icoBg: 'rgba(249, 115, 22, 0.24)' },
+  { id: 'radio', ico: '📻', lbl: 'Radyo', sub: 'İnternet Radyoları', tint: 'rgba(20, 184, 166, 0.16)', edge: '#14B8A6', icoBg: 'rgba(20, 184, 166, 0.22)' },
+  { id: 'media', ico: '🎬', lbl: 'Medya', sub: 'Telefondaki video ve müzikler', tint: 'rgba(139, 92, 246, 0.16)', edge: '#8B5CF6', icoBg: 'rgba(139, 92, 246, 0.22)' },
+  { id: 'web', ico: '🌐', lbl: 'Web', sub: 'Tarayıcı ve Medya', tint: 'rgba(59, 130, 246, 0.17)', edge: '#3B82F6', icoBg: 'rgba(59, 130, 246, 0.24)' },
+  { id: 'tod', ico: '⚽', lbl: 'TOD', sub: 'todtv.com.tr', tint: 'rgba(254, 188, 17, 0.18)', edge: '#FEBC11', icoBg: 'rgba(0,0,0,0.42)' },
+  { id: 'nav', ico: '🧭', lbl: 'Yol Tarifi', sub: 'Ev, iş ve kayıtlı yerler', tint: 'rgba(34, 197, 94, 0.16)', edge: '#22C55E', icoBg: 'rgba(34, 197, 94, 0.22)' },
+  { id: 'park', ico: '🅿️', lbl: 'Arabam nerede?', sub: 'Park yeri kaydı & rota', tint: 'rgba(14, 165, 233, 0.16)', edge: '#0EA5E9', icoBg: 'rgba(14, 165, 233, 0.22)' },
+  { id: 'fav', ico: '❤️', lbl: 'Favoriler', sub: 'Kayıtlı kanal & şarkılar', tint: 'rgba(244, 63, 94, 0.17)', edge: '#F43F5E', icoBg: 'rgba(244, 63, 94, 0.22)' },
+  { id: 'short', ico: '⚡', lbl: 'Kısayollar', sub: 'Özel web bağlantıları', tint: 'rgba(245, 158, 11, 0.16)', edge: '#F59E0B', icoBg: 'rgba(245, 158, 11, 0.22)' },
+  { id: 'sync', ico: '🔗', lbl: 'Canlı Senkronizasyon', sub: 'AA & Telefon bağlantısı', tint: 'rgba(56, 189, 248, 0.17)', edge: '#38BDF8', icoBg: 'rgba(56, 189, 248, 0.24)' },
+  { id: 'settings', ico: '⚙️', lbl: 'Ayarlar', sub: 'Kokpit & sistem', tint: 'rgba(148, 163, 184, 0.16)', edge: '#CBD5E1', icoBg: 'rgba(148, 163, 184, 0.20)' },
+  { id: 'eq', ico: '🎛️', lbl: 'Ekolayzır', sub: '10 bant ses & bas', tint: 'rgba(168, 85, 247, 0.17)', edge: '#A855F7', icoBg: 'rgba(168, 85, 247, 0.22)' },
+  { id: 'mirror', ico: '🪞', lbl: 'Ekran Yansıtma', sub: 'Mirror Modu', tint: 'rgba(56, 189, 248, 0.15)', edge: '#38BDF8', icoBg: 'rgba(56, 189, 248, 0.22)' },
+  { id: 'phone_apps', ico: '📱', lbl: 'Telefon Uygulamaları', sub: 'Uygulamalar', tint: 'rgba(148, 163, 184, 0.15)', edge: '#94A3B8', icoBg: 'rgba(148, 163, 184, 0.22)' },
+  { id: 'netflix', ico: '🎞️', lbl: 'Netflix', sub: 'netflix.com', tint: 'rgba(229, 9, 20, 0.20)', edge: '#E50914', icoBg: 'rgba(229, 9, 20, 0.26)' },
+  { id: 'prime', ico: '📦', lbl: 'Prime Video', sub: 'primevideo.com', tint: 'rgba(0, 168, 225, 0.20)', edge: '#00A8E1', icoBg: 'rgba(0, 168, 225, 0.26)' },
+  { id: 'disney', ico: '✨', lbl: 'Disney+', sub: 'disneyplus.com', tint: 'rgba(59, 130, 246, 0.20)', edge: '#3B82F6', icoBg: 'rgba(59, 130, 246, 0.26)' },
+  { id: 'tabii', ico: '📡', lbl: 'tabii', sub: 'tabii.com', tint: 'rgba(16, 185, 129, 0.18)', edge: '#10B981', icoBg: 'rgba(16, 185, 129, 0.24)' },
+  { id: 'exxen', ico: '🟡', lbl: 'Exxen', sub: 'exxen.com', tint: 'rgba(250, 204, 21, 0.18)', edge: '#FACC15', icoBg: 'rgba(250, 204, 21, 0.24)' },
+  { id: 'gain', ico: '🔺', lbl: 'GAİN', sub: 'gain.tv', tint: 'rgba(244, 63, 94, 0.18)', edge: '#F43F5E', icoBg: 'rgba(244, 63, 94, 0.24)' },
+  { id: 'spotify', ico: '🎧', lbl: 'Spotify', sub: 'open.spotify.com', tint: 'rgba(30, 215, 96, 0.19)', edge: '#1ED760', icoBg: 'rgba(30, 215, 96, 0.24)' }
 ];
 
 const PLATFORM_URLS = {
@@ -217,7 +217,10 @@ function getEffectiveMediaInfo(s) {
   };
 }
 
+let _extBgHoldUntil = 0;
+
 window.onExtBgMedia = function (info) {
+  const now = Date.now();
   const prevPlaying = !!(extBgMedia && extBgMedia.playing);
   if (info && info.active) {
     extBgMedia = {
@@ -229,7 +232,10 @@ window.onExtBgMedia = function (info) {
       url: info.url || '',
       art: info.art || ''
     };
-    if (extBgMedia.playing && !prevPlaying && (Date.now() - _extBgActiveStopGuard > 1500)) {
+    if (extBgMedia.playing) {
+      _extBgHoldUntil = Math.max(_extBgHoldUntil, now + 2200);
+    }
+    if (extBgMedia.playing && !prevPlaying && (now - _extBgActiveStopGuard > 1500)) {
       if (activeVideoSource) closeActiveVideo(false);
       if (st.radioPlaying || (st.activeMediaType && st.activeMediaType !== 'none')) {
         st.radioPlaying = false;
@@ -238,6 +244,9 @@ window.onExtBgMedia = function (info) {
       }
     }
   } else {
+    if (extBgMedia && extBgMedia.active && now < _extBgHoldUntil) {
+      return;
+    }
     extBgMedia = { active: false };
   }
   syncVideoPlayUi();
@@ -935,7 +944,7 @@ function renderHome() {
       : (id === 'sync'
           ? `<span id="dcDot_sync" class="dc-live-dot${syncMeta.cls ? ' ' + syncMeta.cls : ''}"></span>`
           : '<span class="dc-go">›</span>');
-    return `<div class="dash-card${isHidden ? ' passive' : ''}${id === 'tod' ? ' tod-card' : ''}" data-card-id="${id}" style="--dc-tint:${d.tint};--dc-ico-bg:${d.icoBg}" role="button" tabindex="0" onclick="onDashCardClick('${id}')"><div class="dc-top"><div class="dc-ico">${id === 'tod' ? '<span class="tod-txt">TOD</span>' : d.ico}</div>${rightTop}</div><div class="dc-bot"><div class="dc-lbl">${esc(d.lbl)}</div><div class="dc-sub"${id === 'sync' ? ' id="dcSub_sync"' : ''}>${esc(sub)}</div></div><div class="dc-wm">${id === 'tod' ? '' : d.ico}</div></div>`;
+    return `<div class="dash-card${isHidden ? ' passive' : ''}${id === 'tod' ? ' tod-card' : ''}" data-card-id="${id}" style="--dc-glow:${d.tint};--dc-edge:${d.edge || 'var(--accent)'};--dc-ico-bg:${d.icoBg}" role="button" tabindex="0" onclick="onDashCardClick('${id}')"><div class="dc-top"><div class="dc-ico">${id === 'tod' ? '<img src="/tod-logo.png" alt="TOD" class="tod-logo-img">' : d.ico}</div>${rightTop}</div><div class="dc-bot"><div class="dc-lbl">${esc(d.lbl)}</div><div class="dc-sub"${id === 'sync' ? ' id="dcSub_sync"' : ''}>${esc(sub)}</div></div><div class="dc-wm">${id === 'tod' ? '' : d.ico}</div></div>`;
   }).join('');
   box.innerHTML = `${banner}<div id="dashGrid" class="dash-grid${dashEditMode ? ' editing' : ''}">${cards}</div>`;
   initDashLongPressAndDrag();
@@ -1454,6 +1463,7 @@ function attachActiveVideoToCurrentSlot() {
 function stopExtIfActive() {
   if (extBgMedia && extBgMedia.active) {
     _extBgActiveStopGuard = Date.now();
+    _extBgHoldUntil = 0;
     extBgMedia = { active: false };
     try { window.AndroidHost?.stopExtBgMedia?.(); } catch (e) {}
   }
@@ -2343,6 +2353,7 @@ function mediaToggle() {
   }
   const mi = getEffectiveMediaInfo(st);
   if (mi.source === 'ext' && window.AndroidHost?.extMediaControl) {
+    _extBgHoldUntil = Date.now() + 2800;
     extBgMedia.playing = !extBgMedia.playing;
     window.AndroidHost.extMediaControl('toggle');
     syncVideoPlayUi();
@@ -2353,7 +2364,9 @@ function mediaToggle() {
 function mediaSkip(dir) {
   const mi = getEffectiveMediaInfo(st);
   if (mi.source === 'ext' && window.AndroidHost?.extMediaControl) {
+    _extBgHoldUntil = Date.now() + 5500;
     window.AndroidHost.extMediaControl(dir > 0 ? 'next' : 'prev');
+    syncVideoPlayUi();
     return;
   }
   if ((activeVideoSource?.type === 'tv' || st.activeMediaType === 'tv') && tvChannelsCache.length) {

@@ -596,9 +596,15 @@ class MainActivity : Activity() {
                 return true
             }
 
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                injectExtEarlyHook()
+            }
+
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 handleExternalUrlChange(url)
+                injectExtEarlyHook()
                 injectExtBackgroundAndTelemetry()
             }
 
@@ -606,8 +612,35 @@ class MainActivity : Activity() {
                 super.onPageFinished(view, url)
                 try { CookieManager.getInstance().flush() } catch (_: Exception) {}
                 handleExternalUrlChange(url)
+                injectExtEarlyHook()
                 injectExtBackgroundAndTelemetry()
             }
+        }
+    }
+
+    private fun injectExtEarlyHook() {
+        if (isDestroyedFlag || !::extWebView.isInitialized) return
+        val js = """
+            (function(){
+              try {
+                if (window.__kralMsHooked) return;
+                window.__kralMsHooked = true;
+                window.__kralMsHandlers = window.__kralMsHandlers || {};
+                if (navigator.mediaSession && typeof navigator.mediaSession.setActionHandler === 'function') {
+                  var orig = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+                  navigator.mediaSession.setActionHandler = function(action, handler) {
+                    try {
+                      if (typeof handler === 'function') window.__kralMsHandlers[action] = handler;
+                      else delete window.__kralMsHandlers[action];
+                    } catch(e){}
+                    return orig(action, handler);
+                  };
+                }
+              } catch(e){}
+            })();
+        """.trimIndent()
+        mainHandler.post {
+            try { extWebView.evaluateJavascript(js, null) } catch (_: Exception) {}
         }
     }
 
@@ -654,46 +687,62 @@ class MainActivity : Activity() {
                   window.addEventListener('beforeunload', function(ev){ try{ delete ev.returnValue; }catch(e){} }, true);
                 }
                 if (!window.__kralExtMon) {
+                  window.__kralExtKeepUntil = 0;
+                  window.__kralLastGood = null;
                   window.__kralExtMon = setInterval(function(){
                     try {
+                      var now = Date.now();
                       var h = (location.hostname || '').toLowerCase();
                       var p = location.pathname || '';
                       var isYtm = h.indexOf('music.youtube.com') >= 0;
                       var isYt = !isYtm && (h.indexOf('youtube.com') >= 0 || h.indexOf('youtu.be') >= 0);
                       var isSp = h.indexOf('spotify.com') >= 0;
+                      var isMediaSite = isYtm || isYt || isSp;
                       var els = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
                       var activeEl = els.find(function(e){ return !e.paused && !e.ended && (e.currentSrc || e.readyState >= 2); })
                                   || els.find(function(e){ return !!(e.currentSrc || e.src) && e.readyState >= 1; })
                                   || null;
                       var md = (navigator.mediaSession && navigator.mediaSession.metadata) || null;
-                      var title = (md && md.title) ? md.title : '';
-                      var sub = (md && md.artist) ? md.artist : ((md && md.album) ? md.album : '');
+                      var title = (md && md.title) ? String(md.title).trim() : '';
+                      var sub = (md && md.artist) ? String(md.artist).trim() : ((md && md.album) ? String(md.album).trim() : '');
                       var art = (md && md.artwork && md.artwork.length) ? (md.artwork[md.artwork.length - 1].src || '') : '';
                       if (!title) {
                         var t = String(document.title || '').replace(/\s*[-–|•]\s*(YouTube Music|YouTube|Spotify)\s*$/i, '').trim();
-                        if (t && !/^(YouTube Music|YouTube|Spotify|about:blank)$/i.test(t)) title = t;
+                        if (t && !/^(YouTube Music|YouTube|Spotify|about:blank|loading\.\.\.)$/i.test(t)) title = t;
                       }
                       var playing = !!(activeEl && !activeEl.paused && !activeEl.ended);
                       if (!playing && navigator.mediaSession && navigator.mediaSession.playbackState === 'playing') playing = true;
+                      if (playing && isMediaSite) {
+                        window.__kralExtKeepUntil = now + 3500;
+                      }
+                      var inGrace = isMediaSite && now < (window.__kralExtKeepUntil || 0);
                       var onWatch = p.indexOf('/watch') >= 0 || p.indexOf('/shorts/') >= 0 || p.indexOf('/live/') >= 0 || !!activeEl;
-                      var active = !!(h && h !== '' && location.href !== 'about:blank' && (playing || (onWatch && title)));
+                      var active = !!(h && h !== '' && location.href !== 'about:blank' && (playing || (onWatch && title) || inGrace));
                       var type = isYtm ? 'ytm' : (isYt ? 'yt' : (isSp ? 'spotify' : 'web'));
                       if (!sub) sub = isYtm ? 'YouTube Music' : (isYt ? 'YouTube' : (isSp ? 'Spotify' : h));
-                      var payload = JSON.stringify({
+                      if (title) {
+                        window.__kralLastGood = { title: title, sub: sub, art: art, type: type };
+                      } else if (inGrace && window.__kralLastGood) {
+                        title = window.__kralLastGood.title;
+                        sub = window.__kralLastGood.sub;
+                        art = window.__kralLastGood.art || art;
+                      }
+                      var payloadObj = {
                         active: active,
                         type: type,
                         title: title || (isYtm ? 'YouTube Music' : (isYt ? 'YouTube' : h)),
                         sub: sub,
-                        playing: playing,
+                        playing: playing || (inGrace && !activeEl),
                         url: location.href,
                         art: art
-                      });
+                      };
+                      var payload = JSON.stringify(payloadObj);
                       if (window.__kralLastPayload !== payload) {
                         window.__kralLastPayload = payload;
                         if (window.AndroidExt && window.AndroidExt.reportMedia) window.AndroidExt.reportMedia(payload);
                       }
                     } catch(e){}
-                  }, 800);
+                  }, 600);
                 }
               } catch(e){}
             })();
@@ -767,7 +816,7 @@ class MainActivity : Activity() {
             extWebView.visibility = View.INVISIBLE
             try {
                 extWebView.evaluateJavascript(
-                    "(function(){try{document.querySelectorAll('video,audio').forEach(function(el){el.pause();});window.__kralLastPayload='';}catch(e){}})();",
+                    "(function(){try{window.__kralExtKeepUntil=0;window.__kralLastGood=null;document.querySelectorAll('video,audio').forEach(function(el){el.pause();});window.__kralLastPayload='';}catch(e){}})();",
                     null
                 )
                 extWebView.loadUrl("about:blank")
@@ -797,37 +846,65 @@ class MainActivity : Activity() {
                 val js = """
                     (function(){
                       try {
-                        var btn = document.querySelector('#play-pause-button, .play-pause-button, button[aria-label*="Duraklat" i], button[aria-label*="Oynat" i], button[aria-label*="Pause" i], button[aria-label*="Play" i]');
+                        window.__kralExtKeepUntil = Date.now() + 3500;
                         var v = document.querySelector('video,audio');
+                        var ms = window.__kralMsHandlers || {};
                         if (v && (v.currentSrc || v.readyState >= 1)) {
-                          if (v.paused) v.play().catch(function(){ if(btn) btn.click(); });
-                          else v.pause();
-                        } else if (btn) {
-                          btn.click();
+                          if (v.paused) {
+                            if (typeof ms.play === 'function') { try { ms.play(); return; } catch(e){} }
+                            v.play().catch(function(){});
+                          } else {
+                            if (typeof ms.pause === 'function') { try { ms.pause(); return; } catch(e){} }
+                            v.pause();
+                          }
+                          return;
                         }
-                      } catch(e){}
-                    })();
-                """.trimIndent()
-                mainHandler.post { try { extWebView.evaluateJavascript(js, null) } catch (_: Exception) {} }
-            }
-            "next" -> {
-                val js = """
-                    (function(){
-                      try {
-                        var btn = document.querySelector('.next-button, button[aria-label*="Sonraki" i], button[aria-label*="Next" i], .ytp-next-button');
+                        var btn = document.querySelector('#play-pause-button, .play-pause-button, button[aria-label*="Duraklat" i], button[aria-label*="Oynat" i], button[aria-label*="Pause" i], button[aria-label*="Play" i]');
                         if (btn) btn.click();
                       } catch(e){}
                     })();
                 """.trimIndent()
                 mainHandler.post { try { extWebView.evaluateJavascript(js, null) } catch (_: Exception) {} }
             }
-            "prev" -> {
+            "next", "prev" -> {
+                val isNext = cmd == "next"
+                val msKey = if (isNext) "nexttrack" else "previoustrack"
+                val playerMethod = if (isNext) "nextVideo" else "previousVideo"
+                val btnSel = if (isNext) {
+                    "ytmusic-player-bar tp-yt-paper-icon-button.next-button, ytmusic-player-bar .next-button, .next-button, .ytp-next-button, button[aria-label*=\"Sonraki\" i], button[aria-label*=\"Next\" i]"
+                } else {
+                    "ytmusic-player-bar tp-yt-paper-icon-button.previous-button, ytmusic-player-bar .previous-button, .previous-button, .ytp-prev-button, button[aria-label*=\"Önceki\" i], button[aria-label*=\"Previous\" i]"
+                }
+                val keyChar = if (isNext) "N" else "P"
+                val keyCode = if (isNext) 78 else 80
                 val js = """
                     (function(){
                       try {
-                        var btn = document.querySelector('.previous-button, button[aria-label*="Önceki" i], button[aria-label*="Previous" i], .ytp-prev-button');
-                        if (btn) btn.click();
-                      } catch(e){}
+                        window.__kralExtKeepUntil = Date.now() + 5500;
+                        var ms = window.__kralMsHandlers || {};
+                        if (typeof ms['$msKey'] === 'function') {
+                          ms['$msKey']({ action: '$msKey' });
+                          return 'ms';
+                        }
+                        var pb = document.querySelector('ytmusic-player-bar');
+                        if (pb && pb.playerApi && typeof pb.playerApi.$playerMethod === 'function') {
+                          pb.playerApi.$playerMethod();
+                          return 'pb_api';
+                        }
+                        var mp = document.getElementById('movie_player');
+                        if (mp && typeof mp.$playerMethod === 'function') {
+                          mp.$playerMethod();
+                          return 'mp_api';
+                        }
+                        var btn = document.querySelector('$btnSel');
+                        if (btn && !btn.disabled) {
+                          btn.click();
+                          return 'btn';
+                        }
+                        var app = document.querySelector('ytmusic-app') || document;
+                        app.dispatchEvent(new KeyboardEvent('keydown', { key: '$keyChar', code: 'Key$keyChar', keyCode: $keyCode, which: $keyCode, shiftKey: true, bubbles: true }));
+                        return 'key';
+                      } catch(e){ return 'err'; }
                     })();
                 """.trimIndent()
                 mainHandler.post { try { extWebView.evaluateJavascript(js, null) } catch (_: Exception) {} }

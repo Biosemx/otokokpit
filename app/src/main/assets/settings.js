@@ -1,7 +1,8 @@
-/* ============ KRAL • GÜNCEL MOLA 6.11 DÜZENİ TÜM AYARLAR ============ */
+/* ============ KRAL SIGNATURE COCKPIT • AYARLAR & TEMA STÜDYOSU ============ */
 const SET_TITLES = {
   menu: 'Ayarlar',
   ui: 'Görünüm',
+  bg_studio: 'Arka Plan, Desen & Renk',
   drive: 'Sürüş uyarıları',
   ai: 'Asistan',
   media: 'Ses ve video',
@@ -47,7 +48,7 @@ const SET_TITLES = {
 
 const SET_PARENTS = {
   ui: 'menu', drive: 'menu', ai: 'menu', media: 'menu', home_cfg: 'menu', yt_cfg: 'menu', system: 'menu', repair_root: 'menu',
-  ch_size: 'ui', aa: 'ui',
+  bg_studio: 'ui', ch_size: 'ui', aa: 'ui',
   nav_park: 'drive',
   ai_llm: 'ai', ai_voice_pkg: 'ai', ai_keys: 'ai', ai_greet: 'ai',
   eq: 'media', pb_ctrl: 'media', media_eng: 'media', vid_cfg: 'media',
@@ -80,7 +81,199 @@ const KEY_DEFS = [
 const KEY_ACTIONS = ['Hiçbiri', 'Oynat durdur', 'Oynamak', 'Duraklat', 'Durmak', 'Sonrakini çal', 'Öncekini oynat', 'İleri sar', 'Geri sarma', 'Sesi aç', 'Sesi kıs', 'Ses kontrolünü etkinleştir', 'Menü', 'Kontrol paneli menüsü', 'Geri dön veya çık', 'Çıkış'];
 const LANG_LIST = ['Türkçe', 'Almanca', 'Arapça', 'Fransızca', 'Hırvatça', 'Japonca', 'Khmer dili', 'Korece', 'Lehçe', 'Portekizce', 'Rumence', 'Rusça', 'VI', 'Çince (Tayvan)', 'İngilizce', 'İspanyolca', 'İtalyanca'];
 const THEME_LIST = ['Klasik', 'Kaydırmalı', 'Kokpit'];
-const PATTERN_LIST = [['gold', 'Altın (varsayılan)'], ['ice', 'Buz Mavisi • Hız çizgisi'], ['silver', 'Gümüş • Kapitone'], ['coral', 'Mercan • Puantiye'], ['red', 'Kırmızı • Lastik izi'], ['orange', 'Turuncu • Karbon örgü']];
+const PATTERN_LIST = [
+  ['obsidian', 'Obsidyen Aura', 'Altın & safir ufuk', 'radial-gradient(circle at 20% 0%,rgba(226,196,122,0.34),transparent 60%),radial-gradient(circle at 85% 100%,rgba(56,112,210,0.30),transparent 60%),#06080D'],
+  ['carbon', 'Forged Karbon', 'Titanyum dokuma', 'linear-gradient(27deg,#181d28 5px,transparent 5px),linear-gradient(207deg,#1f2533 5px,transparent 5px),#0B0E14'],
+  ['alcantara', 'Alcantara Mikro', 'Mat süet & bronz', 'radial-gradient(circle at 50% 0%,rgba(212,165,116,0.32),transparent 65%),#0C0A09'],
+  ['topo', 'Topoğrafya', 'Lüks kontur hatlar', 'repeating-radial-gradient(circle at 20% 80%,rgba(56,189,248,0.22) 0 1px,transparent 1px 14px),#060B12'],
+  ['gt_mesh', 'GT Izgara', 'Petek mikro desen', 'linear-gradient(30deg,rgba(34,211,238,0.16) 12%,transparent 12.5%,transparent 87%,rgba(34,211,238,0.16) 87.5%),#060A10'],
+  ['aurora', 'Kuzey Işığı', 'Zümrüt & safir', 'radial-gradient(circle at 20% 10%,rgba(16,185,129,0.40),transparent 60%),radial-gradient(circle at 80% 90%,rgba(139,92,246,0.28),transparent 60%),#050A0C'],
+  ['amber_dusk', 'Gece Sürüşü', 'Kehribar & duman', 'radial-gradient(circle at 85% 15%,rgba(234,88,12,0.38),transparent 62%),#0C0706'],
+  ['champagne', 'Şampanya İpek', 'İnce altın ışıltı', 'radial-gradient(circle at 50% 0%,rgba(243,217,153,0.30),transparent 62%),repeating-linear-gradient(135deg,rgba(255,255,255,0.06) 0 1px,transparent 1px 10px),#0A0A0C']
+];
+const SOLID_COLOR_LIST = [
+  ['solid_oled', 'OLED Siyah', '#000000'],
+  ['solid_slate', 'Gece Arduvaz', '#0B1018'],
+  ['solid_navy', 'Derin Lacivert', '#07101E'],
+  ['solid_graphite', 'Grafit', '#12151B'],
+  ['solid_racing', 'Yarış Yeşili', '#061411'],
+  ['solid_bordeaux', 'Bordo Gece', '#16080C'],
+  ['solid_espresso', 'Espresso', '#130E0A']
+];
+const WALLPAPER_PRESETS = [
+  { id: 'obsidian_gt', name: 'Obsidyen GT', url: '/wallpapers/obsidian_gt.jpg' },
+  { id: 'forged_carbon', name: 'Forged Karbon', url: '/wallpapers/forged_carbon.jpg' },
+  { id: 'night_highway', name: 'Gece Otobanı', url: '/wallpapers/night_highway.jpg' },
+  { id: 'aurora_fjord', name: 'Kuzey Işığı', url: '/wallpapers/aurora_fjord.jpg' },
+  { id: 'midnight_silk', name: 'Siyah İpek', url: '/wallpapers/midnight_silk.jpg' },
+  { id: 'alcantara', name: 'Alcantara', url: '/wallpapers/alcantara.jpg' },
+  { id: 'midnight_rain', name: 'Yağmurlu Gece', url: '/wallpapers/midnight_rain.jpg' },
+  { id: 'emerald_mist', name: 'Zümrüt Vadi', url: '/wallpapers/emerald_mist.jpg' }
+];
+
+const KRAL_WP_DB = 'kral_wp_db';
+const KRAL_WP_STORE = 'wallpapers';
+let _wpDbPromise = null;
+let _customWpCache = null;
+
+function openWpDb() {
+  if (_wpDbPromise) return _wpDbPromise;
+  _wpDbPromise = new Promise((resolve) => {
+    try {
+      if (!window.indexedDB) { resolve(null); return; }
+      const req = indexedDB.open(KRAL_WP_DB, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(KRAL_WP_STORE)) db.createObjectStore(KRAL_WP_STORE, { keyPath: 'id' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+  return _wpDbPromise;
+}
+
+async function listCustomWallpapers() {
+  const db = await openWpDb();
+  if (!db) {
+    try { return JSON.parse(localStorage.getItem('kral_custom_wps') || '[]'); } catch (e) { return []; }
+  }
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(KRAL_WP_STORE, 'readonly');
+      const req = tx.objectStore(KRAL_WP_STORE).getAll();
+      req.onsuccess = () => {
+        const list = (req.result || []).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+        _customWpCache = list;
+        resolve(list);
+      };
+      req.onerror = () => resolve([]);
+    } catch (e) { resolve([]); }
+  });
+}
+
+async function saveCustomWallpaperObj(item) {
+  const db = await openWpDb();
+  if (!db) {
+    const arr = await listCustomWallpapers();
+    arr.unshift(item);
+    try { localStorage.setItem('kral_custom_wps', JSON.stringify(arr.slice(0, 4))); } catch (e) {}
+    _customWpCache = arr;
+    return true;
+  }
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(KRAL_WP_STORE, 'readwrite');
+      tx.objectStore(KRAL_WP_STORE).put(item);
+      tx.oncomplete = () => { _customWpCache = null; resolve(true); };
+      tx.onerror = () => resolve(false);
+    } catch (e) { resolve(false); }
+  });
+}
+
+async function deleteCustomWallpaper(id) {
+  const db = await openWpDb();
+  if (db) {
+    await new Promise((resolve) => {
+      try {
+        const tx = db.transaction(KRAL_WP_STORE, 'readwrite');
+        tx.objectStore(KRAL_WP_STORE).delete(id);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (e) { resolve(false); }
+    });
+  } else {
+    const arr = (await listCustomWallpapers()).filter(x => x.id !== id);
+    try { localStorage.setItem('kral_custom_wps', JSON.stringify(arr)); } catch (e) {}
+  }
+  _customWpCache = null;
+  if (eGet('wpId', '') === id) {
+    await eSet('wpId', '');
+    await eSet('wpType', 'none');
+  }
+  applyWallpaperCfg();
+  renderSetBody();
+  toast('Resim silindi');
+}
+
+function handleCustomWallpaperUpload(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = async () => {
+      try {
+        const maxW = 1600, maxH = 1000;
+        let w = img.width, h = img.height;
+        const scale = Math.min(1, maxW / w, maxH / h);
+        w = Math.max(1, Math.round(w * scale));
+        h = Math.max(1, Math.round(h * scale));
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const ctx = cv.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = cv.toDataURL('image/jpeg', 0.84);
+        const id = 'cw_' + Date.now();
+        const name = (file.name || 'Özel Resim').replace(/\.[^.]+$/, '').slice(0, 22);
+        await saveCustomWallpaperObj({ id, name, dataUrl, ts: Date.now() });
+        await eSet('wpType', 'custom');
+        await eSet('wpId', id);
+        applyWallpaperCfg();
+        if (curView === 'settings' && curSetTab === 'bg_studio') renderSetBody();
+        toast('Özel arka plan eklendi ✓');
+      } catch (e) {
+        toast('Resim işlenemedi');
+      }
+      if (input) input.value = '';
+    };
+    img.onerror = () => { toast('Geçersiz resim dosyası'); if (input) input.value = ''; };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+async function selectWallpaper(type, id) {
+  const e = getExtra();
+  e.wpType = type;
+  e.wpId = id || '';
+  const str = JSON.stringify(e);
+  localStorage.setItem('kral_ext_cfg', str);
+  await applyWallpaperCfg();
+  savePrefs({ extraCfg: str }).catch(() => {});
+  if (curView === 'settings' && curSetTab === 'bg_studio') renderSetBody();
+  toast(type === 'none' ? 'Arka plan resmi kaldırıldı' : 'Arka plan uygulandı ✓');
+}
+
+async function applyWallpaperCfg() {
+  const wpType = eGet('wpType', 'none');
+  const wpId = eGet('wpId', '');
+  const dim = Math.max(0, Math.min(85, Number(eGet('wpDim', 28))));
+  const blur = Math.max(0, Math.min(16, Number(eGet('wpBlur', 0))));
+  const bgImg = document.getElementById('kralBgImg');
+  const bgDim = document.getElementById('kralBgDim');
+  if (!bgImg || !bgDim) return;
+
+  let src = '';
+  if (wpType === 'preset' && wpId) {
+    const p = WALLPAPER_PRESETS.find(x => x.id === wpId);
+    if (p) src = p.url;
+  } else if (wpType === 'custom' && wpId) {
+    const list = _customWpCache || await listCustomWallpapers();
+    const item = list.find(x => x.id === wpId);
+    if (item && item.dataUrl) src = item.dataUrl;
+  }
+
+  if (src) {
+    bgImg.style.backgroundImage = `url("${src}")`;
+    bgImg.style.filter = blur > 0 ? `blur(${blur}px)` : 'none';
+    bgDim.style.opacity = String(dim / 100);
+    document.body.classList.add('has-wallpaper');
+  } else {
+    bgImg.style.backgroundImage = 'none';
+    document.body.classList.remove('has-wallpaper');
+  }
+}
 
 let selKeyIdx = 0;
 let keyTestTimer = null;
@@ -110,10 +303,13 @@ async function eSet(k, v) {
 
 function applyRuntimeCfg() {
   document.body.setAttribute('data-theme', eGet('theme', prefs.theme || 'Kokpit'));
-  document.body.setAttribute('data-pattern', eGet('pattern', prefs.pattern || 'gold'));
+  const pat = eGet('pattern', prefs.pattern || 'obsidian');
+  document.body.setAttribute('data-pattern', pat);
+  document.documentElement.style.setProperty('--solid-bg', eGet('solidCustomHex', '#0B1018'));
   document.documentElement.style.setProperty('--ui-scale', String(parseFloat(eGet('textScale', '1.0')) || 1.0));
   const shell = document.getElementById('shell');
   if (shell) shell.style.flexDirection = eGet('navPos', 'Solda') === 'Sağda' ? 'row-reverse' : 'row';
+  applyWallpaperCfg();
 }
 
 function setCardHtml(ic, ttl, sub, tint, badge, fn) {
@@ -318,18 +514,77 @@ function renderSettings() {
 
 async function renderSetBody() {
   const b = document.getElementById('setBody'); if (!b) return;
-  const curPat = eGet('pattern', prefs.pattern || 'gold');
-  const curPatLbl = (PATTERN_LIST.find(p => p[0] === curPat) || PATTERN_LIST[0])[1];
+  const curPat = eGet('pattern', prefs.pattern || 'obsidian');
+  const patMatch = PATTERN_LIST.find(p => p[0] === curPat);
+  const solidMatch = SOLID_COLOR_LIST.find(s => s[0] === curPat);
+  const curPatLbl = patMatch ? patMatch[1] : (solidMatch ? ('Sade • ' + solidMatch[1]) : (curPat === 'solid_custom' ? 'Özel Sade Renk' : PATTERN_LIST[0][1]));
   const curTheme = eGet('theme', prefs.theme || 'Kokpit');
   const curNavPos = eGet('navPos', 'Solda');
 
   if (curSetTab === 'ui') {
+    const wpType = eGet('wpType', 'none');
+    const wpSub = wpType === 'none' ? curPatLbl : ('Özel Arka Plan + ' + curPatLbl);
     b.innerHTML =
+      setCardHtml('🎨', 'Arka Plan, Desen & Sade Renk Stüdyosu', wpSub, 'rgba(226,196,122,0.18)', 'rgba(226,196,122,0.28)', "openSetSection('bg_studio')") +
       togHtml('Giriş animasyonu', 'Araç bağlanınca araç ekranında giriş animasyonunu oynat', eGet('introAnim', true), "eSet('introAnim',!eGet('introAnim',true)).then(renderSetBody)") +
-      selHtml('Desen', 'Kokpit temasının rengi ve arka plan deseni: ' + curPatLbl, curPatLbl, "pickList('Desen',PATTERN_LIST,eGet('pattern','gold'),v=>eSet('pattern',v).then(()=>savePrefs({pattern:v}).then(renderSetBody)))") +
       setCardHtml('📐', 'Çubuk ve Boyut Ayarları', 'Kısayol çubuğu, kaydırma, konum ve boyutlar', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('ch_size')") +
       setCardHtml('🚗', 'Android Auto', 'Araç düzeni, telefon karartma ve bölünmüş ekran yönü', 'rgba(59,130,246,0.14)', 'rgba(59,130,246,0.24)', "openSetSection('aa')") +
       selHtml('Diller', eGet('appLang', 'Türkçe'), eGet('appLang', 'Türkçe'), "pickExt('Diller',LANG_LIST,'appLang','Türkçe')");
+  } else if (curSetTab === 'bg_studio') {
+    const wpType = eGet('wpType', 'none');
+    const wpId = eGet('wpId', '');
+    const wpDim = Number(eGet('wpDim', 28));
+    const wpBlur = Number(eGet('wpBlur', 0));
+    const customHex = eGet('solidCustomHex', '#0B1018');
+    const customWps = await listCustomWallpapers();
+    const customTiles = customWps.map(c => {
+      const sel = wpType === 'custom' && wpId === c.id;
+      return `<div class="wp-tile${sel ? ' sel' : ''}" onclick="selectWallpaper('custom','${esc(c.id)}')">` +
+        `<img src="${c.dataUrl}" alt="${esc(c.name)}">` +
+        (sel ? '<span class="wp-tile-check">✓</span>' : '') +
+        `<button type="button" class="wp-del-btn" onclick="event.stopPropagation();deleteCustomWallpaper('${esc(c.id)}')" title="Sil">✕</button>` +
+        `<div class="wp-tile-lbl">${esc(c.name)}</div></div>`;
+    }).join('');
+    const presetTiles = WALLPAPER_PRESETS.map(p => {
+      const sel = wpType === 'preset' && wpId === p.id;
+      return `<div class="wp-tile${sel ? ' sel' : ''}" onclick="selectWallpaper('preset','${p.id}')">` +
+        `<img src="${p.url}" alt="${esc(p.name)}">` +
+        (sel ? '<span class="wp-tile-check">✓</span>' : '') +
+        `<div class="wp-tile-lbl">${esc(p.name)}</div></div>`;
+    }).join('');
+    const patCards = PATTERN_LIST.map(p => {
+      const sel = curPat === p[0];
+      return `<button type="button" class="pat-card${sel ? ' sel' : ''}" style="background:${p[3]}" onclick="eSet('pattern','${p[0]}').then(()=>savePrefs({pattern:'${p[0]}'}).then(renderSetBody))">` +
+        `<b>${esc(p[1])}</b><small>${esc(p[2])}</small></button>`;
+    }).join('');
+    const solidDots = SOLID_COLOR_LIST.map(s => {
+      const sel = curPat === s[0];
+      return `<button type="button" class="solid-swatch${sel ? ' sel' : ''}" style="background:${s[2]}" title="${esc(s[1])}" onclick="eSet('pattern','${s[0]}').then(()=>savePrefs({pattern:'${s[0]}'}).then(renderSetBody))"></button>`;
+    }).join('');
+
+    b.innerHTML =
+      `<input id="customWpFileIn" type="file" accept="image/*" style="display:none" onchange="handleCustomWallpaperUpload(this)">` +
+      `<div class="bs-sec-ttl"><span>🖼️ Arka Plan Resimleri</span><small style="color:var(--muted);text-transform:none">Offline HD + Özel</small></div>` +
+      `<div class="wp-grid">` +
+        `<button type="button" class="wp-tile wp-add-tile" onclick="document.getElementById('customWpFileIn').click()"><span style="font-size:20px">＋</span><span>Resim Ekle</span></button>` +
+        `<button type="button" class="wp-tile wp-none-tile${wpType === 'none' ? ' sel' : ''}" onclick="selectWallpaper('none','')"><span style="font-size:18px">∅</span><span>Desen / Renk</span></button>` +
+        customTiles + presetTiles +
+      `</div>` +
+      (wpType !== 'none'
+        ? `<div class="wp-ctrl-box">` +
+            `<div class="set-row"><h4>Karartma (Okunabilirlik)</h4><b id="wpDimLbl">%${wpDim}</b></div>` +
+            `<input type="range" min="0" max="85" step="2" value="${wpDim}" style="width:100%;accent-color:var(--accent)" oninput="document.getElementById('wpDimLbl').textContent='%'+this.value;document.getElementById('kralBgDim').style.opacity=String(this.value/100)" onchange="eSet('wpDim',Number(this.value))">` +
+            `<div class="set-row"><h4>Bulanıklık (Glass Efekti)</h4><b id="wpBlurLbl">${wpBlur} px</b></div>` +
+            `<input type="range" min="0" max="16" step="1" value="${wpBlur}" style="width:100%;accent-color:var(--accent)" oninput="document.getElementById('wpBlurLbl').textContent=this.value+' px';document.getElementById('kralBgImg').style.filter=this.value>0?'blur('+this.value+'px)':'none'" onchange="eSet('wpBlur',Number(this.value))">` +
+          `</div>`
+        : '') +
+      `<div class="bs-sec-ttl"><span>✨ Özgün Kokpit Desenleri</span></div>` +
+      `<div class="pat-grid">${patCards}</div>` +
+      `<div class="bs-sec-ttl"><span>🎨 Sade Renkler</span></div>` +
+      `<div class="solid-row">` +
+        solidDots +
+        `<label class="solid-custom-wrap${curPat === 'solid_custom' ? ' sel' : ''}"><input type="color" value="${esc(customHex)}" oninput="document.documentElement.style.setProperty('--solid-bg',this.value);document.body.setAttribute('data-pattern','solid_custom')" onchange="eSet('solidCustomHex',this.value).then(()=>eSet('pattern','solid_custom')).then(()=>savePrefs({pattern:'solid_custom'}).then(renderSetBody))"><span>Özel Renk</span></label>` +
+      `</div>`;
   } else if (curSetTab === 'ch_size') {
     b.innerHTML =
       togHtml('Sol kısayol menüsünü göster', 'Eski kısayol düğmelerini yan tarafta göster', eGet('showLeftMenu', false), "eSet('showLeftMenu',!eGet('showLeftMenu',false)).then(renderSetBody)") +
@@ -350,13 +605,13 @@ async function renderSetBody() {
       selHtml('Ekran düzeni', 'Araç ekranı: ' + eGet('aaLayout', 'Otomatik'), eGet('aaLayout', 'Otomatik'), "pickExt('Ekran düzeni',['Otomatik','Yatay','Dikey'],'aaLayout','Otomatik')") +
       selHtml('Telefon ekranı (Telefonu Kullan)', 'Açıkken: ' + eGet('phoneDimMode', 'Ekranı tamamen kapat'), eGet('phoneDimMode', 'Ekranı tamamen kapat'), "pickPhoneDimMode()") +
       selHtml('Bölünmüş ekran yönü', 'Uygulamalar: ' + eGet('splitDir', 'Otomatik'), eGet('splitDir', 'Otomatik'), "pickExt('Bölünmüş ekran yönü',['Otomatik','Dikey','Yatay'],'splitDir','Otomatik')") +
-      selHtml('Bölünmüş ekranda KRAL konumu', 'Konum: ' + eGet('splitPos', 'Otomatik'), eGet('splitPos', 'Otomatik'), "pickExt('Bölünmüş ekranda KRAL konumu',['Otomatik','Mola solda','Mola sağda'],'splitPos','Otomatik')") +
+      selHtml('Bölünmüş ekranda KRAL konumu', 'Konum: ' + eGet('splitPos', 'Otomatik'), eGet('splitPos', 'Otomatik'), "pickExt('Bölünmüş ekranda KRAL konumu',['Otomatik','Solda','Sağda'],'splitPos','Otomatik')") +
       selHtml('KRAL ekran ölçeği', 'Ölçek: ' + eGet('kralScale', 'Otomatik'), eGet('kralScale', 'Otomatik'), "pickExt('KRAL ekran ölçeği',['Otomatik','%100','%90','%80','%70 (en küçük)'],'kralScale','Otomatik')") +
       selHtml('Sanal ekran yoğunluğu (DPI)', 'Yoğunluk: ' + eGet('virtDpi', 'Çok küçük (120 DPI)'), eGet('virtDpi', 'Çok küçük (120 DPI)'), "pickExt('Sanal ekran yoğunluğu (DPI)',['Otomatik','Çok küçük (120 DPI)','Küçük (140 DPI)','Normal (160 DPI)','Büyük (200 DPI)','Çok büyük (240 DPI)'],'virtDpi','Çok küçük (120 DPI)')") +
       selHtml('Sanal ekran çözünürlük ölçeği', 'Ölçek: ' + eGet('virtRes', 'Doğal (%100)'), eGet('virtRes', 'Doğal (%100)'), "pickExt('Sanal ekran çözünürlük ölçeği',['Doğal (%100)','Geniş (%125)','Çok geniş (%150)'],'virtRes','Doğal (%100)')") +
       setCardHtml('📱', 'Telefon / sanal ekran bağlantısı', 'Yenilemek için dokunun', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.22)', "toast('Bağlantı aktif ve hazır')") +
       selHtml('Uygulama teması', 'Mevcut tema: ' + curTheme, curTheme, "pickExt('Uygulama teması',THEME_LIST,'theme','Kokpit')") +
-      selHtml('Desen', curPatLbl, curPatLbl, "pickList('Desen',PATTERN_LIST,eGet('pattern','gold'),v=>eSet('pattern',v).then(()=>savePrefs({pattern:v}).then(renderSetBody)))") +
+      setCardHtml('🎨', 'Arka Plan, Desen & Sade Renk', curPatLbl, 'rgba(226,196,122,0.16)', 'rgba(226,196,122,0.26)', "openSetSection('bg_studio')") +
       setCardHtml('📐', 'Çubuk ve Boyut Ayarları', '', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "openSetSection('ch_size')");
   } else if (curSetTab === 'drive') {
     b.innerHTML =

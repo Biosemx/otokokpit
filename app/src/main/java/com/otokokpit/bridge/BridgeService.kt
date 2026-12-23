@@ -748,11 +748,28 @@ class BridgeService : Service() {
                     } else {
                         writeResponse(out, "403 Forbidden", "text/plain", "Forbidden".toByteArray())
                     }
+                } else if (path.startsWith("/wallpapers/")) {
+                    val name = path.removePrefix("/wallpapers/")
+                    if (name.matches(Regex("[a-zA-Z0-9_\\-]+\\.(jpg|jpeg|png|webp)", RegexOption.IGNORE_CASE))) {
+                        val mime = when {
+                            name.endsWith(".png", true) -> "image/png"
+                            name.endsWith(".webp", true) -> "image/webp"
+                            else -> "image/jpeg"
+                        }
+                        try {
+                            writeResponse(out, "200 OK", mime, assets.open("wallpapers/$name").readBytes())
+                        } catch (_: Exception) {
+                            writeResponse(out, "404 Not Found", "text/plain", "Not Found".toByteArray())
+                        }
+                    } else {
+                        writeResponse(out, "403 Forbidden", "text/plain", "Forbidden".toByteArray())
+                    }
                 } else when (path) {
                     "/", "/index.html" -> { markCockpitBeat(); writeResponse(out, "200 OK", "text/html; charset=utf-8", assets.open("index.html").readBytes()) }
                     "/style.css" -> writeResponse(out, "200 OK", "text/css; charset=utf-8", assets.open("style.css").readBytes())
                     "/settings.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("settings.js").readBytes())
                     "/app.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("app.js").readBytes())
+                    "/tod-logo.png" -> writeResponse(out, "200 OK", "image/png", assets.open("tod-logo.png").readBytes())
                     "/api/state" -> {
                         val client = query["client"] ?: "aa"
                         val sinceSeq = query["since"]?.toLongOrNull() ?: -1L
