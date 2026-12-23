@@ -731,6 +731,8 @@ function handleSyncEvent(ev) {
         if (act === 'close' && isFullPlayerOpen()) closeFullPlayer();
       } else if (act === 'pause') {
         const v = document.getElementById('kralVid');
+        window._suppressVidEmit = true;
+        setTimeout(() => { window._suppressVidEmit = false; }, 180);
         if (p.byVoice) {
           if (v && !v.paused && !videoUserPaused) {
             window._voicePausedVideo = true;
@@ -744,6 +746,8 @@ function handleSyncEvent(ev) {
         syncVideoPlayUi();
       } else if (act === 'play') {
         const v = document.getElementById('kralVid');
+        window._suppressVidEmit = true;
+        setTimeout(() => { window._suppressVidEmit = false; }, 180);
         if (p.byVoice) {
           if (window._voicePausedVideo) {
             window._voicePausedVideo = false;
@@ -1184,6 +1188,7 @@ function goView(v) {
   applyExtraUiToggles();
   const vb = document.getElementById('viewBox');
   if (vb) vb.classList.toggle('tv-mode', v === 'tv');
+  document.body.classList.toggle('in-tv-view', v === 'tv');
   const titles = {
     home: 'Ana ekran', getz: 'Hyundai Getz', tv: 'Canlı TV', yt: 'YouTube', ytm: 'YouTube Music',
     radio: 'Radyo', media: 'Telefon Medyası', web: 'Web Tarayıcı', nav: 'Yol Tarifi', park: 'Arabam Nerede?',
@@ -2046,7 +2051,7 @@ async function playYtIdx(idx, audioOnly) {
 }
 
 function hasLeftDockVisible() {
-  return !_isPhoneClient && window.innerWidth > 720 && window.innerHeight > 460;
+  return !_isPhoneClient && curView !== 'tv' && window.innerWidth > 720 && window.innerHeight > 460;
 }
 function isFullPlayerOpen() {
   return !!document.getElementById('fullPlayer')?.classList.contains('show');
@@ -2246,10 +2251,31 @@ function mountVideoStage(src, forceFs) {
   syncVideoSlotClasses(slot.id, src.type);
   const stage = slot.querySelector('.video-stage');
   const vid = document.getElementById('kralVid'); if (!vid || !stage) return;
-  if (autoMutePhone) vid.muted = true;
+  if (autoMutePhone) {
+    vid.muted = true;
+  } else if (_remoteVolPct !== null && isFinite(_remoteVolPct)) {
+    vid.volume = Math.max(0, Math.min(1, _remoteVolPct / 100));
+    vid.muted = _remoteVolPct === 0;
+  }
 
-  vid.addEventListener('play', () => { videoUserPaused = false; syncVideoPlayUi(); });
-  vid.addEventListener('pause', () => { if (vid.readyState >= 1) { videoUserPaused = true; syncVideoPlayUi(); } });
+  vid.addEventListener('play', () => {
+    videoUserPaused = false;
+    syncVideoPlayUi();
+    if (_isPhoneClient && !_inSyncApply && !window._suppressVidEmit) {
+      emitSync('video_cmd', { action: 'play' }, 'aa');
+      fetch('/api/media/state?playing=1').catch(() => {});
+    }
+  });
+  vid.addEventListener('pause', () => {
+    if (vid.readyState >= 1) {
+      videoUserPaused = true;
+      syncVideoPlayUi();
+      if (_isPhoneClient && !_inSyncApply && !window._suppressVidEmit && !vid.ended) {
+        emitSync('video_cmd', { action: 'pause' }, 'aa');
+        fetch('/api/media/state?playing=0').catch(() => {});
+      }
+    }
+  });
 
   let lastTapT = 0;
   stage.addEventListener('touchend', e => {

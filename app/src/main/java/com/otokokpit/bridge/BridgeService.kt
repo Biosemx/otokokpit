@@ -198,9 +198,9 @@ class BridgeService : Service() {
         fun notifyVolumeChanged(ctx: Context, src: String = "phone", forceEmit: Boolean = false) {
             val pct = currentMusicVolumePct(ctx)
             musicVolumePct = pct
+            activeInstance?.mwv?.setUserVolumePct(pct)
             if (forceEmit || pct != lastEmittedVolPct) {
                 lastEmittedVolPct = pct
-                activeInstance?.mwv?.setUserMuted(pct == 0)
                 emitSyncEvent(src, "aa", "volume", JSONObject().put("pct", pct))
             }
         }
@@ -1142,6 +1142,11 @@ class BridgeService : Service() {
                         } catch (_: Exception) {}
                         writeJsonOk(out)
                     }
+                    "/api/volume/get" -> {
+                        val pct = currentMusicVolumePct(this)
+                        musicVolumePct = pct
+                        writeJson(out, JSONObject().put("ok", true).put("pct", pct).put("muted", pct == 0))
+                    }
                     "/api/volume/set" -> {
                         val pct = query["pct"]?.toIntOrNull()?.coerceIn(0, 100)
                         if (pct != null) {
@@ -1154,6 +1159,14 @@ class BridgeService : Service() {
                         } else {
                             writeJson(out, JSONObject().put("ok", false).put("error", "pct missing"))
                         }
+                    }
+                    "/api/media/state" -> {
+                        val playing = query["playing"] == "1" || query["playing"] == "true"
+                        if (mwv.activeMediaType == "tv") {
+                            mwv.radioPlaying = playing
+                            notifyCarUiChanged()
+                        }
+                        writeJsonOk(out)
                     }
                     "/api/sync/emit" -> {
                         val j = try { if (bodyStr.isNotBlank()) JSONObject(bodyStr) else JSONObject() } catch (_: Exception) { JSONObject() }

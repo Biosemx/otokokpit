@@ -123,6 +123,7 @@ class MediaWeatherVoice(
     private val dummyFocusListener = AudioManager.OnAudioFocusChangeListener {}
     @Volatile private var lastPartialSpoken = ""
     @Volatile private var userMuted = false
+    @Volatile private var userVolPct = 100
     @Volatile private var voicePauseActive = false
     @Volatile private var pausedNativeForVoice = false
     @Volatile private var pausedTvForVoice = false
@@ -130,12 +131,34 @@ class MediaWeatherVoice(
     @Volatile private var pausedExtAaForVoice = false
     @Volatile private var skipAutoResumeOnce = false
 
+    private fun targetExoVolume(): Float {
+        if (userMuted || userVolPct <= 0) return 0f
+        return if (BridgeService.aaCarConnected || BridgeService.isAaConnected()) {
+            (userVolPct / 100f).coerceIn(0f, 1f)
+        } else {
+            1.0f
+        }
+    }
+
     fun setUserMuted(muted: Boolean) {
         userMuted = muted
         mainHandler.post {
             try {
                 if (!voicePauseActive) {
-                    exoPlayer?.volume = if (muted) 0f else 1.0f
+                    exoPlayer?.volume = targetExoVolume()
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun setUserVolumePct(pct: Int) {
+        val clamped = pct.coerceIn(0, 100)
+        userVolPct = clamped
+        userMuted = (clamped == 0)
+        mainHandler.post {
+            try {
+                if (!voicePauseActive) {
+                    exoPlayer?.volume = targetExoVolume()
                 }
             } catch (_: Exception) {}
         }
@@ -164,7 +187,7 @@ class MediaWeatherVoice(
             val p = exoPlayer
             if (p != null && p.mediaItemCount > 0) {
                 try {
-                    p.volume = if (userMuted) 0f else 1.0f
+                    p.volume = targetExoVolume()
                     p.playWhenReady = true
                     p.play()
                     radioPlaying = true
@@ -347,7 +370,7 @@ class MediaWeatherVoice(
             pausedExtAaForVoice = false
 
             try {
-                exoPlayer?.volume = if (userMuted) 0f else 1.0f
+                exoPlayer?.volume = targetExoVolume()
                 if (resumeNative && activeMediaType in listOf("radio", "local", "yt")) {
                     exoPlayer?.let { p ->
                         if (p.mediaItemCount > 0) {
@@ -733,7 +756,7 @@ class MediaWeatherVoice(
                 activeMediaUrl = finalUrl; radioPlaying = true
                 try {
                     val player = ensurePlayer()
-                    player.volume = if (userMuted) 0f else 1.0f; player.setMediaItem(MediaItem.fromUri(finalUrl)); player.prepare(); player.playWhenReady = true
+                    player.volume = targetExoVolume(); player.setMediaItem(MediaItem.fromUri(finalUrl)); player.prepare(); player.playWhenReady = true
                 } catch (_: Exception) { activeRadioName = "$name (Açılamadı)"; radioPlaying = false }
                 BridgeService.notifyCarUiChanged()
             }
@@ -792,7 +815,7 @@ class MediaWeatherVoice(
             activeRadioName = title; activeMediaSub = sub; activeMediaLogo = logo; activeMediaUrl = audioUrl; radioPlaying = true
             try {
                 val player = ensurePlayer()
-                player.volume = if (userMuted) 0f else 1.0f; player.setMediaItem(MediaItem.fromUri(audioUrl)); player.prepare(); player.playWhenReady = true
+                player.volume = targetExoVolume(); player.setMediaItem(MediaItem.fromUri(audioUrl)); player.prepare(); player.playWhenReady = true
             } catch (_: Exception) { activeRadioName = "Ses açılamadı"; radioPlaying = false }
             BridgeService.notifyCarUiChanged()
         }
@@ -804,7 +827,7 @@ class MediaWeatherVoice(
             activeRadioName = title; activeMediaSub = "Telefon Medyası"; activeMediaLogo = ""; activeMediaUrl = uriStr; radioPlaying = true
             try {
                 val player = ensurePlayer()
-                player.volume = if (userMuted) 0f else 1.0f; player.setMediaItem(MediaItem.fromUri(uriStr)); player.prepare(); player.playWhenReady = true
+                player.volume = targetExoVolume(); player.setMediaItem(MediaItem.fromUri(uriStr)); player.prepare(); player.playWhenReady = true
             } catch (_: Exception) { activeRadioName = "Dosya açılamadı"; radioPlaying = false }
             BridgeService.notifyCarUiChanged()
         }
@@ -826,7 +849,7 @@ class MediaWeatherVoice(
                     p.playWhenReady = false
                     radioPlaying = false
                 } else {
-                    p.volume = if (userMuted) 0f else 1.0f
+                    p.volume = targetExoVolume()
                     p.playWhenReady = true
                     p.play()
                     radioPlaying = true
@@ -941,7 +964,7 @@ class MediaWeatherVoice(
         val url = candidateUrls.getOrNull(currentUrlIdx) ?: return
         try {
             val player = ensurePlayer()
-            player.volume = if (userMuted) 0f else 1.0f; player.setMediaItem(MediaItem.fromUri(url)); player.prepare(); player.playWhenReady = true
+            player.volume = targetExoVolume(); player.setMediaItem(MediaItem.fromUri(url)); player.prepare(); player.playWhenReady = true
             activeMediaUrl = url
         } catch (_: Exception) { activeRadioName = "${st.name} (Açılamadı)"; radioPlaying = false; BridgeService.notifyCarUiChanged() }
     }

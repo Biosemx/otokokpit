@@ -1467,6 +1467,23 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
+            code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN ||
+            code == android.view.KeyEvent.KEYCODE_VOLUME_MUTE
+        ) {
+            mainHandler.postDelayed({
+                try {
+                    BridgeService.activeInstance?.let { srv ->
+                        BridgeService.notifyVolumeChanged(srv, "phone", forceEmit = true)
+                    }
+                } catch (_: Exception) {}
+            }, 90L)
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onDestroy() {
         BridgeService.phoneExtBgActive = false
         BridgeService.activeInstance?.onPhoneUiChanged(false, true) ?: run { BridgeService.uiForeground = false }
