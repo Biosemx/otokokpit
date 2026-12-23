@@ -348,6 +348,15 @@ class MediaWeatherVoice(
         }
     }
 
+    fun stopPreview() {
+        speechToken = System.nanoTime()
+        try { tts?.stop() } catch (_: Exception) {}
+        try { aiBrain.stopNaturalSpeaking() } catch (_: Exception) {}
+        speakingActive.set(false)
+        aiBrain.lastTtsStatus = "⏹ Önizleme durduruldu"
+        aiBrain.lastTtsLevel = "idle"
+    }
+
     fun previewVoice(
         text: String,
         model: String?,
@@ -357,11 +366,18 @@ class MediaWeatherVoice(
         speed: String?
     ): JSONObject {
         val sample = text.trim().ifEmpty { "Merhaba kaptan! Ben KRAL sesli asistanın, yolun açık olsun." }
+        val effVoice = voice?.takeIf { it.isNotBlank() } ?: (prefs.getString("ai_voice_name", "Sulafat") ?: "Sulafat")
+        val effModel = model?.takeIf { it.isNotBlank() } ?: (prefs.getString("ai_tts_model", "auto") ?: "auto")
         val myToken = System.nanoTime()
         speechToken = myToken
         try { tts?.stop() } catch (_: Exception) {}
         try { aiBrain.stopNaturalSpeaking() } catch (_: Exception) {}
-        var usedNatural = false
+        aiBrain.lastTtsStatus = if (effModel == "local") {
+            "⏳ Yerel Android Sesi başlatılıyor..."
+        } else {
+            "⏳ $effVoice hazırlanıyor ($effModel)..."
+        }
+        aiBrain.lastTtsLevel = "busy"
         speakExecutor.execute {
             if (speechToken != myToken) return@execute
             speakingActive.set(true)
@@ -369,30 +385,50 @@ class MediaWeatherVoice(
             try {
                 wakeEngine?.pauseAndWait()
                 duckMediaAudio()
-                usedNatural = aiBrain.speakWithGeminiNatural(
+                val usedNatural = aiBrain.speakWithGeminiNatural(
                     text = sample,
-                    overrideModel = model?.takeIf { it.isNotBlank() },
-                    overrideVoice = voice?.takeIf { it.isNotBlank() },
+                    overrideModel = effModel,
+                    overrideVoice = effVoice,
                     overrideStyle = style?.takeIf { it.isNotBlank() },
                     overrideStyleCustom = styleCustom,
                     overrideSpeed = speed?.takeIf { it.isNotBlank() },
-                    forceNatural = true
+                    forceNatural = true,
+                    isPreview = true
                 )
-                if (!usedNatural && ttsReady && speechToken == myToken) {
-                    val rate = when (speed ?: prefs.getString("ai_voice_speed", "normal")) {
-                        "slow" -> 0.88f
-                        "fast" -> 1.15f
-                        else -> 1.0f
+                if (!usedNatural && speechToken == myToken) {
+                    if (ttsReady) {
+                        val rate = when (speed ?: prefs.getString("ai_voice_speed", "normal")) {
+                            "slow" -> 0.88f
+                            "fast" -> 1.15f
+                            else -> 1.0f
+                        }
+                        try { tts?.setSpeechRate(rate) } catch (_: Exception) {}
+                        tts?.speak(sample, TextToSpeech.QUEUE_FLUSH, null, "prev_$myToken")
+                        if (effModel == "local") {
+                            aiBrain.lastTtsStatus = "✅ Yerel Android Sesi ile çalındı"
+                            aiBrain.lastTtsLevel = "ok"
+                        } else if (!aiBrain.lastTtsStatus.contains("Yerel Android Sesi")) {
+                            aiBrain.lastTtsStatus = "${aiBrain.lastTtsStatus} • Yerel Android Sesi ile okundu"
+                        }
+                    } else {
+                        aiBrain.lastTtsStatus = if (effModel == "local") {
+                            "❌ Cihazda Türkçe TTS motoru hazır değil"
+                        } else {
+                            "${aiBrain.lastTtsStatus} • (Yerel TTS hazır değil)"
+                        }
+                        aiBrain.lastTtsLevel = "err"
                     }
-                    try { tts?.setSpeechRate(rate) } catch (_: Exception) {}
-                    tts?.speak(sample, TextToSpeech.QUEUE_FLUSH, null, "prev_$myToken")
                 }
                 Thread.sleep(260)
                 val deadline = System.currentTimeMillis() + 18_000L
                 while (isAnySpeaking() && System.currentTimeMillis() < deadline && speechToken == myToken) {
                     Thread.sleep(150)
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (speechToken == myToken) {
+                    aiBrain.lastTtsStatus = "❌ Önizleme hatası: ${e.message ?: "Bilinmeyen hata"}"
+                    aiBrain.lastTtsLevel = "err"
+                }
             } finally {
                 if (speechToken == myToken) {
                     speakingActive.set(false)
@@ -402,7 +438,8 @@ class MediaWeatherVoice(
         }
         return JSONObject()
             .put("ok", true)
-            .put("status", if (model == "local") "Yerel Android Sesi" else "Önizleme başlatıldı (${voice ?: prefs.getString("ai_voice_name", "Sulafat")})")
+            .put("status", aiBrain.lastTtsStatus)
+            .put("level", aiBrain.lastTtsLevel)
             .put("lastTtsStatus", aiBrain.lastTtsStatus)
     }
 

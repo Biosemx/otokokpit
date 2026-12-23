@@ -24,9 +24,11 @@ class AiBrain(private val prefs: SharedPreferences) {
     )
 
     private val history = CopyOnWriteArrayList<Pair<String, String>>()
+    private val modelCooldownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
     @Volatile var isNaturalSpeaking = false
     @Volatile var lastError = ""
     @Volatile var lastTtsStatus = ""
+    @Volatile var lastTtsLevel = "idle" // idle | busy | ok | warn | err
     @Volatile private var cachedTtsModel: String? = null
     @Volatile private var stopRequested = false
     @Volatile private var activeTrack: AudioTrack? = null
@@ -34,6 +36,50 @@ class AiBrain(private val prefs: SharedPreferences) {
     fun stopNaturalSpeaking() {
         stopRequested = true
         try { activeTrack?.pause(); activeTrack?.flush(); activeTrack?.stop() } catch (_: Exception) {}
+    }
+
+    private fun extractApiErrorMsg(rawMsg: String): String {
+        val idx = rawMsg.indexOf('{')
+        if (idx >= 0) {
+            try {
+                val errObj = JSONObject(rawMsg.substring(idx)).optJSONObject("error")
+                val m = errObj?.optString("message", "")?.trim() ?: ""
+                if (m.isNotEmpty()) return m
+            } catch (_: Exception) {}
+        }
+        return rawMsg.trim()
+    }
+
+    private fun isQuotaError(msg: String): Boolean {
+        val low = msg.lowercase()
+        return low.contains("429") || low.contains("quota") || low.contains("resource_exhausted") || low.contains("rate limit")
+    }
+
+    private fun isAuthOrMissingError(msg: String): Boolean {
+        val low = msg.lowercase()
+        return low.contains("401") || low.contains("403") || low.contains("api_key_invalid") || low.contains("permission")
+    }
+
+    private fun formatTtsError(model: String, rawMsg: String): String {
+        val clean = extractApiErrorMsg(rawMsg)
+        val low = rawMsg.lowercase()
+        return when {
+            low.contains("api_key_invalid") || low.contains("401") ->
+                "API anahtarı geçersiz veya süresi dolmuş (HTTP 401)"
+            low.contains("429") && (low.contains("quota") || low.contains("billing") || low.contains("limit: 0")) ->
+                "$model kotası doldu (HTTP 429 — AI Studio plan/kota limitini kontrol et)"
+            low.contains("429") ->
+                "$model hız limiti aşıldı (HTTP 429 — birkaç saniye sonra tekrar dene)"
+            low.contains("403") ->
+                "$model erişim reddedildi (HTTP 403 — API anahtarı yetkisiz veya ücretli katman gerekli)"
+            low.contains("404") ->
+                "$model bulunamadı (HTTP 404)"
+            low.contains("timeout") || low.contains("timed out") ->
+                "$model zaman aşımına uğradı"
+            low.contains("unable to resolve host") || low.contains("failed to connect") || low.contains("network") ->
+                "İnternet bağlantısı yok veya sunucuya ulaşılamadı"
+            else -> "$model hatası: ${clean.take(140)}"
+        }
     }
 
     fun getLocalSpeechRate(): Float = when (prefs.getString("ai_voice_speed", "normal") ?: "normal") {
@@ -253,78 +299,155 @@ SADECE şu JSON formatında yanıt ver:
         overrideStyle: String? = null,
         overrideStyleCustom: String? = null,
         overrideSpeed: String? = null,
-        forceNatural: Boolean = false
+        forceNatural: Boolean = false,
+        isPreview: Boolean = false
     ): Boolean {
         val enabled = forceNatural || prefs.getBoolean("ai_natural_voice", true)
         val key = (prefs.getString("ai_key", "") ?: "").trim()
         val provider = prefs.getString("ai_provider", "auto") ?: "auto"
         val isGem = provider == "gemini" || (provider == "auto" && isGeminiKey(key))
         val chosenModel = (overrideModel ?: prefs.getString("ai_tts_model", "auto") ?: "auto").trim()
-        if (chosenModel == "local") {
-            lastTtsStatus = "Yerel Android Sesi"
-            return false
-        }
-        if (!enabled || !isGem || key.isEmpty() || text.isBlank()) {
-            if (!isGem || key.isEmpty()) lastTtsStatus = "Yerel Android Sesi (Gemini anahtarı yok)"
-            return false
-        }
-
         val voiceName = (overrideVoice ?: prefs.getString("ai_voice_name", "Sulafat") ?: "Sulafat").trim().ifEmpty { "Sulafat" }
+
+        if (chosenModel == "local") {
+            lastTtsStatus = "🔊 Yerel Android Sesi ile çalındı"
+            lastTtsLevel = "ok"
+            return false
+        }
+        if (!enabled) {
+            lastTtsStatus = "ℹ️ Doğal ses kapalı — Yerel Android Sesi kullanıldı"
+            lastTtsLevel = "warn"
+            return false
+        }
+        if (!isGem || key.isEmpty()) {
+            lastTtsStatus = "⚠️ Gemini API anahtarı yok — Yerel Android Sesi kullanıldı"
+            lastTtsLevel = "warn"
+            return false
+        }
+        if (text.isBlank()) return false
+
         val styleId = (overrideStyle ?: prefs.getString("ai_voice_style", "natural") ?: "natural").trim()
         val styleCustom = (overrideStyleCustom ?: prefs.getString("ai_voice_style_custom", "") ?: "").trim()
         val speedId = (overrideSpeed ?: prefs.getString("ai_voice_speed", "normal") ?: "normal").trim()
         val stylePrompt = resolveStylePrompt(styleId, styleCustom, speedId)
 
+        val explicitModel = chosenModel.isNotEmpty() && chosenModel != "auto"
+        val cleanChosen = chosenModel.removePrefix("models/")
         val ttsModels = LinkedHashSet<String>()
-        if (chosenModel.isNotEmpty() && chosenModel != "auto") ttsModels.add(chosenModel.removePrefix("models/"))
-        cachedTtsModel?.let { if (chosenModel == "auto" || chosenModel.isEmpty()) ttsModels.add(it) }
+        if (explicitModel) ttsModels.add(cleanChosen)
+        else cachedTtsModel?.let { ttsModels.add(it) }
         ttsModels.add("gemini-3.8-flash-lite-tts")
         ttsModels.add("gemini-3.8-flash-tts")
         ttsModels.add("gemini-2.5-flash-preview-tts")
-        ttsModels.addAll(discoverGeminiModels(key, true).take(2))
 
-        stopRequested = false
-        for (model in ttsModels) {
-            if (stopRequested) return false
+        fun trySingleModel(model: String): Pair<ByteArray, String>? {
             // 1) For Gemini 3.8 models, prefer the v1beta Interactions API so speech_metadata.style is never read aloud.
             if (model.startsWith("gemini-3.8") || model.startsWith("gemini-3.1")) {
                 try {
                     val audio = tryGeminiInteractionsTts(key, model, text, voiceName, stylePrompt)
-                    if (audio != null) {
-                        val (pcm, sampleRate) = extractPcm(audio.first, audio.second)
-                        if (pcm.size >= 100) {
-                            if (chosenModel == "auto" || chosenModel.isEmpty()) cachedTtsModel = model
-                            lastTtsStatus = "Gemini Doğal ($model • $voiceName)"
-                            playPcm(pcm, sampleRate)
-                            return true
-                        }
-                    }
+                    if (audio != null) return audio
                 } catch (e: Exception) {
-                    lastTtsStatus = "TTS Hata ($model): ${e.message ?: "Hata"}"
+                    val raw = e.message ?: "Hata"
+                    val formatted = formatTtsError(model, raw)
+                    lastError = formatted
+                    if (isQuotaError(raw)) {
+                        modelCooldownUntil[model] = System.currentTimeMillis() + 60_000L
+                        throw RuntimeException(formatted)
+                    }
+                    if (isAuthOrMissingError(raw)) {
+                        throw RuntimeException(formatted)
+                    }
+                    // Otherwise fall through to generateContent
                 }
             }
-            // 2) Fallback to v1beta generateContent with speechMetadata (and retry without metadata on HTTP 400).
-            for (useMeta in listOf(true, false)) {
-                if (stopRequested) return false
+            // 2) Fallback to v1beta generateContent (skip speechMetadata on gemini-2.5-* which rejects it with 400).
+            val metaModes = if (model.startsWith("gemini-2.5")) listOf(false) else listOf(true, false)
+            for (useMeta in metaModes) {
+                if (stopRequested) return null
                 try {
                     val audio = tryGeminiGenerateContentTts(key, model, text, voiceName, if (useMeta) stylePrompt else null)
+                    if (audio != null) return audio
+                    break
+                } catch (e: Exception) {
+                    val raw = e.message ?: "Hata"
+                    val formatted = formatTtsError(model, raw)
+                    lastError = formatted
+                    if (isQuotaError(raw)) {
+                        modelCooldownUntil[model] = System.currentTimeMillis() + 60_000L
+                        throw RuntimeException(formatted)
+                    }
+                    if (raw.contains("404")) {
+                        modelCooldownUntil[model] = System.currentTimeMillis() + 300_000L
+                        throw RuntimeException(formatted)
+                    }
+                    if (!raw.contains("400") || !useMeta) throw RuntimeException(formatted)
+                }
+            }
+            return null
+        }
+
+        stopRequested = false
+        var firstFailure = ""
+        var triedAny = false
+        val triedSet = HashSet<String>()
+
+        fun attemptList(models: Collection<String>): Boolean {
+            for (model in models) {
+                if (stopRequested) return false
+                if (!triedSet.add(model)) continue
+                val cooldown = modelCooldownUntil[model] ?: 0L
+                val isSelectedExplicit = explicitModel && model == cleanChosen
+                if (cooldown > System.currentTimeMillis() && !(isPreview && isSelectedExplicit)) {
+                    if (firstFailure.isEmpty()) firstFailure = "$model geçici kota beklemesinde (HTTP 429)"
+                    continue
+                }
+                triedAny = true
+                try {
+                    val audio = trySingleModel(model)
                     if (audio != null) {
                         val (pcm, sampleRate) = extractPcm(audio.first, audio.second)
                         if (pcm.size >= 100) {
-                            if (chosenModel == "auto" || chosenModel.isEmpty()) cachedTtsModel = model
-                            lastTtsStatus = "Gemini Doğal ($model • $voiceName)"
+                            modelCooldownUntil.remove(model)
+                            if (!explicitModel) cachedTtsModel = model
+                            if (firstFailure.isNotEmpty() && (isSelectedExplicit.not())) {
+                                lastTtsStatus = "⚠️ $firstFailure → $model ($voiceName) ile çalındı"
+                                lastTtsLevel = "warn"
+                            } else {
+                                lastTtsStatus = "✅ Gemini Doğal ($model • $voiceName)"
+                                lastTtsLevel = "ok"
+                            }
+                            lastError = ""
                             playPcm(pcm, sampleRate)
                             return true
                         }
                     }
-                    break
                 } catch (e: Exception) {
-                    val msg = e.message ?: "Hata"
-                    lastTtsStatus = "TTS Hata ($model): $msg"
-                    if (!msg.contains("400")) break
+                    val msg = e.message ?: "$model hatası"
+                    if (firstFailure.isEmpty()) firstFailure = msg
+                    if (msg.contains("API anahtarı geçersiz") || msg.contains("401")) {
+                        lastTtsStatus = "❌ $msg"
+                        lastTtsLevel = "err"
+                        return false
+                    }
                 }
             }
+            return false
         }
+
+        if (attemptList(ttsModels)) return true
+        // Lazy discovery only if built-in candidates failed and not stopped/auth-errored
+        if (!stopRequested && !lastTtsStatus.contains("401")) {
+            val extra = discoverGeminiModels(key, true).take(2)
+            if (extra.isNotEmpty() && attemptList(extra)) return true
+        }
+        if (stopRequested) return false
+        val summary = when {
+            firstFailure.isNotEmpty() -> firstFailure
+            !triedAny -> "Uygun Gemini TTS modeli şu an kullanılamıyor"
+            else -> "Ses verisi alınamadı"
+        }
+        lastTtsStatus = "⚠️ $summary"
+        lastTtsLevel = "err"
         return false
     }
 
@@ -358,19 +481,42 @@ SADECE şu JSON formatında yanıt ver:
             })
         }
         val resp = postJson(url, body.toString(), null, 11000, mapOf("x-goog-api-key" to key))
-        val steps = JSONObject(resp).optJSONArray("steps") ?: return null
+        val root = JSONObject(resp)
         var b64 = ""
         var mime = "audio/wav"
-        for (i in 0 until steps.length()) {
-            val step = steps.optJSONObject(i) ?: continue
-            if (step.optString("type") != "model_output") continue
-            val content = step.optJSONArray("content") ?: continue
-            for (j in 0 until content.length()) {
-                val item = content.optJSONObject(j) ?: continue
-                if (item.optString("type") == "audio" && item.optString("data", "").isNotEmpty()) {
-                    b64 = item.getString("data")
-                    mime = item.optString("mime_type", item.optString("mimeType", "audio/wav"))
+
+        val steps = root.optJSONArray("steps")
+        if (steps != null) {
+            for (i in 0 until steps.length()) {
+                val step = steps.optJSONObject(i) ?: continue
+                if (step.optString("type") != "model_output") continue
+                val content = step.optJSONArray("content") ?: continue
+                for (j in 0 until content.length()) {
+                    val item = content.optJSONObject(j) ?: continue
+                    if (item.optString("type") == "audio" && item.optString("data", "").isNotEmpty()) {
+                        b64 = item.getString("data")
+                        mime = item.optString("mime_type", item.optString("mimeType", "audio/wav"))
+                    }
                 }
+            }
+        }
+        if (b64.isEmpty()) {
+            val outputs = root.optJSONArray("outputs")
+            if (outputs != null) {
+                for (i in 0 until outputs.length()) {
+                    val item = outputs.optJSONObject(i) ?: continue
+                    if (item.optString("type") == "audio" && item.optString("data", "").isNotEmpty()) {
+                        b64 = item.getString("data")
+                        mime = item.optString("mime_type", item.optString("mimeType", "audio/wav"))
+                    }
+                }
+            }
+        }
+        if (b64.isEmpty()) {
+            val oa = root.optJSONObject("output_audio")
+            if (oa != null && oa.optString("data", "").isNotEmpty()) {
+                b64 = oa.getString("data")
+                mime = oa.optString("mime_type", oa.optString("mimeType", "audio/wav"))
             }
         }
         if (b64.isEmpty()) return null

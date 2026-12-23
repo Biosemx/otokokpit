@@ -668,7 +668,11 @@ async function renderSetBody() {
     const spObj = AI_TTS_SPEEDS.find(s => s.id === curSpeed) || AI_TTS_SPEEDS[1];
     const filteredVoices = AI_TTS_VOICES.filter(v => gFilter === 'all' || v.g === gFilter);
     const sampleTxt = window._aiVoiceSample || 'Merhaba kaptan! Ben KRAL sesli asistanın, yolun açık olsun.';
-    const stTxt = window._aiVoiceLastStatus || 'Hazır — herhangi bir sesin ▶ butonuna basıp canlı dinleyin';
+    const hasGemKey = !!(prefs.aiKey || '').trim() && (prefs.aiProvider === 'gemini' || !prefs.aiProvider || prefs.aiProvider === 'auto');
+    const stTxt = window._aiVoiceLastStatus || (hasGemKey || curModel === 'local'
+      ? 'Hazır — herhangi bir sesin ▶ butonuna basıp canlı dinleyin'
+      : '⚠️ Gemini API anahtarı girilmemiş — önizlemeler Yerel Android Sesi ile çalınır');
+    const stLvl = window._aiVoiceLastLevel || (!hasGemKey && curModel !== 'local' ? 'warn' : 'idle');
 
     b.innerHTML =
       '<div class="vs-summary">' +
@@ -677,15 +681,19 @@ async function renderSetBody() {
             '<div class="vs-sum-title">' + (vObj.g === 'f' ? '👩 ' : '👨 ') + esc(vObj.id) + (vObj.star ? ' ★' : '') + ' • ' + esc(sObj.lbl) + '</div>' +
             '<div class="vs-sum-sub">' + esc(mObj.lbl) + ' • ' + esc(spObj.lbl) + ' • ' + esc(vObj.desc) + '</div>' +
           '</div>' +
-          '<button class="p-btn" style="flex-shrink:0;padding:8px 14px" onclick="previewAiVoice(\'' + esc(vObj.id) + '\')">🔊 Dinle</button>' +
+          '<div style="display:flex;gap:6px;flex-shrink:0">' +
+            '<button class="vs-stop-btn" title="Durdur" onclick="stopAiVoicePreview()">⏹</button>' +
+            '<button class="p-btn" style="padding:8px 14px" onclick="previewAiVoice(this.dataset.v)" data-v="' + esc(vObj.id) + '">🔊 Dinle</button>' +
+          '</div>' +
         '</div>' +
-        '<div id="vsStatusBar" class="vs-status">' + esc(stTxt) + '</div>' +
+        '<div id="vsStatusBar" class="vs-status ' + esc(stLvl) + '">' + esc(stTxt) + '</div>' +
+        '<div id="vsQuickActions" class="vs-quick-row">' + buildAiVoiceQuickActions(stTxt, curModel, hasGemKey) + '</div>' +
       '</div>' +
 
       '<div class="vs-sec-lbl">🧠 Ses Motoru / Modeli</div>' +
       '<div class="vs-model-list">' +
         AI_TTS_MODELS.map(m =>
-          '<div class="vs-model-card' + (curModel === m.id ? ' sel' : '') + '" onclick="savePrefs({aiTtsModel:\'' + m.id + '\'}).then(()=>{toast(\'Model: ' + m.lbl + ' ✓\');renderSetBody()})">' +
+          '<div class="vs-model-card' + (curModel === m.id ? ' sel' : '') + '" data-m="' + esc(m.id) + '" onclick="selectAiTtsModel(this.dataset.m)">' +
             '<div style="min-width:0">' +
               '<div class="vs-m-name">' + esc(m.lbl) + (m.badge ? '<span class="vs-badge ' + (m.bCls || '') + '">' + esc(m.badge) + '</span>' : '') + '</div>' +
               '<div class="vs-m-sub">' + esc(m.sub) + '</div>' +
@@ -703,13 +711,13 @@ async function renderSetBody() {
       '</div>' +
       '<div class="vs-voice-grid">' +
         filteredVoices.map(v =>
-          '<div class="vs-voice-card' + (curVoice === v.id ? ' sel' : '') + '" onclick="savePrefs({aiVoiceName:\'' + v.id + '\',aiNaturalVoice:true}).then(()=>{toast(\'Ses: ' + v.id + ' ✓\');renderSetBody()})">' +
+          '<div class="vs-voice-card' + (curVoice === v.id ? ' sel' : '') + '" data-v="' + esc(v.id) + '" onclick="selectAiVoice(this.dataset.v)">' +
             '<div class="vs-v-top">' +
               '<div style="min-width:0">' +
                 '<div class="vs-v-name">' + esc(v.id) + (v.star ? ' <span style="color:#FEBC11">★</span>' : '') + '</div>' +
                 '<div class="vs-v-gender ' + v.g + '">' + (v.g === 'f' ? 'Kadın' : 'Erkek') + ' • ' + esc(v.tag) + '</div>' +
               '</div>' +
-              '<button class="vs-play-btn" title="Dinle" onclick="event.stopPropagation();previewAiVoice(\'' + v.id + '\')">▶</button>' +
+              '<button class="vs-play-btn" title="Dinle" data-v="' + esc(v.id) + '" onclick="event.stopPropagation();previewAiVoice(this.dataset.v)">▶</button>' +
             '</div>' +
             '<div class="vs-v-desc">' + esc(v.desc) + '</div>' +
           '</div>'
@@ -719,21 +727,21 @@ async function renderSetBody() {
       '<div class="vs-sec-lbl">🎭 Konuşma Tarzı & Duygu</div>' +
       '<div class="vs-chip-grid">' +
         AI_TTS_STYLES.map(s =>
-          '<button class="chip' + (curStyle === s.id ? ' on' : '') + '" onclick="savePrefs({aiVoiceStyle:\'' + s.id + '\'}).then(()=>{toast(\'Tarz: ' + s.lbl + ' ✓\');renderSetBody()})">' + esc(s.ico + ' ' + s.lbl) + '</button>'
+          '<button class="chip' + (curStyle === s.id ? ' on' : '') + '" data-s="' + esc(s.id) + '" onclick="selectAiStyle(this.dataset.s)">' + esc(s.ico + ' ' + s.lbl) + '</button>'
         ).join('') +
       '</div>' +
       (curStyle === 'custom'
-        ? '<div class="set-card"><h4>Özel konuşma tarzı tarifi</h4><div style="display:flex;gap:8px"><input id="aiStyleCustomIn" class="inp" value="' + esc(curCustom) + '" placeholder="Örn. samimi, hafif esprili, radyo sunucusu gibi"><button class="p-btn" onclick="saveAiVoiceCustom()">✓</button></div></div>'
+        ? '<div class="set-card"><h4>Özel konuşma tarzı tarifi</h4><div style="display:flex;gap:8px"><input id="aiStyleCustomIn" class="inp" value="' + esc(curCustom) + '" oninput="prefs.aiVoiceStyleCustom=this.value" onkeydown="if(event.key===\'Enter\')saveAiVoiceCustom()" placeholder="Örn. samimi, hafif esprili, radyo sunucusu gibi"><button class="p-btn" onclick="saveAiVoiceCustom()">✓</button></div></div>'
         : '') +
 
       '<div class="vs-sec-lbl">⏱️ Konuşma Hızı / Tempo</div>' +
       '<div class="vs-chip-grid">' +
         AI_TTS_SPEEDS.map(sp =>
-          '<button class="chip' + (curSpeed === sp.id ? ' on' : '') + '" onclick="savePrefs({aiVoiceSpeed:\'' + sp.id + '\'}).then(()=>{toast(\'Hız: ' + sp.lbl + ' ✓\');renderSetBody()})">' + esc(sp.lbl) + '</button>'
+          '<button class="chip' + (curSpeed === sp.id ? ' on' : '') + '" data-sp="' + esc(sp.id) + '" onclick="selectAiSpeed(this.dataset.sp)">' + esc(sp.lbl) + '</button>'
         ).join('') +
       '</div>' +
 
-      '<div class="set-card"><h4>🔊 Test cümlesi & canlı önizleme</h4><div style="display:flex;gap:8px"><input id="aiSampleIn" class="inp" value="' + esc(sampleTxt) + '" oninput="window._aiVoiceSample=this.value" placeholder="Önizlenecek cümle..."><button class="p-btn" onclick="previewAiVoice(\'' + esc(curVoice) + '\')">Dinle</button></div></div>';
+      '<div class="set-card"><h4>🔊 Test cümlesi & canlı önizleme</h4><div style="display:flex;gap:8px"><input id="aiSampleIn" class="inp" value="' + esc(sampleTxt) + '" oninput="window._aiVoiceSample=this.value" onkeydown="if(event.key===\'Enter\')previewAiVoice(prefs.aiVoiceName||\'Sulafat\')" placeholder="Önizlenecek cümle..."><button class="p-btn" data-v="' + esc(curVoice) + '" onclick="previewAiVoice(this.dataset.v)">Dinle</button></div></div>';
     refreshAiVoiceStatus(false);
   } else if (curSetTab === 'ai_voice_pkg') {
     const rep = await fetch('/api/repair/status').then(r => r.json());
@@ -1144,6 +1152,67 @@ function getAiVoiceSummary() {
   return v.id + ' (' + (v.g === 'f' ? 'Kadın' : 'Erkek') + ') • ' + m.lbl.split(' (')[0] + ' • ' + s.lbl;
 }
 
+function buildAiVoiceQuickActions(stTxt, curModel, hasGemKey) {
+  const btns = [];
+  const low = String(stTxt || '').toLowerCase();
+  if (!hasGemKey && curModel !== 'local') {
+    btns.push('<button class="vs-quick-btn" onclick="openSetSection(\'ai_llm\')">🔑 API Anahtarı Ekle</button>');
+  }
+  if ((low.includes('429') || low.includes('kota') || low.includes('quota')) && curModel !== 'auto') {
+    btns.push('<button class="vs-quick-btn" onclick="selectAiTtsModel(\'auto\')">🔄 Otomatik Mode Geç</button>');
+  }
+  if ((low.includes('429') || low.includes('kota') || low.includes('403') || low.includes('401') || low.includes('anahtarı yok')) && curModel !== 'local') {
+    btns.push('<button class="vs-quick-btn" onclick="selectAiTtsModel(\'local\')">📱 Yerel Sese Geç</button>');
+  }
+  if (low.includes('429') || low.includes('kota') || low.includes('403')) {
+    btns.push('<button class="vs-quick-btn" onclick="openAiStudioLink()">🌐 AI Studio Kota/Plan</button>');
+  }
+  return btns.join('');
+}
+
+function applyAiVoiceStatusUi(text, level) {
+  window._aiVoiceLastStatus = text;
+  window._aiVoiceLastLevel = level || 'idle';
+  const bar = document.getElementById('vsStatusBar');
+  if (bar) {
+    bar.textContent = text;
+    bar.className = 'vs-status ' + window._aiVoiceLastLevel;
+  }
+  const qa = document.getElementById('vsQuickActions');
+  if (qa) {
+    const hasGemKey = !!(prefs.aiKey || '').trim() && (prefs.aiProvider === 'gemini' || !prefs.aiProvider || prefs.aiProvider === 'auto');
+    qa.innerHTML = buildAiVoiceQuickActions(text, prefs.aiTtsModel || 'auto', hasGemKey);
+  }
+}
+
+async function selectAiTtsModel(modelId) {
+  const m = AI_TTS_MODELS.find(x => x.id === modelId);
+  await savePrefs({ aiTtsModel: modelId });
+  toast('Model: ' + (m ? m.lbl : modelId) + ' ✓');
+  if (modelId === 'local') applyAiVoiceStatusUi('Hazır — Yerel Android Sesi seçildi (çevrimdışı, kotasız)', 'ok');
+  renderSetBody();
+}
+
+async function selectAiVoice(voiceId) {
+  await savePrefs({ aiVoiceName: voiceId, aiNaturalVoice: true });
+  toast('Ses: ' + voiceId + ' ✓');
+  renderSetBody();
+}
+
+async function selectAiStyle(styleId) {
+  const s = AI_TTS_STYLES.find(x => x.id === styleId);
+  await savePrefs({ aiVoiceStyle: styleId });
+  toast('Tarz: ' + (s ? s.lbl : styleId) + ' ✓');
+  renderSetBody();
+}
+
+async function selectAiSpeed(speedId) {
+  const sp = AI_TTS_SPEEDS.find(x => x.id === speedId);
+  await savePrefs({ aiVoiceSpeed: speedId });
+  toast('Hız: ' + (sp ? sp.lbl : speedId) + ' ✓');
+  renderSetBody();
+}
+
 async function saveAiVoiceCustom() {
   const txt = ((document.getElementById('aiStyleCustomIn') || {}).value || '').trim();
   await savePrefs({ aiVoiceStyle: 'custom', aiVoiceStyleCustom: txt });
@@ -1151,33 +1220,56 @@ async function saveAiVoiceCustom() {
   renderSetBody();
 }
 
+function stopAiVoicePoll() {
+  if (window._aiVoicePollTimer) {
+    clearInterval(window._aiVoicePollTimer);
+    window._aiVoicePollTimer = null;
+  }
+}
+
+async function stopAiVoicePreview() {
+  stopAiVoicePoll();
+  try { await fetch('/api/ai/voice/stop'); } catch (e) {}
+  applyAiVoiceStatusUi('⏹ Önizleme durduruldu', 'idle');
+}
+
 async function previewAiVoice(voiceId) {
+  stopAiVoicePoll();
   const sample = ((document.getElementById('aiSampleIn') || {}).value || window._aiVoiceSample || 'Merhaba kaptan! Ben KRAL sesli asistanın, yolun açık olsun.').trim();
   window._aiVoiceSample = sample;
-  const bar = document.getElementById('vsStatusBar');
-  window._aiVoiceLastStatus = '⏳ ' + voiceId + ' hazırlanıyor...';
-  if (bar) bar.textContent = window._aiVoiceLastStatus;
+  const liveCustom = document.getElementById('aiStyleCustomIn');
+  const styleCustom = liveCustom ? liveCustom.value.trim() : (prefs.aiVoiceStyleCustom || '');
+  if (liveCustom && prefs.aiVoiceStyleCustom !== styleCustom) {
+    prefs.aiVoiceStyleCustom = styleCustom;
+    savePrefs({ aiVoiceStyle: 'custom', aiVoiceStyleCustom: styleCustom });
+  }
+  const curModel = prefs.aiTtsModel || 'auto';
+  applyAiVoiceStatusUi(curModel === 'local' ? '⏳ Yerel Android Sesi başlatılıyor...' : '⏳ ' + voiceId + ' hazırlanıyor (' + curModel + ')...', 'busy');
   try {
     const r = await fetch('/api/ai/voice/preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         text: sample,
-        model: prefs.aiTtsModel || 'auto',
+        model: curModel,
         voice: voiceId,
         style: prefs.aiVoiceStyle || 'natural',
-        styleCustom: prefs.aiVoiceStyleCustom || '',
+        styleCustom: styleCustom,
         speed: prefs.aiVoiceSpeed || 'normal'
       })
     });
     const j = await r.json();
-    window._aiVoiceLastStatus = j.status || ('🔊 ' + voiceId + ' çalınıyor...');
-    if (bar) bar.textContent = window._aiVoiceLastStatus;
-    setTimeout(() => refreshAiVoiceStatus(true), 2200);
-    setTimeout(() => refreshAiVoiceStatus(true), 5200);
+    if (j && j.status) applyAiVoiceStatusUi(j.status, j.level || 'busy');
+    let ticks = 0;
+    window._aiVoicePollTimer = setInterval(async () => {
+      ticks++;
+      const done = await refreshAiVoiceStatus(true);
+      if (done || ticks >= 28 || curSetTab !== 'ai_voices') {
+        stopAiVoicePoll();
+      }
+    }, 650);
   } catch (e) {
-    window._aiVoiceLastStatus = 'Önizleme başlatılamadı (bağlantı hatası)';
-    if (bar) bar.textContent = window._aiVoiceLastStatus;
+    applyAiVoiceStatusUi('❌ Önizleme başlatılamadı (bağlantı hatası)', 'err');
   }
 }
 
@@ -1185,11 +1277,16 @@ async function refreshAiVoiceStatus(force) {
   try {
     const j = await (await fetch('/api/ai/voice/status')).json();
     const st = (j && j.status) ? String(j.status) : '';
+    const lvl = (j && j.level) ? String(j.level) : (st.startsWith('⚠️') ? 'warn' : (st.startsWith('❌') ? 'err' : (st.startsWith('✅') ? 'ok' : 'idle')));
+    const curModel = prefs.aiTtsModel || 'auto';
+    const hasGemKey = !!(prefs.aiKey || '').trim() && (prefs.aiProvider === 'gemini' || !prefs.aiProvider || prefs.aiProvider === 'auto');
+    if (!force && !hasGemKey && curModel !== 'local') return true;
     if (st && (force || !window._aiVoiceLastStatus)) {
-      window._aiVoiceLastStatus = st;
-      const bar = document.getElementById('vsStatusBar');
-      if (bar) bar.textContent = st;
+      applyAiVoiceStatusUi(st, lvl);
     }
-  } catch (e) {}
+    return lvl === 'ok' || lvl === 'warn' || lvl === 'err' || lvl === 'idle';
+  } catch (e) {
+    return false;
+  }
 }
 

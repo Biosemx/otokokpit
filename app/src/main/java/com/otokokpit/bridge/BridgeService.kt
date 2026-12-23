@@ -965,7 +965,8 @@ class BridgeService : Service() {
                     "/api/greet/auto" -> writeJson(out, JSONObject().put("ok", true).put("msg", mwv.speakGreeting(false)))
                     "/api/ai/clear" -> { aiBrain.clearMemory(); diagLogger.write("AI", "Hafıza temizlendi"); writeJsonOk(out) }
                     "/api/ai/test" -> { diagLogger.write("AI", "Test başlatıldı"); writeJson(out, JSONObject().put("ok", true).put("msg", mwv.testAiAssistant())) }
-                    "/api/ai/voice/status" -> writeJson(out, JSONObject().put("ok", true).put("status", aiBrain.lastTtsStatus).put("error", aiBrain.lastError).put("speaking", aiBrain.isNaturalSpeaking))
+                    "/api/ai/voice/status" -> writeJson(out, JSONObject().put("ok", true).put("status", aiBrain.lastTtsStatus).put("level", aiBrain.lastTtsLevel).put("error", aiBrain.lastError).put("speaking", aiBrain.isNaturalSpeaking))
+                    "/api/ai/voice/stop" -> { mwv.stopPreview(); writeJsonOk(out) }
                     "/api/ai/voice/preview" -> {
                         val j = try { if (bodyStr.isNotBlank()) JSONObject(bodyStr) else JSONObject() } catch (_: Exception) { JSONObject() }
                         val res = mwv.previewVoice(

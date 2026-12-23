@@ -1247,11 +1247,42 @@ body.speedo-active #aiBar.show {
 .vs-sum-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 .vs-status {
   font-size: 11px;
-  color: rgba(203,213,225,0.86);
-  background: rgba(0,0,0,0.28);
+  color: rgba(203,213,225,0.88);
+  background: rgba(0,0,0,0.32);
   border: 1px solid rgba(255,255,255,0.08);
   border-radius: 10px;
-  padding: 6px 10px;
+  padding: 7px 10px;
+  line-height: 1.38;
+  word-break: break-word;
+}
+.vs-status.busy { border-color: rgba(56,189,248,0.34); color: #BAE6FD; background: rgba(14,165,233,0.12); }
+.vs-status.ok { border-color: rgba(16,185,129,0.38); color: #A7F3D0; background: rgba(16,185,129,0.12); }
+.vs-status.warn { border-color: rgba(245,158,11,0.42); color: #FDE68A; background: rgba(245,158,11,0.12); }
+.vs-status.err { border-color: rgba(239,68,68,0.42); color: #FECACA; background: rgba(239,68,68,0.12); }
+.vs-quick-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.vs-quick-row:empty { display: none; }
+.vs-quick-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--text);
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.16);
+  cursor: pointer;
+}
+.vs-quick-btn:active { transform: scale(0.96); }
+.vs-stop-btn {
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 15px;
+  line-height: 1;
+  font-weight: 800;
+  color: #FCA5A5;
+  background: rgba(239,68,68,0.16);
+  border: 1px solid rgba(239,68,68,0.36);
+  cursor: pointer;
+  flex-shrink: 0;
 }
 .vs-sec-lbl {
   font-size: 12px;
