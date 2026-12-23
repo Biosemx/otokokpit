@@ -350,6 +350,7 @@ window.kokpitBack = function () {
   if (document.getElementById('fullPlayer')?.classList.contains('show')) { closeFullPlayer(); return true; }
   if (dashEditMode) { toggleEditDash(); return true; }
   if (curView === 'settings' && typeof settingsBack === 'function' && settingsBack()) return true;
+  if (curView === 'radio' && typeof radioBack === 'function' && radioBack()) return true;
   if (curView !== 'home') { goView('home'); return true; }
   return false;
 };
@@ -1097,7 +1098,7 @@ function initDashLongPressAndDrag() {
           activeCard = newCard;
           beginDrag(newCard, hx, hy);
         }
-      }, 450);
+      }, 500);
     }
   });
 }
@@ -1235,6 +1236,99 @@ function confirmClearDtc(preferSelected) {
   showModal(`<h3>Arıza Kodlarını Sil?</h3><p style="font-size:12px;color:var(--muted)">${desc}</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="s-btn" onclick="closeModal()">İptal</button><button class="p-btn" onclick="obdClearCmd(${useSel ? 'true' : 'false'})">Evet, Araç Beyninden Sil</button></div>`);
 }
 
+let radioSubView = null; // null | 'country_list' | 'tag_list' | 'search'
+let radioSubQuery = '';
+let radioSubTitle = '';
+let _radDragSuppressUntil = 0;
+
+function getRadioOrderKey(cat, q) {
+  if (cat === 'country') return 'country_' + String(q || '').toLowerCase();
+  if (cat === 'tag') return 'tag_' + String(q || '').toLowerCase();
+  return String(cat || 'tr');
+}
+
+function getSavedRadioOrders() {
+  try {
+    const ext = typeof getExtra === 'function' ? getExtra() : {};
+    if (ext.radioOrders && typeof ext.radioOrders === 'object') return ext.radioOrders;
+    return JSON.parse(localStorage.getItem('kral_radio_orders') || '{}');
+  } catch (e) { return {}; }
+}
+
+function saveRadioOrder(orderKey, ids) {
+  try {
+    const all = getSavedRadioOrders();
+    all[orderKey] = ids.slice(0, 300);
+    localStorage.setItem('kral_radio_orders', JSON.stringify(all));
+    if (typeof eSet === 'function') eSet('radioOrders', all);
+  } catch (e) {}
+}
+
+function applySavedRadioOrder(items, orderKey) {
+  if (!Array.isArray(items) || !items.length) return items;
+  const order = getSavedRadioOrders()[orderKey];
+  if (!Array.isArray(order) || !order.length) return items;
+  const rank = new Map();
+  order.forEach((id, idx) => rank.set(String(id), idx));
+  return items.slice().sort((a, b) => {
+    const ra = rank.has(String(a.id)) ? rank.get(String(a.id)) : 999999;
+    const rb = rank.has(String(b.id)) ? rank.get(String(b.id)) : 999999;
+    if (ra !== rb) return ra - rb;
+    return 0;
+  });
+}
+
+function radioBack() {
+  if (radioSubView === 'country_list') {
+    radioSubView = null;
+    radioSubQuery = '';
+    radioSubTitle = '';
+    activeRadioCat = 'countries';
+    updateRadioHeader();
+    openRadioCountries();
+    return true;
+  }
+  if (radioSubView === 'tag_list') {
+    radioSubView = null;
+    radioSubQuery = '';
+    radioSubTitle = '';
+    activeRadioCat = 'tags';
+    updateRadioHeader();
+    openRadioTags();
+    return true;
+  }
+  if (radioSubView === 'search') {
+    radioSubView = null;
+    radioSubQuery = '';
+    radioSubTitle = '';
+    updateRadioHeader();
+    if (activeRadioCat === 'countries') openRadioCountries();
+    else if (activeRadioCat === 'tags') openRadioTags();
+    else if (activeRadioCat === 'fav') openRadioFavs();
+    else openRadioCat(activeRadioCat);
+    return true;
+  }
+  if (activeRadioCat === 'countries' || activeRadioCat === 'tags') {
+    activeRadioCat = 'tr';
+    document.querySelectorAll('#radTabs .tab-pill').forEach(p => p.classList.toggle('on', p.dataset.cat === 'tr'));
+    updateRadioHeader();
+    openRadioCat('tr');
+    return true;
+  }
+  return false;
+}
+
+function updateRadioHeader() {
+  const ttlEl = document.getElementById('radSubTtl');
+  if (!ttlEl) return;
+  if (radioSubView === 'country_list') ttlEl.textContent = `Ülkeler › ${radioSubTitle || radioSubQuery}`;
+  else if (radioSubView === 'tag_list') ttlEl.textContent = `Türler › ${radioSubTitle || radioSubQuery}`;
+  else if (radioSubView === 'search') ttlEl.textContent = `Arama › ${radioSubQuery}`;
+  else if (activeRadioCat === 'countries') ttlEl.textContent = 'Canlı Radyo › Ülkeler';
+  else if (activeRadioCat === 'tags') ttlEl.textContent = 'Canlı Radyo › Türler';
+  else ttlEl.textContent = 'Canlı Radyo';
+}
+
 function renderRadioView() {
   const box = document.getElementById('viewBox'); if (!box) return;
   const trCnt = (st.stations || []).length || 15, favCnt = getFavs().filter(x => x.type === 'radio' || x.type === 'radio_url').length;
@@ -1244,41 +1338,300 @@ function renderRadioView() {
     { id: 'haber', lbl: 'Haber / Spor', cnt: '', ico: goldSvg('news') }, { id: 'countries', lbl: 'Ülkeler', cnt: '', ico: goldSvg('globe') },
     { id: 'tags', lbl: 'Türler', cnt: '', ico: goldSvg('tag') }, { id: 'fav', lbl: 'Favoriler', cnt: favCnt, ico: goldSvg('heart') }
   ];
-  box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Canlı Radyo</div>${uiRefreshBtn('refreshRadioList(this)', 'Yenile', 'btnRadRefresh')}</div><div class="row-actions"><input id="radSearchIn" class="inp" style="flex:1" placeholder="Radyo veya tür ara..." onkeydown="if(event.key==='Enter')openRadioCat('search',this.value)"><button class="p-btn" onclick="openRadioCat('search',document.getElementById('radSearchIn').value)">Ara</button></div><div id="radTabs" class="tab-strip">${tabs.map(t => `<button class="tab-pill${activeRadioCat === t.id ? ' on' : ''}" data-cat="${t.id}" onclick="selectRadioTab('${t.id}',this)"><span class="tp-ico">${t.ico}</span><span class="tp-txt">${esc(t.lbl)}</span>${t.cnt !== '' ? `<span class="tp-cnt">${t.cnt}</span>` : ''}</button>`).join('')}</div><div id="radList" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
-  if (activeRadioCat === 'countries') openRadioCountries(); else if (activeRadioCat === 'tags') openRadioTags(); else if (activeRadioCat === 'fav') openRadioFavs(); else openRadioCat(activeRadioCat);
+  const backAction = "if(!radioBack())goView('home')";
+  box.innerHTML = `<div class="sub-hdr">${uiBackBtn(backAction, 'Geri')}<div id="radSubTtl" class="sub-ttl">Canlı Radyo</div>${uiRefreshBtn('refreshRadioList(this)', 'Yenile', 'btnRadRefresh')}</div><div class="row-actions"><input id="radSearchIn" class="inp" style="flex:1" placeholder="Radyo veya tür ara..." onkeydown="if(event.key==='Enter')openRadioSearch(this.value)"><button class="p-btn" onclick="openRadioSearch(document.getElementById('radSearchIn').value)">Ara</button></div><div id="radTabs" class="tab-strip">${tabs.map(t => `<button class="tab-pill${activeRadioCat === t.id ? ' on' : ''}" data-cat="${t.id}" onclick="selectRadioTab('${t.id}',this)"><span class="tp-ico">${t.ico}</span><span class="tp-txt">${esc(t.lbl)}</span>${t.cnt !== '' ? `<span class="tp-cnt">${t.cnt}</span>` : ''}</button>`).join('')}</div><div id="radList" class="ch-grid"><small style="color:var(--muted)">Yükleniyor...</small></div>`;
+  updateRadioHeader();
+  if (radioSubView === 'country_list' && radioSubQuery) openRadioCat('country', radioSubQuery, radioSubTitle);
+  else if (radioSubView === 'tag_list' && radioSubQuery) openRadioCat('tag', radioSubQuery, radioSubTitle);
+  else if (radioSubView === 'search' && radioSubQuery) openRadioCat('search', radioSubQuery);
+  else if (activeRadioCat === 'countries') openRadioCountries();
+  else if (activeRadioCat === 'tags') openRadioTags();
+  else if (activeRadioCat === 'fav') openRadioFavs();
+  else openRadioCat(activeRadioCat);
 }
+
 function refreshRadioList(btn) {
   btn?.classList.add('spinning');
   toast('Radyo linkleri taranıyor...');
-  fetch('/api/radio/refresh').finally(() => setTimeout(() => { btn?.classList.remove('spinning'); if (curView === 'radio') openRadioCat(activeRadioCat); }, 900));
+  fetch('/api/radio/refresh').finally(() => setTimeout(() => {
+    btn?.classList.remove('spinning');
+    if (curView !== 'radio') return;
+    if (radioSubView === 'country_list') openRadioCat('country', radioSubQuery, radioSubTitle);
+    else if (radioSubView === 'tag_list') openRadioCat('tag', radioSubQuery, radioSubTitle);
+    else if (radioSubView === 'search') openRadioCat('search', radioSubQuery);
+    else if (activeRadioCat === 'countries') openRadioCountries();
+    else if (activeRadioCat === 'tags') openRadioTags();
+    else if (activeRadioCat === 'fav') openRadioFavs();
+    else openRadioCat(activeRadioCat);
+  }, 900));
 }
-function selectRadioTab(cat, el) { activeRadioCat = cat; document.querySelectorAll('#radTabs .tab-pill').forEach(p => p.classList.toggle('on', p.dataset.cat === cat)); el?.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' }); if (cat === 'countries') openRadioCountries(); else if (cat === 'tags') openRadioTags(); else if (cat === 'fav') openRadioFavs(); else openRadioCat(cat); }
-async function openRadioCat(cat, q = '') {
-  activeRadioCat = cat; document.querySelectorAll('#radTabs .tab-pill').forEach(p => p.classList.toggle('on', p.dataset.cat === cat));
-  const listEl = document.getElementById('radList'); if (!listEl) return;
-  if (cat === 'tr' && (st.stations || []).length) {
-    radioItemsCache = st.stations.map(r => ({ type: 'radio', id: r.id, name: r.name, color: r.color, url: '', logo: '' }));
-    listEl.innerHTML = radioItemsCache.map((r, i) => `<div class="ch-card${st.radioPlaying && st.activeRadioId === r.id ? ' playing' : ''}" onclick="playRadioByIdx(${i})"><div class="ch-logo" style="background:${esc(r.color || '#D9B45B')}22;color:${esc(r.color || '#D9B45B')}">📻</div><div class="ch-meta"><div class="ch-name">${esc(r.name)}</div><div class="ch-info">${st.radioPlaying && st.activeRadioId === r.id ? '● Çalıyor' : 'Türk Radyosu'}</div></div><button class="fav-ico${isFav('radio', r.id) ? ' on' : ''}" onclick="event.stopPropagation();toggleRadioFavIdx(${i})">${isFav('radio', r.id) ? '♥' : '♡'}</button></div>`).join('');
-    return;
+
+function selectRadioTab(cat, el) {
+  radioSubView = null; radioSubQuery = ''; radioSubTitle = '';
+  activeRadioCat = cat;
+  document.querySelectorAll('#radTabs .tab-pill').forEach(p => p.classList.toggle('on', p.dataset.cat === cat));
+  el?.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  updateRadioHeader();
+  if (cat === 'countries') openRadioCountries();
+  else if (cat === 'tags') openRadioTags();
+  else if (cat === 'fav') openRadioFavs();
+  else openRadioCat(cat);
+}
+
+function openRadioSearch(q) {
+  const qq = String(q || '').trim();
+  if (!qq) { toast('Aranacak radyo adını yazın'); return; }
+  radioSubView = 'search'; radioSubQuery = qq; radioSubTitle = qq;
+  updateRadioHeader();
+  openRadioCat('search', qq);
+}
+
+function renderRadioCardsHtml(items) {
+  return items.map((r, i) => {
+    const isPlaying = st.radioPlaying && st.activeRadioId === r.id;
+    const isCur = r.type === 'radio';
+    const favType = isCur ? 'radio' : 'radio_url';
+    const logoHtml = r.logo
+      ? `<img src="${esc(r.logo)}" onerror="this.remove()">`
+      : (isCur ? '📻' : '📻');
+    const logoStyle = (!r.logo && r.color) ? ` style="background:${esc(r.color)}22;color:${esc(r.color)}"` : '';
+    const subTxt = isPlaying ? '● Çalıyor' : (r.tags || r.sub || (isCur ? 'Türk Radyosu' : 'İnternet Radyosu'));
+    return `<div class="ch-card${isPlaying ? ' playing' : ''}" data-rad-idx="${i}" data-rad-id="${esc(r.id)}" onclick="onRadioCardClick(${i})"><div class="ch-logo"${logoStyle}>${logoHtml}</div><div class="ch-meta"><div class="ch-name">${esc(r.name)}</div><div class="ch-info">${esc(subTxt)}</div></div><button class="fav-ico${isFav(favType, r.id) ? ' on' : ''}" onclick="event.stopPropagation();toggleRadioFavIdx(${i})">${isFav(favType, r.id) ? '♥' : '♡'}</button></div>`;
+  }).join('');
+}
+
+function onRadioCardClick(i) {
+  if (Date.now() < _radDragSuppressUntil) return;
+  playRadioByIdx(i);
+}
+
+function initRadioDragReorder(listEl, orderKey) {
+  if (!listEl) return;
+  let holdTimer = null, dragging = false, activeCard = null, activeIdx = -1, ghost = null;
+  let pointerId = null, startX = 0, startY = 0, dropIdx = -1;
+
+  const clearGhost = () => {
+    if (ghost) { ghost.remove(); ghost = null; }
+    listEl.querySelectorAll('.ch-card').forEach(c => c.classList.remove('rad-dragging', 'rad-drop-target'));
+  };
+
+  const cleanup = () => {
+    clearTimeout(holdTimer); holdTimer = null;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onEnd);
+    window.removeEventListener('pointercancel', onEnd);
+    clearGhost();
+    dragging = false; activeCard = null; activeIdx = -1; dropIdx = -1; pointerId = null;
+  };
+
+  const beginDrag = (card, x, y) => {
+    dragging = true;
+    _radDragSuppressUntil = Date.now() + 800;
+    try { navigator.vibrate?.(35); } catch (e) {}
+    const rect = card.getBoundingClientRect();
+    card.classList.add('rad-dragging');
+    ghost = card.cloneNode(true);
+    ghost.classList.remove('rad-dragging');
+    ghost.classList.add('dash-drag-ghost');
+    ghost.style.width = rect.width + 'px';
+    ghost.style.height = rect.height + 'px';
+    ghost.style.left = (x - rect.width / 2) + 'px';
+    ghost.style.top = (y - rect.height / 2) + 'px';
+    document.body.appendChild(ghost);
+    toast('Sürükleyip bırakın • Sıralama kaydedilir');
+  };
+
+  const onMove = (e) => {
+    if (pointerId !== null && e.pointerId !== pointerId) return;
+    if (!dragging) {
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) cleanup();
+      return;
+    }
+    e.preventDefault();
+    if (ghost) {
+      ghost.style.left = (e.clientX - ghost.offsetWidth / 2) + 'px';
+      ghost.style.top = (e.clientY - ghost.offsetHeight / 2) + 'px';
+    }
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.ch-card[data-rad-idx]');
+    listEl.querySelectorAll('.ch-card').forEach(c => c.classList.remove('rad-drop-target'));
+    if (el && listEl.contains(el)) {
+      const idx = Number(el.dataset.radIdx);
+      if (idx !== activeIdx) {
+        el.classList.add('rad-drop-target');
+        dropIdx = idx;
+      } else {
+        dropIdx = -1;
+      }
+    } else {
+      dropIdx = -1;
+    }
+  };
+
+  const onEnd = () => {
+    if (dragging && activeIdx >= 0 && dropIdx >= 0 && activeIdx !== dropIdx) {
+      _radDragSuppressUntil = Date.now() + 500;
+      const moved = radioItemsCache.splice(activeIdx, 1)[0];
+      radioItemsCache.splice(dropIdx, 0, moved);
+      saveRadioOrder(orderKey, radioItemsCache.map(r => r.id));
+      listEl.innerHTML = renderRadioCardsHtml(radioItemsCache);
+      toast('Radyo sırası kaydedildi ✓');
+    } else if (dragging) {
+      _radDragSuppressUntil = Date.now() + 400;
+    }
+    cleanup();
+  };
+
+  listEl.onpointerdown = (e) => {
+    if (e.target.closest('button.fav-ico')) return;
+    const card = e.target.closest('.ch-card[data-rad-idx]');
+    if (!card || !listEl.contains(card)) return;
+    cleanup();
+    activeCard = card;
+    activeIdx = Number(card.dataset.radIdx);
+    pointerId = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    holdTimer = setTimeout(() => {
+      if (activeCard === card) beginDrag(card, startX, startY);
+    }, 500);
+  };
+}
+
+async function openRadioCat(cat, q = '', displayTitle = '') {
+  const isSub = (cat === 'country' || cat === 'tag' || cat === 'search');
+  if (!isSub) {
+    radioSubView = null; radioSubQuery = ''; radioSubTitle = '';
+    activeRadioCat = cat;
+    document.querySelectorAll('#radTabs .tab-pill').forEach(p => p.classList.toggle('on', p.dataset.cat === cat));
+  } else {
+    radioSubView = cat === 'country' ? 'country_list' : cat === 'tag' ? 'tag_list' : 'search';
+    radioSubQuery = q;
+    radioSubTitle = displayTitle || q;
+    const tabId = cat === 'country' ? 'countries' : cat === 'tag' ? 'tags' : activeRadioCat;
+    document.querySelectorAll('#radTabs .tab-pill').forEach(p => p.classList.toggle('on', p.dataset.cat === tabId));
   }
-  listEl.innerHTML = '<small style="color:var(--muted)">İstasyonlar getiriliyor...</small>';
+  updateRadioHeader();
+  const listEl = document.getElementById('radList'); if (!listEl) return;
+  const orderKey = getRadioOrderKey(cat, q);
+
+  // Türk Radyoları açıldığında 15 küratörlü istasyonu anında göster, ardından tüm TR listesini getir
+  if (cat === 'tr' && (st.stations || []).length) {
+    const instant = (st.stations || []).map(r => ({ type: 'radio', id: r.id, name: r.name, color: r.color, url: '', logo: '', tags: 'Türk Radyosu • Popüler' }));
+    radioItemsCache = applySavedRadioOrder(instant, orderKey);
+    listEl.innerHTML = renderRadioCardsHtml(radioItemsCache);
+    initRadioDragReorder(listEl, orderKey);
+  } else {
+    listEl.innerHTML = '<small style="color:var(--muted)">İstasyonlar getiriliyor...</small>';
+  }
+
   try {
     const res = await (await fetch(`/api/radio/browse?cat=${encodeURIComponent(cat)}&q=${encodeURIComponent(q)}`)).json();
-    radioItemsCache = (res.items || []).map((r, i) => ({ type: 'radio_url', id: r.id || ('rb_' + i), name: r.name || 'Radyo', url: r.url || '', logo: r.logo || '', sub: r.country || r.tags || 'İnternet Radyosu', tags: r.tags || '' }));
-    if (!radioItemsCache.length) { listEl.innerHTML = '<small style="color:var(--muted)">İstasyon bulunamadı.</small>'; return; }
-    listEl.innerHTML = radioItemsCache.map((r, i) => `<div class="ch-card${st.radioPlaying && st.activeRadioId === r.id ? ' playing' : ''}" onclick="playRadioByIdx(${i})"><div class="ch-logo">${r.logo ? `<img src="${esc(r.logo)}" onerror="this.remove()">` : '📻'}</div><div class="ch-meta"><div class="ch-name">${esc(r.name)}</div><div class="ch-info">${esc(r.tags || r.sub)}</div></div><button class="fav-ico${isFav('radio_url', r.id) ? ' on' : ''}" onclick="event.stopPropagation();toggleRadioFavIdx(${i})">${isFav('radio_url', r.id) ? '♥' : '♡'}</button></div>`).join('');
-  } catch (e) { listEl.innerHTML = '<small style="color:var(--muted)">Radyo listesi alınamadı.</small>'; }
+    // Eğer kullanıcı bekleme sırasında başka sekmeye geçtiyse eski sonucu basma
+    if (curView !== 'radio') return;
+    if (!isSub && activeRadioCat !== cat) return;
+    if (isSub && (radioSubQuery !== q)) return;
+    const fetched = (res.items || []).map((r, i) => ({
+      type: r.type === 'radio' ? 'radio' : 'radio_url',
+      id: r.id || ('rb_' + i),
+      name: r.name || 'Radyo',
+      url: r.url || '',
+      logo: r.logo || '',
+      color: r.color || '',
+      sub: r.country || r.tags || r.info || 'İnternet Radyosu',
+      tags: r.tags || r.info || ''
+    }));
+    if (!fetched.length) {
+      if (cat === 'tr' && radioItemsCache.length) return;
+      listEl.innerHTML = '<small style="color:var(--muted)">İstasyon bulunamadı.</small>';
+      return;
+    }
+    radioItemsCache = applySavedRadioOrder(fetched, orderKey);
+    listEl.innerHTML = renderRadioCardsHtml(radioItemsCache);
+    initRadioDragReorder(listEl, orderKey);
+    if (cat === 'tr') {
+      const cntEl = document.querySelector('#radTabs .tab-pill[data-cat="tr"] .tp-cnt');
+      if (cntEl) cntEl.textContent = String(radioItemsCache.length);
+    }
+  } catch (e) {
+    if (!(cat === 'tr' && radioItemsCache.length)) {
+      listEl.innerHTML = '<small style="color:var(--muted)">Radyo listesi alınamadı.</small>';
+    }
+  }
 }
-async function openRadioCountries() { const listEl = document.getElementById('radList'); if (!listEl) return; listEl.innerHTML = '<small style="color:var(--muted)">Ülkeler yükleniyor...</small>'; try { const items = (await (await fetch('/api/radio/countries')).json()).items || []; window._radCountries = items; listEl.innerHTML = items.slice(0, 60).map((c, i) => `<div class="ch-card" onclick="openRadioCat('country',window._radCountries[${i}].code||window._radCountries[${i}].name||window._radCountries[${i}])"><div class="ch-logo" style="color:var(--accent)">${goldSvg('globe')}</div><div class="ch-meta"><div class="ch-name">${esc(c.name || c.country || c)}</div><div class="ch-info">${c.stationcount ? c.stationcount + ' istasyon' : 'Ülke'}</div></div></div>`).join(''); } catch (e) {} }
-async function openRadioTags() { const listEl = document.getElementById('radList'); if (!listEl) return; listEl.innerHTML = '<small style="color:var(--muted)">Türler yükleniyor...</small>'; try { const items = (await (await fetch('/api/radio/tags')).json()).items || []; window._radTags = items; listEl.innerHTML = items.slice(0, 60).map((t, i) => `<div class="ch-card" onclick="openRadioCat('tag',window._radTags[${i}].name||window._radTags[${i}])"><div class="ch-logo" style="color:var(--accent)">${goldSvg('tag')}</div><div class="ch-meta"><div class="ch-name">${esc(t.name || t)}</div><div class="ch-info">${t.stationcount ? t.stationcount + ' istasyon' : 'Tür'}</div></div></div>`).join(''); } catch (e) {} }
-function openRadioFavs() { const listEl = document.getElementById('radList'); if (!listEl) return; radioItemsCache = getFavs().filter(x => x.type === 'radio' || x.type === 'radio_url'); if (!radioItemsCache.length) { listEl.innerHTML = '<small style="color:var(--muted)">Henüz favori radyo eklemediniz.</small>'; return; } listEl.innerHTML = radioItemsCache.map((r, i) => `<div class="ch-card${st.radioPlaying && st.activeRadioId === r.id ? ' playing' : ''}" onclick="playRadioByIdx(${i})"><div class="ch-logo">${r.logo ? `<img src="${esc(r.logo)}" onerror="this.remove()">` : '📻'}</div><div class="ch-meta"><div class="ch-name">${esc(r.name)}</div><div class="ch-info">Favori Radyo</div></div><button class="fav-ico on" onclick="event.stopPropagation();toggleRadioFavIdx(${i})">♥</button></div>`).join(''); }
+
+async function openRadioCountries() {
+  radioSubView = null; radioSubQuery = ''; radioSubTitle = '';
+  activeRadioCat = 'countries';
+  updateRadioHeader();
+  const listEl = document.getElementById('radList'); if (!listEl) return;
+  listEl.innerHTML = '<small style="color:var(--muted)">Ülkeler yükleniyor...</small>';
+  try {
+    const items = (await (await fetch('/api/radio/countries')).json()).items || [];
+    window._radCountries = items;
+    listEl.innerHTML = items.slice(0, 70).map((c, i) => {
+      const cnt = c.stationcount || c.count || 0;
+      return `<div class="ch-card" onclick="openRadioCat('country',window._radCountries[${i}].code||window._radCountries[${i}].name||window._radCountries[${i}],window._radCountries[${i}].name||window._radCountries[${i}].code)"><div class="ch-logo" style="color:var(--accent)">${goldSvg('globe')}</div><div class="ch-meta"><div class="ch-name">${esc(c.name || c.country || c)}</div><div class="ch-info">${cnt ? cnt + ' istasyon' : 'Ülke'}</div></div></div>`;
+    }).join('');
+  } catch (e) { listEl.innerHTML = '<small style="color:var(--muted)">Ülkeler yüklenemedi.</small>'; }
+}
+
+async function openRadioTags() {
+  radioSubView = null; radioSubQuery = ''; radioSubTitle = '';
+  activeRadioCat = 'tags';
+  updateRadioHeader();
+  const listEl = document.getElementById('radList'); if (!listEl) return;
+  listEl.innerHTML = '<small style="color:var(--muted)">Türler yükleniyor...</small>';
+  try {
+    const items = (await (await fetch('/api/radio/tags')).json()).items || [];
+    window._radTags = items;
+    listEl.innerHTML = items.slice(0, 70).map((t, i) => {
+      const cnt = t.stationcount || t.count || 0;
+      return `<div class="ch-card" onclick="openRadioCat('tag',window._radTags[${i}].name||window._radTags[${i}],window._radTags[${i}].name||window._radTags[${i}])"><div class="ch-logo" style="color:var(--accent)">${goldSvg('tag')}</div><div class="ch-meta"><div class="ch-name">${esc(t.name || t)}</div><div class="ch-info">${cnt ? cnt + ' istasyon' : 'Tür'}</div></div></div>`;
+    }).join('');
+  } catch (e) { listEl.innerHTML = '<small style="color:var(--muted)">Türler yüklenemedi.</small>'; }
+}
+
+function openRadioFavs() {
+  radioSubView = null; radioSubQuery = ''; radioSubTitle = '';
+  activeRadioCat = 'fav';
+  updateRadioHeader();
+  const listEl = document.getElementById('radList'); if (!listEl) return;
+  const favs = getFavs().filter(x => x.type === 'radio' || x.type === 'radio_url');
+  radioItemsCache = applySavedRadioOrder(favs, 'fav');
+  if (!radioItemsCache.length) { listEl.innerHTML = '<small style="color:var(--muted)">Henüz favori radyo eklemediniz.</small>'; return; }
+  listEl.innerHTML = renderRadioCardsHtml(radioItemsCache);
+  initRadioDragReorder(listEl, 'fav');
+}
+
 function playRadioByIdx(i) {
   const r = radioItemsCache[i]; if (!r) return;
   switchToAudioMedia('radio', r.id, r.name, r.type === 'radio' ? 'Türk Radyosu' : (r.sub || 'İnternet Radyosu'), r.logo || '');
-  if (r.type === 'radio') fetch(`/api/radio/play?id=${encodeURIComponent(r.id)}`).then(() => { pollState(); openRadioCat('tr'); });
-  else fetch(`/api/radio/playUrl?id=${encodeURIComponent(r.id)}&name=${encodeURIComponent(r.name)}&url=${encodeURIComponent(r.url)}&logo=${encodeURIComponent(r.logo || '')}&sub=${encodeURIComponent(r.sub || 'İnternet Radyosu')}`).then(pollState);
+  if (r.type === 'radio') fetch(`/api/radio/play?id=${encodeURIComponent(r.id)}`).then(() => {
+    pollState();
+    const listEl = document.getElementById('radList');
+    if (listEl && curView === 'radio') listEl.innerHTML = renderRadioCardsHtml(radioItemsCache);
+  });
+  else fetch(`/api/radio/playUrl?id=${encodeURIComponent(r.id)}&name=${encodeURIComponent(r.name)}&url=${encodeURIComponent(r.url)}&logo=${encodeURIComponent(r.logo || '')}&sub=${encodeURIComponent(r.sub || 'İnternet Radyosu')}`).then(() => {
+    pollState();
+    const listEl = document.getElementById('radList');
+    if (listEl && curView === 'radio') listEl.innerHTML = renderRadioCardsHtml(radioItemsCache);
+  });
 }
-function toggleRadioFavIdx(i) { const r = radioItemsCache[i]; if (r) toggleFavItem(r).then(() => { if (activeRadioCat === 'fav') openRadioFavs(); }); }
+
+function toggleRadioFavIdx(i) {
+  const r = radioItemsCache[i];
+  if (r) toggleFavItem(r).then(() => {
+    if (curView !== 'radio') return;
+    if (activeRadioCat === 'fav' && !radioSubView) openRadioFavs();
+    else {
+      const listEl = document.getElementById('radList');
+      if (listEl) listEl.innerHTML = renderRadioCardsHtml(radioItemsCache);
+    }
+  });
+}
 
 async function renderTvView() {
   const box = document.getElementById('viewBox'); if (!box) return;

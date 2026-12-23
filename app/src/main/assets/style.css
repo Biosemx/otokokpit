@@ -1204,4 +1204,13 @@ body.speedo-active #aiBar.show {
   flex-direction: column;
   gap: 10px;
 }
+.ch-card.rad-dragging {
+  opacity: 0.35;
+  border: 1px dashed var(--accent) !important;
+}
+.ch-card.rad-drop-target {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px var(--accent-glow), inset 0 0 18px rgba(226, 196, 122, 0.14) !important;
+  transform: scale(1.02);
+}
 
