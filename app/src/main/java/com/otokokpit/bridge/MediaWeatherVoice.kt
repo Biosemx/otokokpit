@@ -410,8 +410,7 @@ class MediaWeatherVoice(
 
     fun speakGreeting(forceTest: Boolean): String {
         val ext = prefs.getString("extra_cfg", "{}") ?: "{}"
-        if (!forceTest && ext.contains("\"greetEnabled\":false")) return "Karşılama kapalı"
-        if (!forceTest && ext.contains("\"greetOff\":true")) return "Karşılama kapalı"
+        if (!forceTest && !ext.contains("\"greetEnabled\":true")) return "Karşılama kapalı"
         if (!forceTest && autoGreetedThisRun) return "Bu oturumda karşılama zaten yapıldı"
         val oncePerDay = prefs.getBoolean("greet_once_day", false)
         val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -436,7 +435,7 @@ class MediaWeatherVoice(
         }
         if (isBday) msg += " Doğum günün kutlu olsun!"
 
-        val greetWeather = !ext.contains("\"greetWeather\":false")
+        val greetWeather = ext.contains("\"greetWeather\":true")
         if (greetWeather && hasRealGps && weatherTemp != "--") {
             msg += " $cityName $weatherTemp derece, $weatherDesc."
             if (weatherCode >= 51) msg += " Yollar kaygan olabilir, dikkatli sürün."

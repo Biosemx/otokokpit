@@ -755,8 +755,8 @@ async function renderSetBody() {
   } else if (curSetTab === 'ai_greet') {
     b.innerHTML =
       '<div class="set-card"><h4>Adın</h4><p style="font-size:11px;color:var(--muted)">Karşılamada kullanılır. İsteğe bağlı</p><div style="display:flex;gap:8px"><input id="gName" class="inp" value="' + esc(prefs.greetName) + '"><button class="p-btn" onclick="saveGreetSet()">✓</button></div></div>' +
-      togHtml('Karşılama sesi', 'Araç bağlanınca kısa bir sesli karşılama; mikrofon kapalı kalır', !getExtra().greetOff, "eSet('greetOff',!eGet('greetOff',false)).then(renderSetBody)") +
-      togHtml('Karşılamada hava durumu', 'Yaklaşık konumdan yağmur, kar, buzlanma gibi uyarılar söylenir', eGet('greetWeather', true), "eSet('greetWeather',!eGet('greetWeather',true)).then(renderSetBody)") +
+      togHtml('Karşılama sesi', 'Araç bağlanınca kısa bir sesli karşılama; mikrofon kapalı kalır', eGet('greetEnabled', false), "eSet('greetEnabled',!eGet('greetEnabled',false)).then(renderSetBody)") +
+      togHtml('Karşılamada hava durumu', 'Yaklaşık konumdan yağmur, kar, buzlanma gibi uyarılar söylenir', eGet('greetWeather', false), "eSet('greetWeather',!eGet('greetWeather',false)).then(renderSetBody)") +
       setCardHtml('▶', 'Karşılamayı dinle', 'Hemen seslendir', 'rgba(217,180,91,0.14)', 'rgba(217,180,91,0.24)', "fetch('/api/greet/test').then(()=>toast('Karşılama okunuyor...'))");
   } else if (curSetTab === 'media') {
     b.innerHTML =

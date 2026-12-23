@@ -1152,6 +1152,7 @@ function renderGetz() {
   const box = document.getElementById('viewBox'); if (!box) return;
   _lastDtcSig = '';
   _lastHealthSig = '';
+  window._getzDtcScanned = false;
   box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Hyundai Getz</div><button id="getzDemoBtn" class="s-btn" onclick="toggleObdDemo()">🧪 Demo</button></div><div class="obd-top-bar"><div><b id="getzStat">Bağlanıyor...</b><div id="getzDiagMsg" style="font-size:11.5px;color:var(--muted)">Hazır</div></div><div style="display:flex;gap:6px"><button class="s-btn" onclick="obdReconnectCmd()">🔌 Bağlan</button><button class="s-btn" onclick="openSpeedo()">🏎️ Kadran</button></div></div><div class="obd-grid"><div class="obd-tile"><small>Hız</small><b id="gzSpd">0 km/s</b></div><div class="obd-tile"><small>Devir</small><b id="gzRpm">0 RPM</b></div><div class="obd-tile" id="gzTempBox"><small>Motor Suyu</small><b id="gzTemp">0 °C</b></div><div class="obd-tile" id="gzVoltBox"><small>Akü Voltajı</small><b id="gzVolt">0.0 V</b></div><div class="obd-tile"><small>Turbo MAP</small><b id="gzMap">0 kPa</b></div><div class="obd-tile"><small>Yakıt Rayı</small><b id="gzRail">0 bar</b></div><div class="obd-tile"><small>MAF Hava</small><b id="gzMaf">0.0 g/s</b></div><div class="obd-tile" id="gzMilBox"><small>Motor Işığı</small><b id="gzMil">Sönük</b></div></div><div class="row-actions"><button class="p-btn" onclick="obdScanCmd()">🔍 Arıza Tara</button><button class="s-btn" onclick="obdHealthCmd()">🩺 Getz Sağlık</button><button class="s-btn" onclick="obdExplainCmd('dtc')">🤖 AI Yorumla</button><button class="s-btn red" onclick="confirmClearDtc()">🧹 Arıza Sil</button></div><div id="gzHealthBox"></div><div id="gzDtcList" class="dtc-list"></div>`;
   updateGetzLive(st);
 }
@@ -1177,11 +1178,12 @@ function renderDtcList(arr) {
   const dl = document.getElementById('gzDtcList'); if (!dl) return;
   const codesNow = new Set(arr.map(d => d.code));
   for (const c of Array.from(selectedDtcCodes)) { if (!codesNow.has(c)) selectedDtcCodes.delete(c); }
-  const sig = arr.map(d => `${d.code}:${d.pending ? 1 : 0}:${d.permanent ? 1 : 0}:${selectedDtcCodes.has(d.code) ? 1 : 0}`).join('|');
-  if (sig === _lastDtcSig && dl.innerHTML.trim()) return;
+  const scanned = !!window._getzDtcScanned;
+  const sig = (scanned ? 'S:' : 'N:') + arr.map(d => `${d.code}:${d.pending ? 1 : 0}:${d.permanent ? 1 : 0}:${selectedDtcCodes.has(d.code) ? 1 : 0}`).join('|');
+  if (sig === _lastDtcSig) return;
   _lastDtcSig = sig;
   if (!arr.length) {
-    dl.innerHTML = '<div class="set-card" style="font-size:12.5px;color:#34D399">✓ Kayıtlı arıza kodu yok (Hyundai Getz temiz).</div>';
+    dl.innerHTML = scanned ? '<div class="set-card" style="font-size:12.5px;color:#34D399">✓ Kayıtlı arıza kodu yok.</div>' : '';
     return;
   }
   const allChecked = arr.every(d => selectedDtcCodes.has(d.code));
@@ -1235,6 +1237,8 @@ function obdReconnectCmd() {
   if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Vgate Pro 2S bağlanıyor...' });
 }
 function obdScanCmd() {
+  window._getzDtcScanned = true;
+  _lastDtcSig = '';
   fetch('/api/obd/scan').then(() => { toast('Arıza kodları taranıyor...'); pollState(); });
   if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: 'Arıza kodları taranıyor...' });
 }
@@ -2095,14 +2099,14 @@ function renderNavView() {
   box.innerHTML =
     `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Yol Tarifi &amp; Navigasyon</div></div>` +
     `<div class="row-actions"><input id="navQ" class="inp" style="flex:1" placeholder="Hedef, ilçe veya mekan yaz..." onkeydown="if(event.key==='Enter')navGo('custom',this.value)"><button class="p-btn" onclick="navGo('custom',document.getElementById('navQ').value)">🧭 Başlat</button></div>` +
-    `<div class="nav-sec-hdr"><span class="nav-sec-ttl">🏠 Ev &amp; İş</span></div>` +
+    `<div class="nav-sec-hdr"><span class="nav-sec-ttl">Ev &amp; İş</span></div>` +
     `<div class="nav-hw-grid">` +
       `<div class="nav-place-card"><div class="nav-place-ico">🏠</div><div class="nav-place-meta"><div class="nav-place-name">Ev Adresi</div><div class="nav-place-addr">${homeAddr ? `${homeHasCoord ? '📍 ' : ''}${esc(homeAddr)}` : 'Ayarlanmadı'}</div></div><div class="nav-place-acts"><button class="nav-mini-btn" onclick="editNavAddr('home')" title="Ayarla">✏️</button><button class="nav-go-btn" onclick="poiClick('home')">🧭 Git</button></div></div>` +
       `<div class="nav-place-card"><div class="nav-place-ico">💼</div><div class="nav-place-meta"><div class="nav-place-name">İş Adresi</div><div class="nav-place-addr">${workAddr ? `${workHasCoord ? '📍 ' : ''}${esc(workAddr)}` : 'Ayarlanmadı'}</div></div><div class="nav-place-acts"><button class="nav-mini-btn" onclick="editNavAddr('work')" title="Ayarla">✏️</button><button class="nav-go-btn" onclick="poiClick('work')">🧭 Git</button></div></div>` +
     `</div>` +
-    `<div class="nav-sec-hdr"><span class="nav-sec-ttl">⭐ Favori Adresler (${places.length})</span><button class="p-btn" style="padding:6px 11px;font-size:12px" onclick="openNavPlaceModal(-1)">+ Yeni Yer Ekle</button></div>` +
+    `<div class="nav-sec-hdr"><span class="nav-sec-ttl">Favori Adresler (${places.length})</span><button class="p-btn" style="padding:6px 11px;font-size:12px" onclick="openNavPlaceModal(-1)">+ Yeni Yer Ekle</button></div>` +
     favHtml +
-    `<div class="nav-sec-hdr"><span class="nav-sec-ttl">📍 Yakındaki Yerler</span></div>` +
+    `<div class="nav-sec-hdr"><span class="nav-sec-ttl">Yakındaki Yerler</span></div>` +
     `<div class="ch-grid">` +
       `<div class="ch-card" onclick="navGo('benzinlik')"><div class="ch-logo">⛽</div><div class="ch-meta"><div class="ch-name">Benzinlik</div><div class="ch-info">En yakın akaryakıt</div></div></div>` +
       `<div class="ch-card" onclick="navGo('dinlenme')"><div class="ch-logo">☕</div><div class="ch-meta"><div class="ch-name">Dinlenme Tesisi</div><div class="ch-info">Mola noktası</div></div></div>` +
@@ -2584,11 +2588,10 @@ function renderParkView() {
   const saved = !!st.parkSaved;
   const tStr = st.parkTime ? new Date(st.parkTime).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-';
   const gpsOk = !!st.hasRealGps;
-  const gpsTxt = gpsOk ? `● GPS Hazır${st.city ? ' • ' + st.city : ''}` : `○ ${st.city || 'GPS bekleniyor...'}`;
   const addrTxt = (st.parkAddr || '').trim() || (st.parkLat && st.parkLon ? `${Number(st.parkLat).toFixed(5)}, ${Number(st.parkLon).toFixed(5)}` : 'Konum kaydedildi');
 
   box.innerHTML =
-    `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Arabam Nerede?</div><span id="parkGpsPill" class="park-gps-pill${gpsOk ? ' ok' : ''}">${esc(gpsTxt)}</span></div>` +
+    `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Arabam Nerede?</div></div>` +
     `<div class="set-card">` +
       `<div class="set-row"><div><h4>${saved ? '🅿️ Araç Konumu Kayıtlı' : '🅿️ Park Konumu Kaydedilmedi'}</h4><p id="parkAddrSub">${saved ? esc(addrTxt) : 'Park ettiğinizde tek dokunuşla GPS konumunu veya manuel adresi kaydedin.'}</p></div>${!gpsOk ? '<button class="s-btn" style="padding:6px 10px;font-size:11.5px" onclick="refreshWeather()">📍 GPS Yenile</button>' : ''}</div>` +
       (saved
@@ -2617,11 +2620,6 @@ function renderParkView() {
 
 function updateParkLive(s) {
   if (!s || curView !== 'park') return;
-  const pill = document.getElementById('parkGpsPill');
-  if (pill) {
-    pill.classList.toggle('ok', !!s.hasRealGps);
-    pill.textContent = s.hasRealGps ? `● GPS Hazır${s.city ? ' • ' + s.city : ''}` : `○ ${s.city || 'GPS bekleniyor...'}`;
-  }
   const distEl = document.getElementById('parkDistVal');
   if (distEl && s.parkSaved) distEl.textContent = formatDistTr(s.parkDistM);
   const addrEl = document.getElementById('parkAddrSub');

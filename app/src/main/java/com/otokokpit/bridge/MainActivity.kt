@@ -834,29 +834,51 @@ class MainActivity : Activity() {
                 }
                 if (!window.__kralYtFsInit) {
                   window.__kralYtFsInit = true;
+                  window.__kralSpeedGuardUntil = 0;
+                  window.__kralDblSuppressUntil = 0;
+                  var clampSpeed = function() {
+                    try {
+                      if (Date.now() > (window.__kralSpeedGuardUntil || 0)) return;
+                      document.querySelectorAll('video').forEach(function(v) {
+                        if (v && v.playbackRate && v.playbackRate !== 1) v.playbackRate = 1;
+                      });
+                    } catch(e){}
+                  };
+                  document.addEventListener('ratechange', clampSpeed, true);
+
+                  var isDocFs = function() {
+                    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+                  };
                   var reportFs = function() {
-                    var isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-                    if (window.AndroidExt && window.AndroidExt.onWebFullscreen) window.AndroidExt.onWebFullscreen(isFs);
+                    if (window.AndroidExt && window.AndroidExt.onWebFullscreen) window.AndroidExt.onWebFullscreen(isDocFs());
                   };
                   document.addEventListener('fullscreenchange', reportFs, true);
                   document.addEventListener('webkitfullscreenchange', reportFs, true);
 
-                  var lastTapTime = 0, lastTapX = 0, lastTapY = 0;
+                  var lastTapTime = 0, lastTapX = 0, lastTapY = 0, pendingDbl = false, touchStartX = 0, touchStartY = 0;
                   var isYtSite = function() {
                     var h = (location.hostname || '').toLowerCase();
                     return h.indexOf('youtube.com') >= 0 && h.indexOf('music.youtube.com') < 0;
                   };
-                  var isOnPlayer = function(t) {
+                  var isOnPlayer = function(t, x, y) {
                     if (!t) return false;
                     if (t.closest && t.closest('#movie_player, .html5-video-player, .player-container, ytm-player, #player, video')) return true;
                     var v = document.querySelector('video');
                     if (v) {
                       var r = v.getBoundingClientRect();
-                      return r.width > 120 && r.height > 80 && lastTapX >= r.left && lastTapX <= r.right && lastTapY >= r.top && lastTapY <= r.bottom;
+                      return r.width > 120 && r.height > 80 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
                     }
                     return false;
                   };
+                  var guardSpeed = function() {
+                    window.__kralSpeedGuardUntil = Date.now() + 1800;
+                    clampSpeed();
+                    setTimeout(clampSpeed, 150);
+                    setTimeout(clampSpeed, 450);
+                    setTimeout(clampSpeed, 900);
+                  };
                   var enterFs = function() {
+                    guardSpeed();
                     var btn = document.querySelector('.fullscreen-icon, button.fullscreen-icon, button[aria-label*="Tam ekran"], button[aria-label*="Full screen"], .ytp-fullscreen-button');
                     if (btn) { try { btn.click(); return; } catch(e){} }
                     var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player, video');
@@ -866,43 +888,72 @@ class MainActivity : Activity() {
                     }
                   };
                   var exitFs = function() {
-                    if (document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen().catch(function(){}); return; }
-                    if (document.webkitFullscreenElement && document.webkitExitFullscreen) { try { document.webkitExitFullscreen(); return; } catch(e){} }
+                    guardSpeed();
+                    try {
+                      var exBtn = document.querySelector('button[aria-label*="Tam ekrandan çık"], button[aria-label*="Exit full screen"], button[aria-label*="Küçült"], button.fullscreen-icon[aria-pressed="true"]');
+                      if (exBtn) exBtn.click();
+                    } catch(e){}
+                    try {
+                      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
+                      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+                    } catch(e){}
                     if (window.AndroidExt && window.AndroidExt.exitFullscreen) window.AndroidExt.exitFullscreen();
                   };
-                  document.addEventListener('touchend', function(ev) {
+                  ['pointerdown', 'mousedown', 'click', 'dblclick'].forEach(function(evt) {
+                    document.addEventListener(evt, function(ev) {
+                      if (Date.now() < (window.__kralDblSuppressUntil || 0)) {
+                        ev.preventDefault();
+                        ev.stopImmediatePropagation();
+                      }
+                    }, true);
+                  });
+                  document.addEventListener('touchstart', function(ev) {
                     try {
-                      if (!ev.changedTouches || !ev.changedTouches.length) return;
-                      var isFsNow = !!(document.fullscreenElement || document.webkitFullscreenElement);
-                      if (isFsNow && window.AndroidExt && window.AndroidExt.onUserTap) window.AndroidExt.onUserTap();
+                      if (!ev.touches || ev.touches.length !== 1) return;
+                      var tc = ev.touches[0];
+                      touchStartX = tc.clientX;
+                      touchStartY = tc.clientY;
                       if (!isYtSite()) return;
-                      var tc = ev.changedTouches[0];
+                      var fsNow = isDocFs();
                       var now = Date.now();
                       var dx = Math.abs(tc.clientX - lastTapX);
                       var dy = Math.abs(tc.clientY - lastTapY);
-                      if (now - lastTapTime < 330 && dx < 60 && dy < 60) {
-                        if (isFsNow) {
-                          ev.preventDefault();
-                          ev.stopImmediatePropagation();
-                          lastTapTime = 0;
-                          exitFs();
-                          return;
-                        }
+                      if (now - lastTapTime < 350 && dx < 65 && dy < 65 && (fsNow || isOnPlayer(ev.target, tc.clientX, tc.clientY))) {
+                        pendingDbl = true;
+                        window.__kralDblSuppressUntil = now + 500;
+                        guardSpeed();
+                        ev.preventDefault();
+                        ev.stopImmediatePropagation();
+                      } else {
+                        pendingDbl = false;
+                      }
+                    } catch(e){}
+                  }, { capture: true, passive: false });
+                  document.addEventListener('touchend', function(ev) {
+                    try {
+                      if (!ev.changedTouches || !ev.changedTouches.length) return;
+                      var tc = ev.changedTouches[0];
+                      var fsNow = isDocFs();
+                      if (fsNow && window.AndroidExt && window.AndroidExt.onUserTap) window.AndroidExt.onUserTap();
+                      if (!isYtSite()) return;
+                      if (pendingDbl) {
+                        pendingDbl = false;
+                        lastTapTime = 0;
+                        window.__kralDblSuppressUntil = Date.now() + 450;
+                        ev.preventDefault();
+                        ev.stopImmediatePropagation();
+                        if (fsNow) exitFs();
+                        else enterFs();
+                        return;
+                      }
+                      var moveDist = Math.abs(tc.clientX - touchStartX) + Math.abs(tc.clientY - touchStartY);
+                      if (moveDist < 32) {
+                        lastTapTime = Date.now();
                         lastTapX = tc.clientX;
                         lastTapY = tc.clientY;
-                        if (isOnPlayer(ev.target)) {
-                          ev.preventDefault();
-                          ev.stopImmediatePropagation();
-                          lastTapTime = 0;
-                          enterFs();
-                          return;
-                        }
                       }
-                      lastTapTime = now;
-                      lastTapX = tc.clientX;
-                      lastTapY = tc.clientY;
                     } catch(e){}
-                  }, true);
+                  }, { capture: true, passive: false });
                 }
               } catch(e){}
             })();
@@ -964,20 +1015,22 @@ class MainActivity : Activity() {
 
     private fun exitExtFullscreen() {
         mainHandler.removeCallbacks(extHomeHideRunnable)
-        try {
-            extWebView.evaluateJavascript(
-                "(function(){try{if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen();else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen();}catch(e){}})();",
-                null
-            )
-        } catch (_: Exception) {}
         if (extCustomView != null) {
             extFsContainer.removeAllViews()
             extFsContainer.visibility = View.GONE
             val cb = extCustomCallback
             extCustomView = null
             extCustomCallback = null
-            cb?.onCustomViewHidden()
+            try { cb?.onCustomViewHidden() } catch (_: Exception) {}
         }
+        try {
+            extWebView.evaluateJavascript(
+                "(function(){try{window.__kralSpeedGuardUntil=Date.now()+1800;document.querySelectorAll('video').forEach(function(v){if(v&&v.playbackRate!==1)v.playbackRate=1;});var ex=document.querySelector('button[aria-label*=\"Tam ekrandan çık\"],button[aria-label*=\"Exit full screen\"],button[aria-label*=\"Küçült\"],button.fullscreen-icon[aria-pressed=\"true\"]');if(ex)ex.click();if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(function(){});else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen();}catch(e){}})();",
+                null
+            )
+        } catch (_: Exception) {}
+        extWebView.visibility = if (extVisible) View.VISIBLE else View.INVISIBLE
+        if (extVisible) extWebView.bringToFront()
         setExtFullscreenState(false)
     }
 
