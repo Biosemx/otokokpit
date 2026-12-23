@@ -4,12 +4,15 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.*
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.location.Location
 import android.media.AudioManager
 import android.net.Uri
@@ -20,6 +23,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.provider.Settings
 import android.view.KeyEvent
 import org.json.JSONArray
 import org.json.JSONObject
@@ -47,6 +51,11 @@ class BridgeService : Service() {
         @Volatile var lastPhoneSeenMs = 0L
         @Volatile var aaCurrentUrl = ""
         @Volatile var aaAutoSyncEnabled = true
+        @Volatile var extMediaJson = "{\"active\":false}"
+        @Volatile var extMediaSource = ""
+        @Volatile var extMediaUpdatedMs = 0L
+        @Volatile var musicVolumePct = -1
+        @Volatile var lastEmittedVolPct = -1
         @Volatile var obdStatusText = "Bekleniyor"
         @Volatile var coolantTemp = 0
         @Volatile var speed = 0
@@ -99,6 +108,51 @@ class BridgeService : Service() {
             }
         }
 
+        fun updateExtMedia(src: String, jsonStr: String) {
+            try {
+                val obj = JSONObject(jsonStr)
+                val now = System.currentTimeMillis()
+                extMediaJson = obj.toString()
+                extMediaSource = src
+                extMediaUpdatedMs = now
+                if (src == "phone") lastPhoneSeenMs = now
+                else if (src == "aa") {
+                    lastAaSeenMs = now
+                    val u = obj.optString("url", "")
+                    if (u.startsWith("http")) aaCurrentUrl = u
+                }
+            } catch (_: Exception) {}
+        }
+
+        fun guessExtType(url: String): String {
+            val u = url.lowercase(Locale.US)
+            return when {
+                u.contains("music.youtube.com") -> "ytm"
+                u.contains("youtube.com") || u.contains("youtu.be") -> "yt"
+                u.contains("spotify.com") -> "spotify"
+                else -> "web"
+            }
+        }
+
+        fun currentMusicVolumePct(ctx: Context): Int {
+            return try {
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                ((am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100.0) / maxV).roundToInt().coerceIn(0, 100)
+            } catch (_: Exception) {
+                if (musicVolumePct >= 0) musicVolumePct else 80
+            }
+        }
+
+        fun notifyVolumeChanged(ctx: Context, src: String = "phone", forceEmit: Boolean = false) {
+            val pct = currentMusicVolumePct(ctx)
+            musicVolumePct = pct
+            if (forceEmit || pct != lastEmittedVolPct) {
+                lastEmittedVolPct = pct
+                emitSyncEvent(src, "aa", "volume", JSONObject().put("pct", pct))
+            }
+        }
+
         fun isAaConnected(): Boolean = (System.currentTimeMillis() - lastAaSeenMs) < 7500L
         fun isPhoneConnected(): Boolean = (System.currentTimeMillis() - lastPhoneSeenMs) < 7500L
         fun currentSyncSeq(): Long = syncSeqCounter.get()
@@ -107,6 +161,9 @@ class BridgeService : Service() {
 
         fun emitSyncEvent(src: String, target: String, kind: String, payload: JSONObject = JSONObject()): Long {
             val now = System.currentTimeMillis()
+            if (src == "phone") lastPhoneSeenMs = now
+            else if (src == "aa") lastAaSeenMs = now
+            lastCockpitBeatMs = now
             val seq = syncSeqCounter.incrementAndGet()
             synchronized(syncLock) {
                 syncBuffer.addLast(SyncEvent(seq, now, src, target, kind, payload))
@@ -222,6 +279,61 @@ class BridgeService : Service() {
     @Volatile private var maxSpeed = 120
     @Volatile private var lastAlertSpeechMs = 0L
     private var serviceStartedMs = 0L
+    private var volumeReceiver: BroadcastReceiver? = null
+    private var volumeObserver: ContentObserver? = null
+    private val volumeCheckTask = Runnable { notifyVolumeChanged(this, "phone") }
+
+    private fun registerVolumeWatchers() {
+        try {
+            val initPct = currentMusicVolumePct(this)
+            musicVolumePct = initPct
+            lastEmittedVolPct = initPct
+        } catch (_: Exception) {}
+        if (volumeReceiver == null) {
+            volumeReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (intent?.action == "android.media.VOLUME_CHANGED_ACTION") {
+                        val stream = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
+                        if (stream == AudioManager.STREAM_MUSIC || stream == -1) {
+                            mainHandler.removeCallbacks(volumeCheckTask)
+                            mainHandler.postDelayed(volumeCheckTask, 60L)
+                        }
+                    }
+                }
+            }
+            try {
+                val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+                if (Build.VERSION.SDK_INT >= 33) {
+                    registerReceiver(volumeReceiver, filter, Context.RECEIVER_EXPORTED)
+                } else {
+                    registerReceiver(volumeReceiver, filter)
+                }
+            } catch (_: Exception) {
+                volumeReceiver = null
+            }
+        }
+        if (volumeObserver == null) {
+            volumeObserver = object : ContentObserver(mainHandler) {
+                override fun onChange(selfChange: Boolean) {
+                    mainHandler.removeCallbacks(volumeCheckTask)
+                    mainHandler.postDelayed(volumeCheckTask, 80L)
+                }
+            }
+            try {
+                contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver!!)
+            } catch (_: Exception) {
+                volumeObserver = null
+            }
+        }
+    }
+
+    private fun unregisterVolumeWatchers() {
+        mainHandler.removeCallbacks(volumeCheckTask)
+        volumeReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        volumeReceiver = null
+        volumeObserver?.let { try { contentResolver.unregisterContentObserver(it) } catch (_: Exception) {} }
+        volumeObserver = null
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -283,6 +395,7 @@ class BridgeService : Service() {
         )
 
         alive.set(true); isRunning = true
+        registerVolumeWatchers()
         startHttpServer()
         obd.start(pool, alive)
         drivingCoach.start()
@@ -581,6 +694,7 @@ class BridgeService : Service() {
                     else -> value.toIntOrNull()?.let { ((it.coerceIn(0, 100) * maxV) / 100.0).roundToInt() } ?: curV
                 }
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, targetV, 0)
+                notifyVolumeChanged(this, "phone")
             }
             "media_pause" -> {
                 if (mwv.activeMediaType == "tv") {
@@ -652,6 +766,7 @@ class BridgeService : Service() {
 
     override fun onDestroy() {
         diagLogger.write("SERVİS", "KRAL servisi durduruldu")
+        unregisterVolumeWatchers()
         if (prefs.getBoolean("auto_park", true) && mwv.hasRealGps) saveParkingLocation()
         if (prefs.getBoolean("farewell_notif", true)) sendFarewellNotification()
         uiForeground = false; lastCockpitBeatMs = 0L
@@ -804,6 +919,31 @@ class BridgeService : Service() {
                         syncStats()
                         writeJson(out, buildStateJson(client, sinceSeq))
                     }
+                    "/api/ext/state" -> {
+                        val src = query["src"] ?: "aa"
+                        val raw = if (bodyStr.isNotBlank()) bodyStr else (query["json"] ?: "{\"active\":false}")
+                        try {
+                            val obj = JSONObject(raw)
+                            updateExtMedia(src, obj.toString())
+                            if (obj.optBoolean("active", false) && obj.optBoolean("playing", false) && mwv.radioPlaying) {
+                                mwv.stopRadio()
+                            }
+                        } catch (_: Exception) {}
+                        writeJsonOk(out)
+                    }
+                    "/api/volume/set" -> {
+                        val pct = query["pct"]?.toIntOrNull()?.coerceIn(0, 100)
+                        if (pct != null) {
+                            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                            val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                            val targetV = ((pct * maxV) / 100.0).roundToInt().coerceIn(0, maxV)
+                            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetV, 0)
+                            notifyVolumeChanged(this, query["src"] ?: "phone", forceEmit = true)
+                            writeJson(out, JSONObject().put("ok", true).put("pct", musicVolumePct))
+                        } else {
+                            writeJson(out, JSONObject().put("ok", false).put("error", "pct missing"))
+                        }
+                    }
                     "/api/sync/emit" -> {
                         val j = try { if (bodyStr.isNotBlank()) JSONObject(bodyStr) else JSONObject() } catch (_: Exception) { JSONObject() }
                         val src = j.optString("src", query["src"] ?: "phone").ifBlank { "phone" }
@@ -813,11 +953,35 @@ class BridgeService : Service() {
                         if (kind.isEmpty()) {
                             writeJson(out, JSONObject().put("ok", false).put("error", "kind missing"))
                         } else {
+                            if (src == "phone") lastPhoneSeenMs = System.currentTimeMillis()
+                            else if (src == "aa") lastAaSeenMs = System.currentTimeMillis()
                             if (kind == "ext_url" && payload.optString("url").isNotBlank()) {
-                                diagLogger.write("SYNC", "URL ($src->$target): ${payload.optString("url")}")
-                                if (mwv.radioPlaying) mwv.stopRadio()
+                                val u = payload.optString("url")
+                                diagLogger.write("SYNC", "URL ($src->$target): $u")
+                                if (target == "aa" || target == "all") aaCurrentUrl = u
+                                if (mwv.radioPlaying || mwv.activeMediaType != "none") mwv.stopRadio()
+                                val t = payload.optString("type").ifBlank { guessExtType(u) }
+                                val lbl = payload.optString("label").ifBlank {
+                                    when (t) {
+                                        "ytm" -> "YouTube Music"
+                                        "yt" -> "YouTube"
+                                        "spotify" -> "Spotify"
+                                        else -> "Web"
+                                    }
+                                }
+                                updateExtMedia(src, JSONObject().apply {
+                                    put("active", true)
+                                    put("type", t)
+                                    put("title", lbl)
+                                    put("sub", if (t == "ytm") "YouTube Music" else if (t == "yt") "YouTube" else if (t == "spotify") "Spotify" else "Yükleniyor...")
+                                    put("playing", payload.optBoolean("autoPlay", true))
+                                    put("url", u)
+                                }.toString())
                             } else if (kind == "media_stop") {
                                 mwv.stopRadio()
+                                if (payload.optBoolean("stopExt", false)) {
+                                    updateExtMedia(src, "{\"active\":false}")
+                                }
                             }
                             val seq = emitSyncEvent(src, target, kind, payload)
                             writeJson(out, JSONObject().put("ok", true).put("seq", seq))
@@ -896,11 +1060,13 @@ class BridgeService : Service() {
                     "/api/tv/m3u/del" -> { tvDir.removeCustomM3u(query["url"] ?: ""); tvDir.loadChannels(true); bumpPrefsVersion(); writeJsonOk(out) }
                     "/api/tv/play" -> {
                         val nm = query["name"] ?: "TV"; diagLogger.write("TV", "Kanal: $nm")
+                        updateExtMedia("phone", "{\"active\":false}")
                         mwv.markTvPlaying(query["id"] ?: "", nm, query["url"] ?: "", query["logo"] ?: "", query["audioOnly"] == "1")
                         writeJsonOk(out)
                     }
                     "/api/radio/play" -> {
                         diagLogger.write("RADYO", "Radyo: ${query["id"]}")
+                        updateExtMedia("phone", "{\"active\":false}")
                         mwv.playRadio(query["id"] ?: "")
                         if (aaAutoSyncEnabled && aaCurrentUrl.isNotEmpty() && !aaCurrentUrl.startsWith("http://127.0.0.1")) {
                             emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("reason", "radio"))
@@ -909,6 +1075,7 @@ class BridgeService : Service() {
                     }
                     "/api/radio/playUrl" -> {
                         diagLogger.write("RADYO", "Radio-Browser: ${query["name"]}")
+                        updateExtMedia("phone", "{\"active\":false}")
                         mwv.playRadioUrl(query["id"] ?: "rb", query["name"] ?: "Radyo", query["url"] ?: "", query["logo"] ?: "", query["sub"] ?: "İnternet Radyosu")
                         if (aaAutoSyncEnabled && aaCurrentUrl.isNotEmpty() && !aaCurrentUrl.startsWith("http://127.0.0.1")) {
                             emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("reason", "radio"))
@@ -929,6 +1096,7 @@ class BridgeService : Service() {
                     "/api/media/seek" -> { mwv.seekBySeconds(query["sec"]?.toIntOrNull() ?: 10); writeJsonOk(out) }
                     "/api/media/list" -> writeJson(out, JSONObject().put("ok", true).put("items", localMedia.listToJson(query["type"] ?: "audio")))
                     "/api/media/playAudio" -> {
+                        updateExtMedia("phone", "{\"active\":false}")
                         mwv.playLocalMedia(localMedia.getContentUri("audio", query["id"]?.toLongOrNull() ?: 0L).toString(), query["title"] ?: "Müzik")
                         if (aaAutoSyncEnabled && aaCurrentUrl.isNotEmpty() && !aaCurrentUrl.startsWith("http://127.0.0.1")) {
                             emitSyncEvent("phone", "aa", "return_cockpit", JSONObject().put("reason", "local_audio"))
@@ -1201,6 +1369,9 @@ class BridgeService : Service() {
             put("tvPlayUrl", mwv.tvPlayUrl); put("tvPlayLogo", mwv.tvPlayLogo); put("tvPlayActionId", mwv.tvPlayActionId)
             put("aaConnected", isAaConnected()); put("phoneConnected", isPhoneConnected())
             put("aaCurrentUrl", aaCurrentUrl); put("aaAutoSync", aaAutoSyncEnabled)
+            put("extMedia", try { JSONObject(extMediaJson) } catch (_: Exception) { JSONObject().put("active", false) })
+            put("extMediaSource", extMediaSource); put("extMediaTs", extMediaUpdatedMs)
+            put("volumePct", if (musicVolumePct >= 0) musicVolumePct else currentMusicVolumePct(this@BridgeService))
             put("prefsVersion", currentPrefsVersion()); put("syncSeq", currentSyncSeq())
             put("syncEvents", getSyncEventsSince(sinceSeq, client))
         }
