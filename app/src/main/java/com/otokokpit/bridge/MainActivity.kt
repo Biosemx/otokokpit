@@ -151,9 +151,6 @@ class MainActivity : Activity() {
         private const val BRIDGE_HOST = "127.0.0.1"
         private const val BRIDGE_PORT = 8765
         private const val HOME_URL = "http://127.0.0.1:8765?client=phone"
-    }
-
-    companion object {
         @Volatile var hostExtCloser: ((stopMedia: Boolean) -> Unit)? = null
         @Volatile var hostExtMediaCtrl: ((cmd: String) -> Unit)? = null
         @Volatile var hostExtIsActive: (() -> Boolean)? = null
