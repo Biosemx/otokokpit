@@ -543,10 +543,15 @@ async function syncPrefsInBackground(newVer) {
   finally { _prefsSyncing = false; }
 }
 
+function isEngineRunningForAuto(s) {
+  const cur = s || st || {};
+  return Number(cur.rpm || 0) >= 250;
+}
+
 function handleSyncEvent(ev) {
   if (!ev || !ev.kind) return;
   const p = ev.payload || {};
-  const inKadran = !_isPhoneClient && !!spOpen;
+  const inKadran = !_isPhoneClient && !!spOpen && (isEngineRunningForAuto(st) || !!spDemoRunning);
   _inSyncApply = true;
   try {
     if (ev.kind === 'tv_play') {
@@ -1155,6 +1160,19 @@ async function applyLiveState(s) {
   if (engCfg && engCfg.enabled && !spDemoRunning && !engRevActive && Number(s.rpm || 0) >= 250) feedEngineSample(s);
   if (curView === 'getz') updateGetzLive(s);
   if (curView === 'park') updateParkLive(s);
+  if (!_isPhoneClient && spOpen && window._spAutoOpened && !spDemoRunning && !engRevActive) {
+    if (!isEngineRunningForAuto(s)) {
+      if (!window._spEngineOffSinceMs) window._spEngineOffSinceMs = Date.now();
+      else if (Date.now() - window._spEngineOffSinceMs >= 5000) {
+        window._spEngineOffSinceMs = 0;
+        closeSpeedo();
+      }
+    } else {
+      window._spEngineOffSinceMs = 0;
+    }
+  } else {
+    window._spEngineOffSinceMs = 0;
+  }
   if (spOpen && !spDemoRunning && !engRevActive && !(engCfg?.enabled && engCurRpm > 890 && Number(s.rpm || 0) < 250)) updateSpeedoLive(s);
 }
 
@@ -3172,9 +3190,10 @@ function initIdleToSpeedo() {
         extOpen ||
         (isFullPlayerOpen() && (st.activeMediaType === 'tv' || st.activeMediaType === 'yt' || st.activeMediaType === 'local')) ||
         curView === 'yt';
+      const engineOk = _isPhoneClient || isEngineRunningForAuto(st);
       const modalOpen = !!document.getElementById('modalBg')?.classList.contains('show');
-      if (!spOpen && !mediaPlaying && !modalOpen && !voiceBusy) {
-        openSpeedo();
+      if (!spOpen && engineOk && !mediaPlaying && !modalOpen && !voiceBusy) {
+        openSpeedo(true);
       } else if (!spOpen) {
         reset();
       }
@@ -3221,8 +3240,10 @@ function toggleSpeedoZen(force) {
   setSpeedoHud(!nextZen);
 }
 
-function openSpeedo() {
+function openSpeedo(autoOpened) {
   clearTimeout(idleSpeedoTimer);
+  window._spAutoOpened = !!autoOpened;
+  window._spEngineOffSinceMs = 0;
   spOpen = true;
   spHudOpen = false;
   spZen = true;
@@ -3245,6 +3266,8 @@ function exitSpeedoToHome() {
 function closeSpeedo() {
   const wasOpen = spOpen;
   clearTimeout(spHudTimer);
+  window._spAutoOpened = false;
+  window._spEngineOffSinceMs = 0;
   if (spDemoRunning) {
     const prevSync = _inSyncApply;
     _inSyncApply = true;
