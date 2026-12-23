@@ -1415,14 +1415,16 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        BridgeService.uiForeground = true
+        BridgeService.phoneExtBgActive = extBgActive
+        BridgeService.activeInstance?.onPhoneUiChanged(true, false) ?: run { BridgeService.uiForeground = true }
         startPhoneHeartbeat()
         if (extBgActive) {
             try { extWebView.resumeTimers() } catch (_: Exception) {}
         }
     }
     override fun onPause() {
-        BridgeService.uiForeground = false
+        BridgeService.phoneExtBgActive = extBgActive
+        BridgeService.activeInstance?.onPhoneUiChanged(false, isFinishing) ?: run { BridgeService.uiForeground = false }
         super.onPause()
         try { CookieManager.getInstance().flush() } catch (_: Exception) {}
         if (extBgActive) {
@@ -1466,7 +1468,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        BridgeService.uiForeground = false
+        BridgeService.phoneExtBgActive = false
+        BridgeService.activeInstance?.onPhoneUiChanged(false, true) ?: run { BridgeService.uiForeground = false }
         hostExtCloser = null
         hostExtMediaCtrl = null
         hostExtIsActive = null

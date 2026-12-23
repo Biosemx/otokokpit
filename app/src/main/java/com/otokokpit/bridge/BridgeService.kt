@@ -42,13 +42,41 @@ import kotlin.math.roundToInt
 class BridgeService : Service() {
 
     companion object {
+        const val ACTION_AA_CONNECTED = "com.otokokpit.bridge.ACTION_AA_CONNECTED"
+        const val ACTION_AA_DISCONNECTED = "com.otokokpit.bridge.ACTION_AA_DISCONNECTED"
+        const val ACTION_KRAL_HOST_OPEN = "com.otokokpit.bridge.ACTION_KRAL_HOST_OPEN"
+        const val ACTION_KRAL_HOST_CLOSE = "com.otokokpit.bridge.ACTION_KRAL_HOST_CLOSE"
+        private val CAR_CONN_URI: Uri = Uri.parse("content://androidx.car.app.connection")
+
         @Volatile var activeInstance: BridgeService? = null
         @Volatile var carUiInvalidator: (() -> Unit)? = null
         @Volatile var isRunning = false
         @Volatile var uiForeground = false
+        @Volatile var phoneExtBgActive = false
+        @Volatile var aaCarConnected = false
+        @Volatile var kralHostActive = false
+        @Volatile var lastKralHostOpenMs = 0L
         @Volatile var lastCockpitBeatMs = 0L
         @Volatile var lastAaSeenMs = 0L
         @Volatile var lastPhoneSeenMs = 0L
+
+        fun isAaConnectedRecent(): Boolean = (System.currentTimeMillis() - lastAaSeenMs) < 25_000L
+
+        fun isCarModeNow(ctx: Context): Boolean {
+            try {
+                val uim = ctx.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+                if (uim?.currentModeType == Configuration.UI_MODE_TYPE_CAR) return true
+            } catch (_: Exception) {}
+            try {
+                ctx.contentResolver.query(CAR_CONN_URI, arrayOf("CarConnectionState"), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val state = c.getInt(0)
+                        if (state == 1 || state == 2) return true
+                    }
+                }
+            } catch (_: Exception) {}
+            return false
+        }
         @Volatile var aaCurrentUrl = ""
         @Volatile var aaAutoSyncEnabled = true
         @Volatile var extMediaJson = "{\"active\":false}"
@@ -305,7 +333,109 @@ class BridgeService : Service() {
     private var serviceStartedMs = 0L
     private var volumeReceiver: BroadcastReceiver? = null
     private var volumeObserver: ContentObserver? = null
+    private var carModeReceiver: BroadcastReceiver? = null
+    private var carConnObserver: ContentObserver? = null
     private val volumeCheckTask = Runnable { notifyVolumeChanged(this, "phone") }
+    private val autoStopRunnable = Runnable { evaluateAutoStopNow() }
+    private val watchdogRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!alive.get()) return
+            aaCarConnected = isCarModeNow(this@BridgeService)
+            val now = System.currentTimeMillis()
+            if (kralHostActive && (now - lastKralHostOpenMs > 45_000L) && (now - lastAaSeenMs > 45_000L)) {
+                kralHostActive = false
+            }
+            evaluateAutoStopNow()
+            if (alive.get()) mainHandler.postDelayed(this, 10_000L)
+        }
+    }
+
+    private fun shouldStayAlive(): Boolean {
+        return uiForeground || phoneExtBgActive || aaCarConnected || kralHostActive || isAaConnectedRecent()
+    }
+
+    private fun scheduleAutoStop(delayMs: Long = 8_000L) {
+        mainHandler.removeCallbacks(autoStopRunnable)
+        mainHandler.postDelayed(autoStopRunnable, delayMs)
+    }
+
+    private fun evaluateAutoStopNow() {
+        if (!alive.get()) return
+        aaCarConnected = isCarModeNow(this)
+        if (!shouldStayAlive()) {
+            diagLogger.write("SERVİS", "AA bağlantısı kesildi ve KRAL Tam Ekran kapalı — arka plan durduruluyor")
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+            stopSelf()
+        }
+    }
+
+    fun onPhoneUiChanged(foreground: Boolean, finishing: Boolean = false) {
+        uiForeground = foreground
+        if (foreground) {
+            mainHandler.removeCallbacks(autoStopRunnable)
+        } else {
+            aaCarConnected = isCarModeNow(this)
+            if (!shouldStayAlive()) {
+                scheduleAutoStop(if (finishing) 1_500L else 12_000L)
+            }
+        }
+    }
+
+    private fun registerCarConnectionWatchers() {
+        aaCarConnected = isCarModeNow(this)
+        if (carModeReceiver == null) {
+            carModeReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    when (intent?.action) {
+                        "android.app.action.ENTER_CAR_MODE" -> {
+                            aaCarConnected = true
+                            mainHandler.removeCallbacks(autoStopRunnable)
+                        }
+                        "android.app.action.EXIT_CAR_MODE" -> {
+                            aaCarConnected = isCarModeNow(this@BridgeService)
+                            if (!shouldStayAlive()) scheduleAutoStop(5_000L)
+                        }
+                    }
+                }
+            }
+            try {
+                val filter = IntentFilter().apply {
+                    addAction("android.app.action.ENTER_CAR_MODE")
+                    addAction("android.app.action.EXIT_CAR_MODE")
+                }
+                if (Build.VERSION.SDK_INT >= 33) registerReceiver(carModeReceiver, filter, Context.RECEIVER_EXPORTED)
+                else registerReceiver(carModeReceiver, filter)
+            } catch (_: Exception) {
+                carModeReceiver = null
+            }
+        }
+        if (carConnObserver == null) {
+            carConnObserver = object : ContentObserver(mainHandler) {
+                override fun onChange(selfChange: Boolean) {
+                    val nowCar = isCarModeNow(this@BridgeService)
+                    aaCarConnected = nowCar
+                    if (nowCar) mainHandler.removeCallbacks(autoStopRunnable)
+                    else if (!shouldStayAlive()) scheduleAutoStop(6_000L)
+                }
+            }
+            try {
+                contentResolver.registerContentObserver(CAR_CONN_URI, true, carConnObserver!!)
+            } catch (_: Exception) {
+                carConnObserver = null
+            }
+        }
+        mainHandler.removeCallbacks(watchdogRunnable)
+        mainHandler.postDelayed(watchdogRunnable, 10_000L)
+    }
+
+    private fun unregisterCarConnectionWatchers() {
+        mainHandler.removeCallbacks(autoStopRunnable)
+        mainHandler.removeCallbacks(watchdogRunnable)
+        carModeReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        carModeReceiver = null
+        carConnObserver?.let { try { contentResolver.unregisterContentObserver(it) } catch (_: Exception) {} }
+        carConnObserver = null
+    }
 
     private fun registerVolumeWatchers() {
         try {
@@ -420,6 +550,7 @@ class BridgeService : Service() {
 
         alive.set(true); isRunning = true
         registerVolumeWatchers()
+        registerCarConnectionWatchers()
         startHttpServer()
         obd.start(pool, alive)
         drivingCoach.start()
@@ -791,16 +922,65 @@ class BridgeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action ?: ""
+        when (action) {
+            "ACTION_START_VOICE" -> {
+                mainHandler.removeCallbacks(autoStopRunnable)
+                syncStats(); startForegroundCompat("KRAL aktif • $obdStatusText")
+                mwv.startVoiceRecognition(false)
+                return if (aaCarConnected || kralHostActive) START_STICKY else START_NOT_STICKY
+            }
+            ACTION_AA_CONNECTED -> {
+                aaCarConnected = true
+                mainHandler.removeCallbacks(autoStopRunnable)
+                diagLogger.write("SERVİS", "Android Auto bağlandı — arka plan aktif")
+            }
+            ACTION_AA_DISCONNECTED -> {
+                aaCarConnected = isCarModeNow(this)
+                if (!shouldStayAlive()) {
+                    startForegroundCompat("KRAL kapatılıyor...")
+                    scheduleAutoStop(4_000L)
+                    return START_NOT_STICKY
+                }
+            }
+            ACTION_KRAL_HOST_OPEN -> {
+                kralHostActive = true
+                lastKralHostOpenMs = System.currentTimeMillis()
+                mainHandler.removeCallbacks(autoStopRunnable)
+                diagLogger.write("SERVİS", "KRAL Tam Ekran açıldı — arka plan aktif")
+            }
+            ACTION_KRAL_HOST_CLOSE -> {
+                kralHostActive = false
+                if (!shouldStayAlive()) {
+                    startForegroundCompat("KRAL kapatılıyor...")
+                    scheduleAutoStop(4_000L)
+                    return START_NOT_STICKY
+                }
+            }
+        }
         syncStats(); startForegroundCompat("KRAL aktif • $obdStatusText")
-        return START_STICKY
+        return if (aaCarConnected || kralHostActive) START_STICKY else START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        uiForeground = false
+        aaCarConnected = isCarModeNow(this)
+        if (!shouldStayAlive()) {
+            diagLogger.write("SERVİS", "Telefon uygulaması kapatıldı (AA/KRAL yok) — arka plan durduruluyor")
+            scheduleAutoStop(1_500L)
+        } else {
+            diagLogger.write("SERVİS", "Telefon uygulaması kapatıldı — AA/KRAL aktif olduğu için arka planda devam ediyor")
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         diagLogger.write("SERVİS", "KRAL servisi durduruldu")
+        unregisterCarConnectionWatchers()
         unregisterVolumeWatchers()
         if (prefs.getBoolean("auto_park", true) && mwv.hasRealGps) saveParkingLocation()
         if (prefs.getBoolean("farewell_notif", true)) sendFarewellNotification()
-        uiForeground = false; lastCockpitBeatMs = 0L
+        uiForeground = false; phoneExtBgActive = false; aaCarConnected = false; kralHostActive = false; lastCockpitBeatMs = 0L
         activeInstance = null; alive.set(false); isRunning = false
         try { serverSocket?.close() } catch (_: Exception) {}
         drivingCoach.stop(); eqManager.release(); obd.stop(); mwv.destroy(); pool.shutdownNow()

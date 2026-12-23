@@ -90,8 +90,21 @@
 
         <service
             android:name=".BridgeService"
-            android:exported="false"
+            android:exported="true"
             android:foregroundServiceType="connectedDevice|microphone|mediaPlayback" />
+
+        <receiver
+            android:name=".AutoTriggerReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.app.action.ENTER_CAR_MODE" />
+                <action android:name="android.app.action.EXIT_CAR_MODE" />
+                <action android:name="com.otokokpit.bridge.ACTION_KRAL_HOST_OPEN" />
+                <action android:name="com.otokokpit.bridge.ACTION_KRAL_HOST_CLOSE" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".OtoMediaBrowserService"
