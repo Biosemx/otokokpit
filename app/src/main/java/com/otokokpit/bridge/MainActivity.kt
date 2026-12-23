@@ -24,6 +24,7 @@ import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -47,6 +48,7 @@ class MainActivity : Activity() {
 
     private lateinit var rootLayout: FrameLayout
     private lateinit var webView: WebView
+    private lateinit var extWebView: BgKeepWebView
     private lateinit var loadingOverlay: LinearLayout
     private lateinit var loadingText: TextView
     private lateinit var retryButton: Button
@@ -61,6 +63,17 @@ class MainActivity : Activity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var lastSyncedExtUrl = ""
     private var phoneMuteExtOnAa = true
+    private var extVisible = false
+    private var extBgActive = false
+    private var lastExtMediaJson = "{\"active\":false}"
+    private var lastExtUrl = ""
+
+    private inner class BgKeepWebView(ctx: Context) : WebView(ctx) {
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            if (extBgActive) super.onWindowVisibilityChanged(View.VISIBLE)
+            else super.onWindowVisibilityChanged(visibility)
+        }
+    }
 
     companion object {
         private const val PERM_REQ_CODE = 1001
@@ -83,6 +96,7 @@ class MainActivity : Activity() {
 
         buildUi()
         setupWebView()
+        setupExtWebView()
 
         val missing = getMissingPermissions("all")
         if (missing.isEmpty()) {
@@ -109,6 +123,15 @@ class MainActivity : Activity() {
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#07090E"))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        extWebView = BgKeepWebView(this).apply {
+            setBackgroundColor(Color.parseColor("#07090E"))
+            visibility = View.INVISIBLE
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -196,9 +219,7 @@ class MainActivity : Activity() {
 
         val backBtn = makeExtBtn("← Kokpit", "#26D9B45B", "#88D9B45B", "#FDE68A").apply {
             setOnClickListener {
-                lastSyncedExtUrl = ""
-                extBar.visibility = View.GONE
-                webView.loadUrl(HOME_URL)
+                hideExtToBg()
             }
         }
         extSendBtn = makeExtBtn("🚗 AA'da Aç", "#2410B981", "#7710B981", "#6EE7B7").apply {
@@ -207,9 +228,9 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { leftMargin = dp(6) }
             setOnClickListener {
-                val cur = webView.url ?: ""
+                val cur = extWebView.url ?: lastExtUrl
                 if (cur.startsWith("http") && !cur.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
-                    sendExternalUrlToAa(cur, webView.title ?: "Medya", true)
+                    sendExternalUrlToAa(cur, extWebView.title ?: "Medya", true)
                 }
             }
         }
@@ -229,6 +250,7 @@ class MainActivity : Activity() {
         extBar.addView(extSendBtn)
         extBar.addView(extMuteBtn)
 
+        rootLayout.addView(extWebView)
         rootLayout.addView(webView)
         rootLayout.addView(extBar)
         rootLayout.addView(loadingOverlay)
@@ -404,6 +426,16 @@ class MainActivity : Activity() {
         webView.addJavascriptInterface(AndroidBridge(), "AndroidHost")
 
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onJsBeforeUnload(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: JsResult?
+            ): Boolean {
+                result?.confirm()
+                return true
+            }
+
             override fun onPermissionRequest(request: PermissionRequest?) {
                 try {
                     request?.grant(request.resources)
@@ -444,8 +476,12 @@ class MainActivity : Activity() {
                 request: WebResourceRequest?
             ): Boolean {
                 val url = request?.url?.toString() ?: return false
-                if (url.startsWith("http://") || url.startsWith("https://")) {
+                if (url.startsWith("http://127.0.0.1:$BRIDGE_PORT") || url.startsWith("https://127.0.0.1:$BRIDGE_PORT")) {
                     return false
+                }
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    showExtWebUrl(url)
+                    return true
                 }
                 return try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -457,15 +493,16 @@ class MainActivity : Activity() {
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
-                handleExternalUrlChange(url)
+                if (!extVisible) {
+                    extBar.visibility = View.GONE
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 try { CookieManager.getInstance().flush() } catch (_: Exception) {}
                 if (url != null && url.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
-                    extBar.visibility = View.GONE
-                    lastSyncedExtUrl = ""
+                    if (!extVisible) extBar.visibility = View.GONE
                     pageLoadedOnce = true
                     loadingOverlay.animate()
                         .alpha(0f)
@@ -475,8 +512,7 @@ class MainActivity : Activity() {
                             loadingOverlay.alpha = 1f
                         }
                         .start()
-                } else {
-                    handleExternalUrlChange(url)
+                    pushExtMediaToKokpit()
                 }
             }
 
@@ -499,6 +535,306 @@ class MainActivity : Activity() {
         }
     }
 
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupExtWebView() {
+        try {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(extWebView, true)
+        } catch (_: Exception) {}
+
+        extWebView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+            setSupportMultipleWindows(false)
+            userAgentString = userAgentString
+                .replace("; wv)", ")")
+                .replace("Version/4.0 ", "")
+        }
+
+        extWebView.addJavascriptInterface(ExtMediaBridge(), "AndroidExt")
+
+        extWebView.webChromeClient = object : WebChromeClient() {
+            override fun onJsBeforeUnload(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: JsResult?
+            ): Boolean {
+                result?.confirm()
+                return true
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                try {
+                    request?.grant(request.resources)
+                } catch (_: Exception) {}
+            }
+        }
+
+        extWebView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val url = request?.url?.toString() ?: return false
+                if (url.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
+                    hideExtToBg()
+                    return true
+                }
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    return false
+                }
+                return true
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                handleExternalUrlChange(url)
+                injectExtBackgroundAndTelemetry()
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                try { CookieManager.getInstance().flush() } catch (_: Exception) {}
+                handleExternalUrlChange(url)
+                injectExtBackgroundAndTelemetry()
+            }
+        }
+    }
+
+    inner class ExtMediaBridge {
+        @JavascriptInterface
+        fun reportMedia(jsonStr: String) {
+            if (isDestroyedFlag || jsonStr.isBlank()) return
+            try {
+                val obj = JSONObject(jsonStr)
+                val active = obj.optBoolean("active", false)
+                val playing = obj.optBoolean("playing", false)
+                val u = obj.optString("url", "")
+                if (u.startsWith("http")) lastExtUrl = u
+                extBgActive = active && (playing || u.contains("youtube.com") || u.contains("youtu.be") || u.contains("spotify.com"))
+                lastExtMediaJson = obj.toString()
+                mainHandler.post { pushExtMediaToKokpit() }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun pushExtMediaToKokpit() {
+        if (isDestroyedFlag || !::webView.isInitialized || !pageLoadedOnce) return
+        val js = "if(window.onExtBgMedia){try{window.onExtBgMedia($lastExtMediaJson);}catch(e){}}"
+        mainHandler.post {
+            try { webView.evaluateJavascript(js, null) } catch (_: Exception) {}
+        }
+    }
+
+    private fun injectExtBackgroundAndTelemetry() {
+        if (isDestroyedFlag || !::extWebView.isInitialized) return
+        val js = """
+            (function(){
+              try {
+                if (!window.__kralBgShim) {
+                  window.__kralBgShim = true;
+                  try { Object.defineProperty(document, 'hidden', { configurable: true, get: function(){ return false; } }); } catch(e){}
+                  try { Object.defineProperty(document, 'visibilityState', { configurable: true, get: function(){ return 'visible'; } }); } catch(e){}
+                  try { Object.defineProperty(document, 'webkitHidden', { configurable: true, get: function(){ return false; } }); } catch(e){}
+                  try { Object.defineProperty(document, 'webkitVisibilityState', { configurable: true, get: function(){ return 'visible'; } }); } catch(e){}
+                  var stopVis = function(ev){ ev.stopImmediatePropagation(); };
+                  document.addEventListener('visibilitychange', stopVis, true);
+                  document.addEventListener('webkitvisibilitychange', stopVis, true);
+                  window.addEventListener('pagehide', stopVis, true);
+                  window.addEventListener('beforeunload', function(ev){ try{ delete ev.returnValue; }catch(e){} }, true);
+                }
+                if (!window.__kralExtMon) {
+                  window.__kralExtMon = setInterval(function(){
+                    try {
+                      var h = (location.hostname || '').toLowerCase();
+                      var p = location.pathname || '';
+                      var isYtm = h.indexOf('music.youtube.com') >= 0;
+                      var isYt = !isYtm && (h.indexOf('youtube.com') >= 0 || h.indexOf('youtu.be') >= 0);
+                      var isSp = h.indexOf('spotify.com') >= 0;
+                      var els = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
+                      var activeEl = els.find(function(e){ return !e.paused && !e.ended && (e.currentSrc || e.readyState >= 2); })
+                                  || els.find(function(e){ return !!(e.currentSrc || e.src) && e.readyState >= 1; })
+                                  || null;
+                      var md = (navigator.mediaSession && navigator.mediaSession.metadata) || null;
+                      var title = (md && md.title) ? md.title : '';
+                      var sub = (md && md.artist) ? md.artist : ((md && md.album) ? md.album : '');
+                      var art = (md && md.artwork && md.artwork.length) ? (md.artwork[md.artwork.length - 1].src || '') : '';
+                      if (!title) {
+                        var t = String(document.title || '').replace(/\s*[-–|•]\s*(YouTube Music|YouTube|Spotify)\s*$/i, '').trim();
+                        if (t && !/^(YouTube Music|YouTube|Spotify|about:blank)$/i.test(t)) title = t;
+                      }
+                      var playing = !!(activeEl && !activeEl.paused && !activeEl.ended);
+                      if (!playing && navigator.mediaSession && navigator.mediaSession.playbackState === 'playing') playing = true;
+                      var onWatch = p.indexOf('/watch') >= 0 || p.indexOf('/shorts/') >= 0 || p.indexOf('/live/') >= 0 || !!activeEl;
+                      var active = !!(h && h !== '' && location.href !== 'about:blank' && (playing || (onWatch && title)));
+                      var type = isYtm ? 'ytm' : (isYt ? 'yt' : (isSp ? 'spotify' : 'web'));
+                      if (!sub) sub = isYtm ? 'YouTube Music' : (isYt ? 'YouTube' : (isSp ? 'Spotify' : h));
+                      var payload = JSON.stringify({
+                        active: active,
+                        type: type,
+                        title: title || (isYtm ? 'YouTube Music' : (isYt ? 'YouTube' : h)),
+                        sub: sub,
+                        playing: playing,
+                        url: location.href,
+                        art: art
+                      });
+                      if (window.__kralLastPayload !== payload) {
+                        window.__kralLastPayload = payload;
+                        if (window.AndroidExt && window.AndroidExt.reportMedia) window.AndroidExt.reportMedia(payload);
+                      }
+                    } catch(e){}
+                  }, 800);
+                }
+              } catch(e){}
+            })();
+        """.trimIndent()
+        mainHandler.post {
+            try { extWebView.evaluateJavascript(js, null) } catch (_: Exception) {}
+        }
+    }
+
+    private fun updateExtBarOffset(url: String) {
+        if (!::extBar.isInitialized) return
+        val lp = extBar.layoutParams as? FrameLayout.LayoutParams ?: return
+        val u = url.lowercase()
+        val d = resources.displayMetrics.density
+        val isYtMusicOrVideo = u.contains("music.youtube.com") || u.contains("m.youtube.com") || u.contains("youtube.com")
+        lp.bottomMargin = if (isYtMusicOrVideo) (78 * d).toInt() else (12 * d).toInt()
+        extBar.layoutParams = lp
+    }
+
+    private fun showExtWebUrl(url: String) {
+        val target = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
+        mainHandler.post {
+            try {
+                extVisible = true
+                lastSyncedExtUrl = ""
+                val cur = extWebView.url ?: ""
+                val curHost = try { Uri.parse(cur).host?.lowercase() ?: "" } catch (_: Exception) { "" }
+                val tgtHost = try { Uri.parse(target).host?.lowercase() ?: "" } catch (_: Exception) { "" }
+                val isSameRootHome = curHost.isNotEmpty() && curHost == tgtHost &&
+                    (target == "https://music.youtube.com" || target == "https://music.youtube.com/" || target == "https://m.youtube.com" || target == "https://m.youtube.com/")
+                if (!isSameRootHome && cur != target) {
+                    lastExtUrl = target
+                    extWebView.loadUrl(target)
+                }
+                extWebView.visibility = View.VISIBLE
+                extWebView.bringToFront()
+                extBar.visibility = View.VISIBLE
+                extBar.bringToFront()
+                updateExtBarOffset(if (isSameRootHome && cur.isNotEmpty()) cur else target)
+                extMuteBtn.visibility = if (BridgeService.isAaConnected()) View.VISIBLE else View.GONE
+                updateExtMuteLabel()
+                extWebView.onResume()
+                extWebView.resumeTimers()
+            } catch (_: Exception) {
+                showToast("Sayfa açılamadı")
+            }
+        }
+    }
+
+    private fun hideExtToBg() {
+        mainHandler.post {
+            extVisible = false
+            extBar.visibility = View.GONE
+            extWebView.visibility = View.INVISIBLE
+            webView.bringToFront()
+            if (extBgActive) {
+                try { extWebView.resumeTimers() } catch (_: Exception) {}
+            }
+            pushExtMediaToKokpit()
+        }
+    }
+
+    private fun stopExtBgMedia() {
+        mainHandler.post {
+            extBgActive = false
+            extVisible = false
+            lastExtMediaJson = "{\"active\":false}"
+            lastExtUrl = ""
+            lastSyncedExtUrl = ""
+            extBar.visibility = View.GONE
+            extWebView.visibility = View.INVISIBLE
+            try {
+                extWebView.evaluateJavascript(
+                    "(function(){try{document.querySelectorAll('video,audio').forEach(function(el){el.pause();});window.__kralLastPayload='';}catch(e){}})();",
+                    null
+                )
+                extWebView.loadUrl("about:blank")
+            } catch (_: Exception) {}
+            webView.bringToFront()
+            pushExtMediaToKokpit()
+        }
+    }
+
+    private fun controlExtMedia(cmd: String) {
+        when (cmd) {
+            "reopen" -> {
+                mainHandler.post {
+                    if (lastExtUrl.startsWith("http") || (extWebView.url ?: "").startsWith("http")) {
+                        extVisible = true
+                        extWebView.visibility = View.VISIBLE
+                        extWebView.bringToFront()
+                        extBar.visibility = View.VISIBLE
+                        extBar.bringToFront()
+                        updateExtBarOffset(extWebView.url ?: lastExtUrl)
+                        extWebView.resumeTimers()
+                    }
+                }
+            }
+            "stop" -> stopExtBgMedia()
+            "toggle" -> {
+                val js = """
+                    (function(){
+                      try {
+                        var btn = document.querySelector('#play-pause-button, .play-pause-button, button[aria-label*="Duraklat" i], button[aria-label*="Oynat" i], button[aria-label*="Pause" i], button[aria-label*="Play" i]');
+                        var v = document.querySelector('video,audio');
+                        if (v && (v.currentSrc || v.readyState >= 1)) {
+                          if (v.paused) v.play().catch(function(){ if(btn) btn.click(); });
+                          else v.pause();
+                        } else if (btn) {
+                          btn.click();
+                        }
+                      } catch(e){}
+                    })();
+                """.trimIndent()
+                mainHandler.post { try { extWebView.evaluateJavascript(js, null) } catch (_: Exception) {} }
+            }
+            "next" -> {
+                val js = """
+                    (function(){
+                      try {
+                        var btn = document.querySelector('.next-button, button[aria-label*="Sonraki" i], button[aria-label*="Next" i], .ytp-next-button');
+                        if (btn) btn.click();
+                      } catch(e){}
+                    })();
+                """.trimIndent()
+                mainHandler.post { try { extWebView.evaluateJavascript(js, null) } catch (_: Exception) {} }
+            }
+            "prev" -> {
+                val js = """
+                    (function(){
+                      try {
+                        var btn = document.querySelector('.previous-button, button[aria-label*="Önceki" i], button[aria-label*="Previous" i], .ytp-prev-button');
+                        if (btn) btn.click();
+                      } catch(e){}
+                    })();
+                """.trimIndent()
+                mainHandler.post { try { extWebView.evaluateJavascript(js, null) } catch (_: Exception) {} }
+            }
+        }
+    }
+
     private fun isExternalPlayableUrl(url: String): Boolean {
         val u = url.lowercase()
         return u.contains("youtube.com/watch") ||
@@ -515,14 +851,14 @@ class MainActivity : Activity() {
     }
 
     private fun applyPhoneWebMuteState(mute: Boolean) {
-        if (isDestroyedFlag || !::webView.isInitialized) return
+        if (isDestroyedFlag || !::extWebView.isInitialized) return
         val js = if (mute) {
             "(function(){try{window.__kralAaMute=true;function m(){if(!window.__kralAaMute)return;document.querySelectorAll('video,audio').forEach(function(el){try{el.muted=true;if(!el.paused)el.pause();}catch(e){}});}m();if(!window.__kralMuteTimer)window.__kralMuteTimer=setInterval(m,700);}catch(e){}})();"
         } else {
             "(function(){try{window.__kralAaMute=false;if(window.__kralMuteTimer){clearInterval(window.__kralMuteTimer);window.__kralMuteTimer=null;}document.querySelectorAll('video,audio').forEach(function(el){try{el.muted=false;}catch(e){}});}catch(e){}})();"
         }
         mainHandler.post {
-            try { webView.evaluateJavascript(js, null) } catch (_: Exception) {}
+            try { extWebView.evaluateJavascript(js, null) } catch (_: Exception) {}
         }
     }
 
@@ -542,18 +878,23 @@ class MainActivity : Activity() {
 
     private fun handleExternalUrlChange(url: String?) {
         if (url.isNullOrBlank() || isDestroyedFlag) return
+        if (url == "about:blank") return
         if (url.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
-            extBar.visibility = View.GONE
-            lastSyncedExtUrl = ""
+            hideExtToBg()
             return
         }
         if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        lastExtUrl = url
+        updateExtBarOffset(url)
         val aaOnline = BridgeService.isAaConnected()
-        extBar.visibility = View.VISIBLE
+        if (extVisible) {
+            extBar.visibility = View.VISIBLE
+            extBar.bringToFront()
+        }
         extMuteBtn.visibility = if (aaOnline) View.VISIBLE else View.GONE
         updateExtMuteLabel()
         if (BridgeService.aaAutoSyncEnabled && aaOnline && isExternalPlayableUrl(url) && url != lastSyncedExtUrl) {
-            sendExternalUrlToAa(url, webView.title ?: "Medya", false)
+            sendExternalUrlToAa(url, extWebView.title ?: "Medya", false)
         }
     }
 
@@ -561,11 +902,17 @@ class MainActivity : Activity() {
         super.onResume()
         BridgeService.uiForeground = true
         BridgeService.markClientBeat("phone")
+        if (extBgActive) {
+            try { extWebView.resumeTimers() } catch (_: Exception) {}
+        }
     }
     override fun onPause() {
         BridgeService.uiForeground = false
         super.onPause()
         try { CookieManager.getInstance().flush() } catch (_: Exception) {}
+        if (extBgActive) {
+            try { extWebView.onResume(); extWebView.resumeTimers() } catch (_: Exception) {}
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -579,14 +926,9 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        val currentUrl = webView.url ?: ""
-        if (currentUrl.isNotEmpty() && !currentUrl.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
-            if (webView.canGoBack()) webView.goBack()
-            else {
-                extBar.visibility = View.GONE
-                lastSyncedExtUrl = ""
-                webView.loadUrl(HOME_URL)
-            }
+        if (extVisible) {
+            if (extWebView.canGoBack()) extWebView.goBack()
+            else hideExtToBg()
             return
         }
 
@@ -607,8 +949,13 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         BridgeService.uiForeground = false
         isDestroyedFlag = true
+        extBgActive = false
         mainHandler.removeCallbacksAndMessages(null)
         try { CookieManager.getInstance().flush() } catch (_: Exception) {}
+        try {
+            extWebView.stopLoading()
+            extWebView.destroy()
+        } catch (_: Exception) {}
         try {
             webView.stopLoading()
             webView.destroy()
@@ -642,17 +989,22 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun openExternalWeb(url: String) {
             if (url.isBlank()) return
-            mainHandler.post {
-                try {
-                    val target = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
-                    lastSyncedExtUrl = ""
-                    phoneMuteExtOnAa = true
-                    webView.loadUrl(target)
-                } catch (_: Exception) {
-                    showToast("Sayfa açılamadı")
-                }
-            }
+            phoneMuteExtOnAa = true
+            showExtWebUrl(url)
         }
+
+        @JavascriptInterface
+        fun extMediaControl(cmd: String) {
+            controlExtMedia(cmd)
+        }
+
+        @JavascriptInterface
+        fun stopExtBgMedia() {
+            this@MainActivity.stopExtBgMedia()
+        }
+
+        @JavascriptInterface
+        fun getExtBgMediaJson(): String = lastExtMediaJson
 
         @JavascriptInterface
         fun openUrlInBrowser(url: String) {

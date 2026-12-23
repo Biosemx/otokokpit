@@ -175,6 +175,75 @@ function tvGroupIcon(groupName) {
 
 document.addEventListener('DOMContentLoaded', initApp);
 
+let extBgMedia = { active: false };
+let _extBgActiveStopGuard = 0;
+
+function hasActiveNativeMedia(s) {
+  const curS = s || st || {};
+  return !!activeVideoSource || (curS.activeMediaType && curS.activeMediaType !== 'none') || !!curS.radioPlaying;
+}
+
+function getEffectiveMediaInfo(s) {
+  const curS = s || st || {};
+  const nativeActive = hasActiveNativeMedia(curS);
+  const extActive = !!(extBgMedia && extBgMedia.active);
+  const useExt = extActive && (!nativeActive || (extBgMedia.playing && !activeVideoSource && !curS.radioPlaying));
+  if (useExt) {
+    const t = extBgMedia.type || 'ytm';
+    return {
+      source: 'ext',
+      hasMedia: true,
+      type: t,
+      title: extBgMedia.title || (t === 'ytm' ? 'YouTube Music' : t === 'yt' ? 'YouTube' : 'Medya'),
+      sub: extBgMedia.sub || (extBgMedia.playing ? 'Arka Planda Çalıyor' : 'Duraklatıldı'),
+      catLbl: t === 'ytm' ? 'YT Music' : t === 'yt' ? 'YouTube' : t === 'spotify' ? 'Spotify' : 'Web',
+      playing: !!extBgMedia.playing,
+      logo: extBgMedia.art || '',
+      url: extBgMedia.url || ''
+    };
+  }
+  const t = activeVideoSource?.type || curS.activeMediaType || 'none';
+  const playing = activeVideoSource ? !videoUserPaused : !!curS.radioPlaying;
+  return {
+    source: 'native',
+    hasMedia: nativeActive,
+    type: t,
+    title: activeVideoSource?.title || (curS.activeRadioName && curS.activeRadioName !== 'Seçilmedi' ? curS.activeRadioName : 'Seçilmedi'),
+    sub: activeVideoSource ? (t === 'tv' ? 'Canlı TV' : t === 'yt' ? 'YouTube' : 'Telefon Medyası') : (curS.activeMediaSub || (playing ? 'Canlı Yayın' : 'Duraklatıldı')),
+    catLbl: t === 'tv' ? 'Canlı TV' : t === 'yt' ? 'YouTube' : t === 'local' ? 'Telefon' : 'Radyo',
+    playing,
+    logo: activeVideoSource?.logo || curS.activeMediaLogo || '',
+    url: activeVideoSource?.url || curS.activeMediaUrl || ''
+  };
+}
+
+window.onExtBgMedia = function (info) {
+  const prevPlaying = !!(extBgMedia && extBgMedia.playing);
+  if (info && info.active) {
+    extBgMedia = {
+      active: true,
+      type: info.type || 'ytm',
+      title: info.title || 'Medya',
+      sub: info.sub || '',
+      playing: !!info.playing,
+      url: info.url || '',
+      art: info.art || ''
+    };
+    if (extBgMedia.playing && !prevPlaying && (Date.now() - _extBgActiveStopGuard > 1500)) {
+      if (activeVideoSource) closeActiveVideo(false);
+      if (st.radioPlaying || (st.activeMediaType && st.activeMediaType !== 'none')) {
+        st.radioPlaying = false;
+        st.activeMediaType = 'none';
+        fetch('/api/radio/stop').catch(() => {});
+      }
+    }
+  } else {
+    extBgMedia = { active: false };
+  }
+  syncVideoPlayUi();
+  restoreStaticArtIfNeeded(st);
+};
+
 async function initApp() {
   const params = new URLSearchParams(location.search);
   const isPhone = params.get('client') === 'phone' ||
@@ -208,16 +277,37 @@ async function initApp() {
     else setTimeout(() => intro.classList.add('hide'), 1050);
   }
 
+  try {
+    if (window.AndroidHost?.getExtBgMediaJson) {
+      const raw = window.AndroidHost.getExtBgMediaJson();
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.active) extBgMedia = parsed;
+      }
+    }
+  } catch (e) {}
+
   initSpeedoSwipe();
   initViewSwipeNav();
   window.addEventListener('resize', () => { if (activeVideoSource) attachActiveVideoToCurrentSlot(); });
   updateClockAndGreet();
   setInterval(updateClockAndGreet, 10000);
-  goView('home');
+
+  const validViews = new Set(['home','getz','tv','yt','ytm','radio','media','web','nav','park','fav','short','phone_apps','mirror','settings']);
+  let savedView = 'home';
+  try {
+    const sv = sessionStorage.getItem('kral_cur_view');
+    if (sv && validViews.has(sv)) savedView = sv;
+    const stTab = sessionStorage.getItem('kral_cur_set_tab');
+    if (stTab) curSetTab = stTab;
+  } catch (e) {}
+  goView(savedView);
+
   await pollState();
+  syncVideoPlayUi();
   pollTimer = setInterval(pollState, 750);
   initIdleToSpeedo();
-  if (!isPhone && replaySeq <= 0) {
+  if (!isPhone && replaySeq <= 0 && savedView === 'home') {
     setTimeout(() => { if (!activeVideoSource && curView === 'home' && !spOpen) openSpeedo(true); }, 350);
   }
   if (!sessDone) fetch('/api/greet/auto').catch(() => {});
@@ -243,6 +333,7 @@ function scrollViewBox(dir) {
 
 window.kokpitBack = function () {
   if (document.querySelector('.video-stage.fs')) { setVideoFullscreen(false); return true; }
+  if (document.getElementById('mapPickOverlay')?.classList.contains('show')) { closeMapPickerModal(); return true; }
   if (document.getElementById('modalBg')?.classList.contains('show')) { closeModal(); return true; }
   if (document.getElementById('spSoundDrawer')?.classList.contains('show')) { closeEngineSound(); return true; }
   if (document.getElementById('spCustomDrawer')?.classList.contains('show')) { closeGaugeCustom(); return true; }
@@ -652,10 +743,11 @@ async function applyLiveState(s) {
     }
   }
 
-  const hasMedia = (s.activeMediaType && s.activeMediaType !== 'none') || s.radioPlaying || !!activeVideoSource;
-  const title = activeVideoSource?.title || (s.activeRadioName && s.activeRadioName !== 'Seçilmedi' ? s.activeRadioName : 'Seçilmedi');
-  const isPlayingNow = activeVideoSource ? !videoUserPaused : !!s.radioPlaying;
-  const sub = s.activeMediaSub || (isPlayingNow ? 'Canlı Yayın' : 'Duraklatıldı');
+  const mi = getEffectiveMediaInfo(s);
+  const hasMedia = mi.hasMedia;
+  const title = mi.title;
+  const isPlayingNow = mi.playing;
+  const sub = mi.sub;
 
   const hmb = document.getElementById('hdrMediaBar');
   if (hmb) {
@@ -666,19 +758,19 @@ async function applyLiveState(s) {
   const gb = document.getElementById('greetTxt'); if (gb) gb.style.display = showHdrInfo ? '' : 'none';
   const ct = document.getElementById('clockTxt'); if (ct) ct.style.display = showHdrInfo ? '' : 'none';
 
-  const effMediaType = activeVideoSource?.type || s.activeMediaType;
-  const catLbl = effMediaType === 'tv' ? 'Canlı TV' : effMediaType === 'yt' ? 'YouTube' : effMediaType === 'local' ? 'Telefon' : 'Radyo';
+  const effMediaType = mi.type;
+  const catLbl = mi.catLbl;
   setTxt('ldCat', catLbl); setTxt('ldTitle', title); setTxt('ldSub', sub); setTxt('ldPlay', isPlayingNow ? '⏸' : '▶');
   setTxt('mbTitle', title); setTxt('mbSub', sub); setTxt('mbPlay', isPlayingNow ? '⏸' : '▶');
   setTxt('fpTitle', title); setTxt('fpSub', sub); setTxt('fpPlay', isPlayingNow ? '⏸' : '▶');
-  setTxt('fpStatus', isPlayingNow ? '● CANLI' : 'DURAKLATILDI');
+  setTxt('fpStatus', isPlayingNow ? (mi.source === 'ext' ? '● ARKA PLAN' : '● CANLI') : 'DURAKLATILDI');
 
   const fpEl = document.getElementById('fullPlayer');
-  if (fpEl) fpEl.classList.toggle('is-tv-audio', !activeVideoSource && s.activeMediaType === 'tv');
+  if (fpEl) fpEl.classList.toggle('is-tv-audio', !activeVideoSource && s.activeMediaType === 'tv' && mi.source !== 'ext');
 
   const curType = effMediaType === 'tv' ? 'tv' : (s.activeRadioId && s.activeRadioId.startsWith('rb_') ? 'radio_url' : (effMediaType || 'radio'));
   const curId = activeVideoSource?.id || s.activeRadioId;
-  const curIsFav = !!(curId && (isFav(curType, curId) || isFav('radio', curId) || isFav('radio_url', curId)));
+  const curIsFav = mi.source !== 'ext' && !!(curId && (isFav(curType, curId) || isFav('radio', curId) || isFav('radio_url', curId)));
   const ldFav = document.getElementById('ldFav'); if (ldFav) { ldFav.textContent = curIsFav ? '♥' : '♡'; ldFav.classList.toggle('on', curIsFav); }
   const fpFav = document.getElementById('fpFav'); if (fpFav) fpFav.textContent = curIsFav ? '♥ Favorilerden çıkar' : '♡ Favorilere ekle';
 
@@ -792,7 +884,9 @@ async function applyLiveState(s) {
 function goView(v) {
   if (typeof stopKeyTest === 'function') stopKeyTest();
   parkVideoStageIfInViewBox();
-  curView = v; applyExtraUiToggles();
+  curView = v;
+  try { sessionStorage.setItem('kral_cur_view', v); } catch (e) {}
+  applyExtraUiToggles();
   const vb = document.getElementById('viewBox');
   if (vb) vb.classList.toggle('tv-mode', v === 'tv');
   const titles = {
@@ -814,7 +908,7 @@ function goView(v) {
     emitSync('obd_cmd', { action: 'open_getz' });
   }
 }
-function openSettings(sec) { curSetTab = sec || 'menu'; goView('settings'); }
+function openSettings(sec) { curSetTab = sec || 'menu'; try { sessionStorage.setItem('kral_cur_set_tab', curSetTab); } catch (e) {} goView('settings'); }
 
 function getDashLayout() {
   const order = jParse(prefs.dashOrder || '[]', []), hiddenRaw = jParse(prefs.dashHidden || '[]', DEFAULT_HIDDEN);
@@ -1274,10 +1368,10 @@ function isFullPlayerOpen() {
   return !!document.getElementById('fullPlayer')?.classList.contains('show');
 }
 function restoreStaticArtIfNeeded(s) {
-  const curS = s || st || {};
-  const effType = activeVideoSource?.type || curS.activeMediaType;
-  const effLogo = activeVideoSource?.logo || curS.activeMediaLogo || '';
-  const artFallback = effType === 'tv' ? '📺' : effType === 'yt' ? '🎵' : '📻';
+  const mi = getEffectiveMediaInfo(s || st || {});
+  const effType = mi.type;
+  const effLogo = mi.logo || '';
+  const artFallback = effType === 'tv' ? '📺' : (effType === 'yt' || effType === 'ytm') ? '🎵' : effType === 'spotify' ? '🎧' : '📻';
   const artHtml = effLogo ? `<img src="${esc(effLogo)}" onerror="this.parentElement.textContent='${artFallback}'">` : artFallback;
   const artKey = effLogo || artFallback;
   const artEl = document.getElementById('ldArt');
@@ -1357,7 +1451,16 @@ function attachActiveVideoToCurrentSlot() {
   syncVideoSlotClasses(slot.id, activeVideoSource.type);
 }
 
+function stopExtIfActive() {
+  if (extBgMedia && extBgMedia.active) {
+    _extBgActiveStopGuard = Date.now();
+    extBgMedia = { active: false };
+    try { window.AndroidHost?.stopExtBgMedia?.(); } catch (e) {}
+  }
+}
+
 function switchToAudioMedia(type, id, name, sub, logo) {
+  stopExtIfActive();
   closeActiveVideo(false);
   if (_isPhoneClient && !_inSyncApply) emitSync('video_cmd', { action: 'close_local' });
   st.activeMediaType = type || 'radio';
@@ -1370,6 +1473,7 @@ function switchToAudioMedia(type, id, name, sub, logo) {
 }
 
 function playVideoInView(type, id, title, url, logo, urls, forceFs) {
+  stopExtIfActive();
   if (prefs.drivingWarn !== false && (st.speed || 0) >= 20) toast('⚠️ Sürüş güvenliği: Hareket halindeyken dikkatli olun');
   const urlList = Array.isArray(urls) && urls.length ? urls : [url];
   activeVideoSource = { type, id, title, url: urlList[0], urls: urlList, urlIdx: 0, logo };
@@ -1414,19 +1518,19 @@ function playVideoInView(type, id, title, url, logo, urls, forceFs) {
 }
 
 function syncVideoPlayUi() {
-  const isPlaying = activeVideoSource ? !videoUserPaused : !!st.radioPlaying;
-  const effType = activeVideoSource?.type || st.activeMediaType;
-  const hasMedia = (effType && effType !== 'none') || isPlaying || !!activeVideoSource;
-  const title = activeVideoSource?.title || (st.activeRadioName && st.activeRadioName !== 'Seçilmedi' ? st.activeRadioName : 'Seçilmedi');
-  const catLbl = effType === 'tv' ? 'Canlı TV' : effType === 'yt' ? 'YouTube' : effType === 'local' ? 'Telefon' : 'Radyo';
-  const sub = activeVideoSource ? (effType === 'tv' ? 'Canlı TV' : effType === 'yt' ? 'YouTube' : 'Telefon Medyası') : (st.activeMediaSub || (isPlaying ? 'Canlı Yayın' : 'Duraklatıldı'));
+  const mi = getEffectiveMediaInfo(st);
+  const isPlaying = mi.playing;
+  const hasMedia = mi.hasMedia;
+  const title = mi.title;
+  const catLbl = mi.catLbl;
+  const sub = mi.sub;
   document.getElementById('hdrMediaBar')?.classList.toggle('show', !!hasMedia);
   document.getElementById('miniBar')?.classList.toggle('has-media', !!hasMedia);
   setTxt('hdrMediaTitle', title); setTxt('hdrPlayBtn', isPlaying ? '⏸' : '▶');
   setTxt('ldCat', catLbl); setTxt('ldTitle', title); setTxt('ldSub', sub); setTxt('ldPlay', isPlaying ? '⏸' : '▶');
   setTxt('mbTitle', title); setTxt('mbSub', sub); setTxt('mbPlay', isPlaying ? '⏸' : '▶');
   setTxt('fpTitle', title); setTxt('fpSub', sub); setTxt('fpPlay', isPlaying ? '⏸' : '▶');
-  setTxt('fpStatus', isPlaying ? '● CANLI' : 'DURAKLATILDI');
+  setTxt('fpStatus', isPlaying ? (mi.source === 'ext' ? '● ARKA PLAN' : '● CANLI') : 'DURAKLATILDI');
   setTxt('spMediaTitle', hasMedia ? title : 'Medya seçilmedi'); setTxt('spMediaSub', hasMedia ? sub : 'Canlı yayın veya müzik'); setTxt('spPlayBtn', isPlaying ? '⏸' : '▶');
   document.getElementById('hdrAudioWave')?.classList.toggle('paused', !isPlaying);
 }
@@ -1677,7 +1781,8 @@ function openPlacePickerModal(opts) {
     `<h3>${esc(opts.title)}</h3>` +
     icoHtml +
     `<div style="display:flex;gap:7px;flex-wrap:wrap">` +
-      `<button type="button" class="p-btn" style="flex:1" onclick="fillPlaceFromGps()">📍 Şu Anki Konumu Kullan (GPS)</button>` +
+      `<button type="button" class="p-btn" style="flex:1;min-width:140px" onclick="fillPlaceFromGps()">📍 Şu Anki Konum (GPS)</button>` +
+      `<button type="button" class="s-btn" style="flex:1;min-width:140px;border-color:rgba(217,180,91,0.55);color:#FDE68A" onclick="openMapPickerModal()">🗺️ Haritadan Seç</button>` +
     `</div>` +
     `<div style="display:flex;gap:6px">` +
       `<input id="ppSearchIn" class="inp" style="flex:1" placeholder="Adres, mahalle veya mekan ara..." onkeydown="if(event.key==='Enter')searchPlaceModal()">` +
@@ -1685,13 +1790,237 @@ function openPlacePickerModal(opts) {
     `</div>` +
     `<div id="ppResults" class="nav-res-list"></div>` +
     `<input id="ppAddrIn" class="inp" value="${esc(opts.addr || '')}" placeholder="Seçilen adres veya manuel adres / koordinat" oninput="onPlaceAddrManualInput(this.value)">` +
-    `<div id="ppCoordStat">${hasCoord ? `<span class="nav-coord-badge">📍 Kesin GPS koordinatı kayıtlı (${esc(opts.lat)}, ${esc(opts.lon)})</span>` : '<small style="color:var(--muted)">İpucu: GPS veya Arama ile seçerseniz nokta atışı rota açılır.</small>'}</div>` +
+    `<div id="ppCoordStat">${hasCoord ? `<span class="nav-coord-badge">📍 Kesin GPS koordinatı kayıtlı (${esc(opts.lat)}, ${esc(opts.lon)})</span>` : '<small style="color:var(--muted)">İpucu: GPS, Arama veya Haritadan Seç ile nokta atışı rota açılır.</small>'}</div>` +
     `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">` +
       (opts.mode === 'home' || opts.mode === 'work' ? `<button type="button" class="s-btn red" style="margin-right:auto" onclick="clearHomeWorkAddr('${opts.mode}')">Temizle</button>` : '') +
       `<button type="button" class="s-btn" onclick="closeModal()">İptal</button>` +
       `<button type="button" class="p-btn" onclick="savePlacePickerModal()">✓ Kaydet</button>` +
     `</div>`
   );
+}
+
+let _mpMap = null;
+let _mpMarker = null;
+let _mpState = { lat: 41.0082, lon: 28.9784, addr: '', name: '', results: [] };
+let _mpRevTimer = null;
+
+function ensureLeafletLoaded() {
+  if (window.L && typeof window.L.map === 'function') return Promise.resolve(true);
+  if (window._leafletLoadingPromise) return window._leafletLoadingPromise;
+  window._leafletLoadingPromise = new Promise((resolve) => {
+    try {
+      if (!document.getElementById('leaflet-css')) {
+        const lnk = document.createElement('link');
+        lnk.id = 'leaflet-css';
+        lnk.rel = 'stylesheet';
+        lnk.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+        document.head.appendChild(lnk);
+      }
+      const scr = document.createElement('script');
+      scr.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      scr.onload = () => resolve(!!(window.L && window.L.map));
+      scr.onerror = () => resolve(false);
+      document.head.appendChild(scr);
+      setTimeout(() => resolve(!!(window.L && window.L.map)), 9000);
+    } catch (e) {
+      resolve(false);
+    }
+  });
+  return window._leafletLoadingPromise;
+}
+
+function ensureMapPickerDom() {
+  let el = document.getElementById('mapPickOverlay');
+  if (el) return el;
+  el = document.createElement('div');
+  el.id = 'mapPickOverlay';
+  el.onclick = (e) => { if (e.target === el) closeMapPickerModal(); };
+  el.innerHTML =
+    `<div class="mp-card">` +
+      `<div class="mp-hdr">` +
+        `<h3>🗺️ Haritadan Konum Seç</h3>` +
+        `<div style="flex:1"></div>` +
+        `<button type="button" class="s-btn" style="padding:6px 10px" onclick="gpsMapPicker()">📍 Konumum</button>` +
+        `<button type="button" class="back-btn" onclick="closeMapPickerModal()" title="Kapat">✕</button>` +
+      `</div>` +
+      `<div class="mp-search-row">` +
+        `<input id="mpSearchIn" class="inp" placeholder="Haritada ara (ilçe, sokak, mekan)..." onkeydown="if(event.key==='Enter')searchMapPicker()">` +
+        `<button type="button" class="s-btn" onclick="searchMapPicker()">🔍 Ara</button>` +
+      `</div>` +
+      `<div id="mpRes" class="mp-res"></div>` +
+      `<div class="mp-map-wrap">` +
+        `<div id="mpMap"></div>` +
+        `<div class="mp-hint">Haritaya dokunun veya pini sürükleyin</div>` +
+      `</div>` +
+      `<div class="mp-foot">` +
+        `<div class="mp-addr-box">` +
+          `<div id="mpAddrTxt" class="mp-addr-txt">Konum seçiliyor...</div>` +
+          `<div id="mpCoordTxt" class="mp-coord-txt">--</div>` +
+        `</div>` +
+        `<div class="mp-actions">` +
+          `<button type="button" class="s-btn" onclick="closeMapPickerModal()">İptal</button>` +
+          `<button type="button" class="p-btn" onclick="confirmMapPicker()">✓ Bu Konumu Seç</button>` +
+        `</div>` +
+      `</div>` +
+    `</div>`;
+  document.body.appendChild(el);
+  return el;
+}
+
+async function openMapPickerModal() {
+  const ov = ensureMapPickerDom();
+  ov.classList.add('show');
+  const existingLat = parseFloat(window._placePick?.lat);
+  const existingLon = parseFloat(window._placePick?.lon);
+  const gpsLat = parseFloat(st.lat || st.parkLat);
+  const gpsLon = parseFloat(st.lon || st.parkLon);
+  const initLat = isFinite(existingLat) ? existingLat : (isFinite(gpsLat) && Math.abs(gpsLat) > 0.1 ? gpsLat : 41.0082);
+  const initLon = isFinite(existingLon) ? existingLon : (isFinite(gpsLon) && Math.abs(gpsLon) > 0.1 ? gpsLon : 28.9784);
+  _mpState = {
+    lat: initLat,
+    lon: initLon,
+    addr: (document.getElementById('ppAddrIn')?.value || '').trim(),
+    name: '',
+    results: []
+  };
+  const resBox = document.getElementById('mpRes'); if (resBox) resBox.innerHTML = '';
+  const si = document.getElementById('mpSearchIn'); if (si) si.value = '';
+  setTxt('mpAddrTxt', _mpState.addr || 'Haritadan bir nokta seçin');
+  setTxt('mpCoordTxt', `${initLat.toFixed(6)}, ${initLon.toFixed(6)}`);
+
+  const mapDiv = document.getElementById('mpMap');
+  const ok = await ensureLeafletLoaded();
+  if (!ok) {
+    if (mapDiv) mapDiv.innerHTML = '<div style="padding:24px;text-align:center;color:#FCA5A5;font-size:13px">Harita yüklenemedi. İnternet bağlantınızı kontrol edin veya yukarıdaki Arama / GPS butonunu kullanın.</div>';
+    return;
+  }
+  try {
+    if (!_mpMap) {
+      _mpMap = L.map('mpMap', { zoomControl: true, attributionControl: false }).setView([initLat, initLon], 15);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(_mpMap);
+      _mpMarker = L.marker([initLat, initLon], { draggable: true }).addTo(_mpMap);
+      _mpMap.on('click', (e) => setMapPickerPin(e.latlng.lat, e.latlng.lng, false));
+      _mpMarker.on('dragend', () => {
+        const ll = _mpMarker.getLatLng();
+        setMapPickerPin(ll.lat, ll.lng, false);
+      });
+    } else {
+      _mpMap.setView([initLat, initLon], 15);
+      _mpMarker.setLatLng([initLat, initLon]);
+    }
+    setTimeout(() => { try { _mpMap.invalidateSize(); } catch (e) {} }, 120);
+    if (!_mpState.addr) reverseGeocodeMapPicker(initLat, initLon);
+  } catch (e) {
+    if (mapDiv) mapDiv.innerHTML = '<div style="padding:24px;text-align:center;color:#FCA5A5;font-size:13px">Harita başlatılamadı.</div>';
+  }
+}
+
+function closeMapPickerModal() {
+  document.getElementById('mapPickOverlay')?.classList.remove('show');
+}
+
+function setMapPickerPin(lat, lon, pan) {
+  const nLat = Number(lat), nLon = Number(lon);
+  if (!isFinite(nLat) || !isFinite(nLon)) return;
+  _mpState.lat = nLat;
+  _mpState.lon = nLon;
+  if (_mpMarker) _mpMarker.setLatLng([nLat, nLon]);
+  if (pan && _mpMap) _mpMap.setView([nLat, nLon], Math.max(_mpMap.getZoom() || 15, 16));
+  setTxt('mpCoordTxt', `${nLat.toFixed(6)}, ${nLon.toFixed(6)}`);
+  clearTimeout(_mpRevTimer);
+  setTxt('mpAddrTxt', 'Adres çözümleniyor...');
+  _mpRevTimer = setTimeout(() => reverseGeocodeMapPicker(nLat, nLon), 320);
+}
+
+async function reverseGeocodeMapPicker(lat, lon) {
+  try {
+    const r = await (await fetch(`/api/nav/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`)).json();
+    if (r && r.ok && r.addr) {
+      _mpState.addr = String(r.addr).trim();
+      setTxt('mpAddrTxt', _mpState.addr);
+      return;
+    }
+  } catch (e) {}
+  try {
+    const nr = await (await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&accept-language=tr`)).json();
+    if (nr && nr.display_name) {
+      _mpState.addr = nr.display_name;
+      setTxt('mpAddrTxt', _mpState.addr);
+      return;
+    }
+  } catch (e) {}
+  _mpState.addr = `${Number(lat).toFixed(6)}, ${Number(lon).toFixed(6)}`;
+  setTxt('mpAddrTxt', _mpState.addr);
+}
+
+async function gpsMapPicker() {
+  setTxt('mpAddrTxt', 'GPS konumu alınıyor...');
+  try {
+    const res = await (await fetch('/api/nav/currentLoc')).json();
+    if (!res.ok) { toast(res.error || 'Konum alınamadı'); return; }
+    const lat = Number(res.lat), lon = Number(res.lon);
+    _mpState.lat = lat; _mpState.lon = lon;
+    _mpState.addr = (res.addr || res.city || `${lat.toFixed(6)}, ${lon.toFixed(6)}`).trim();
+    if (_mpMarker) _mpMarker.setLatLng([lat, lon]);
+    if (_mpMap) _mpMap.setView([lat, lon], 16);
+    setTxt('mpAddrTxt', _mpState.addr);
+    setTxt('mpCoordTxt', `${lat.toFixed(6)}, ${lon.toFixed(6)}`);
+  } catch (e) {
+    toast('GPS konumu alınamadı');
+  }
+}
+
+async function searchMapPicker() {
+  const q = (document.getElementById('mpSearchIn')?.value || '').trim();
+  const box = document.getElementById('mpRes');
+  if (q.length < 2) { toast('En az 2 karakter yazın'); return; }
+  if (box) box.innerHTML = '<small style="color:var(--muted)">Aranıyor...</small>';
+  try {
+    const res = await (await fetch(`/api/nav/search?q=${encodeURIComponent(q)}`)).json();
+    const items = res.items || [];
+    _mpState.results = items;
+    if (!items.length) {
+      if (box) box.innerHTML = '<small style="color:var(--muted)">Sonuç bulunamadı.</small>';
+      return;
+    }
+    if (box) {
+      box.innerHTML = items.slice(0, 6).map((it, i) => `<button type="button" class="nav-res-item" onclick="selectMapSearchResult(${i})"><b>${esc(it.name)}</b><small>${esc(it.addr)}</small></button>`).join('');
+    }
+  } catch (e) {
+    if (box) box.innerHTML = '<small style="color:#FCA5A5">Arama hatası (internet bağlantısını kontrol edin).</small>';
+  }
+}
+
+function selectMapSearchResult(i) {
+  const it = _mpState.results?.[i];
+  if (!it) return;
+  const lat = Number(it.lat), lon = Number(it.lon);
+  _mpState.lat = lat; _mpState.lon = lon;
+  _mpState.addr = it.addr || it.name || `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+  _mpState.name = it.name || '';
+  if (_mpMarker) _mpMarker.setLatLng([lat, lon]);
+  if (_mpMap) _mpMap.setView([lat, lon], 16);
+  const box = document.getElementById('mpRes'); if (box) box.innerHTML = '';
+  setTxt('mpAddrTxt', _mpState.addr);
+  setTxt('mpCoordTxt', `${lat.toFixed(6)}, ${lon.toFixed(6)}`);
+}
+
+function confirmMapPicker() {
+  const lat = Number(_mpState.lat).toFixed(6);
+  const lon = Number(_mpState.lon).toFixed(6);
+  const addr = (_mpState.addr || `${lat}, ${lon}`).trim();
+  if (window._placePick) {
+    window._placePick.lat = lat;
+    window._placePick.lon = lon;
+  }
+  const addrIn = document.getElementById('ppAddrIn');
+  if (addrIn) addrIn.value = addr;
+  const nameIn = document.getElementById('ppNameIn');
+  if (nameIn && !nameIn.value.trim() && _mpState.name) nameIn.value = _mpState.name;
+  const cs = document.getElementById('ppCoordStat');
+  if (cs) cs.innerHTML = `<span class="nav-coord-badge">🗺️ Haritadan seçildi (${esc(lat)}, ${esc(lon)})</span>`;
+  closeMapPickerModal();
+  toast('Haritadan konum seçildi ✓');
 }
 
 function pickPlaceIcon(btn, ic) {
@@ -2012,9 +2341,21 @@ function mediaToggle() {
     syncVideoPlayUi();
     return;
   }
+  const mi = getEffectiveMediaInfo(st);
+  if (mi.source === 'ext' && window.AndroidHost?.extMediaControl) {
+    extBgMedia.playing = !extBgMedia.playing;
+    window.AndroidHost.extMediaControl('toggle');
+    syncVideoPlayUi();
+    return;
+  }
   fetch('/api/media/toggle').then(() => setTimeout(pollState, 180));
 }
 function mediaSkip(dir) {
+  const mi = getEffectiveMediaInfo(st);
+  if (mi.source === 'ext' && window.AndroidHost?.extMediaControl) {
+    window.AndroidHost.extMediaControl(dir > 0 ? 'next' : 'prev');
+    return;
+  }
   if ((activeVideoSource?.type === 'tv' || st.activeMediaType === 'tv') && tvChannelsCache.length) {
     const curId = activeVideoSource?.id || st.activeRadioId;
     const curIdx = tvChannelsCache.findIndex(c => c.id === curId);
@@ -2044,13 +2385,36 @@ function mediaSeek(sec) {
   fetch(`/api/media/seek?sec=${sec}`);
 }
 function stopMedia() {
+  const mi = getEffectiveMediaInfo(st);
+  if (mi.source === 'ext') {
+    stopExtIfActive();
+    closeFullPlayer();
+    syncVideoPlayUi();
+    restoreStaticArtIfNeeded(st);
+    toast('Arka plan medya durduruldu');
+    return;
+  }
+  stopExtIfActive();
   closeActiveVideo(false);
   closeFullPlayer();
   if (_isPhoneClient && !_inSyncApply) emitSync('media_stop', {}, 'aa');
   fetch('/api/radio/stop').then(() => { toast('Medya durduruldu'); pollState(); });
 }
-function openChannelsFromDock() { if (activeVideoSource?.type === 'tv' || st.activeMediaType === 'tv') goView('tv'); else if (st.activeMediaType === 'yt') goView('ytm'); else if (st.activeMediaType === 'local') goView('media'); else goView('radio'); }
-function dockOpenClick() { if (activeVideoSource) { setVideoFullscreen(true); return; } openFullPlayer(); }
+function openChannelsFromDock() {
+  const mi = getEffectiveMediaInfo(st);
+  if (mi.source === 'ext') {
+    if (window.AndroidHost?.extMediaControl) { window.AndroidHost.extMediaControl('reopen'); return; }
+    openExternalSite(mi.type === 'ytm' ? 'https://music.youtube.com' : 'https://m.youtube.com');
+    return;
+  }
+  if (activeVideoSource?.type === 'tv' || st.activeMediaType === 'tv') goView('tv'); else if (st.activeMediaType === 'yt') goView('ytm'); else if (st.activeMediaType === 'local') goView('media'); else goView('radio');
+}
+function dockOpenClick() {
+  const mi = getEffectiveMediaInfo(st);
+  if (mi.source === 'ext' && window.AndroidHost?.extMediaControl) { window.AndroidHost.extMediaControl('reopen'); return; }
+  if (activeVideoSource) { setVideoFullscreen(true); return; }
+  openFullPlayer();
+}
 async function resumeTvVideoInFullPlayer() {
   if (prefs.hideVideoSpeed && (st.speed || 0) >= 20) { toast('20 km/s üstü: TV ses modunda kalıyor 🔊'); return; }
   if (!tvChannelsCache.length) {
@@ -2066,6 +2430,11 @@ async function resumeTvVideoInFullPlayer() {
   playVideoInView('tv', id, name, url || urls[0], logo, urls, false);
 }
 function openFullPlayer() {
+  const mi = getEffectiveMediaInfo(st);
+  if (mi.source === 'ext' && window.AndroidHost?.extMediaControl) {
+    window.AndroidHost.extMediaControl('reopen');
+    return;
+  }
   const fp = document.getElementById('fullPlayer');
   if (!fp) return;
   fp.classList.add('show');

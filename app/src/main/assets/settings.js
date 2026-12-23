@@ -280,10 +280,10 @@ function openDiagClearModal() {
     '</div>');
 }
 
-function openSetSection(sec) { stopKeyTest(); curSetTab = sec; renderSettings(); }
+function openSetSection(sec) { stopKeyTest(); curSetTab = sec; try { sessionStorage.setItem('kral_cur_set_tab', curSetTab); } catch (e) {} renderSettings(); }
 function settingsBack() {
   stopKeyTest();
-  if (curSetTab !== 'menu') { curSetTab = SET_PARENTS[curSetTab] || 'menu'; renderSettings(); return true; }
+  if (curSetTab !== 'menu') { curSetTab = SET_PARENTS[curSetTab] || 'menu'; try { sessionStorage.setItem('kral_cur_set_tab', curSetTab); } catch (e) {} renderSettings(); return true; }
   return false;
 }
 
@@ -426,7 +426,7 @@ async function renderSetBody() {
       setCardHtml('⚙️', 'Oynatıcı motoru (gelişmiş)', '', 'rgba(14,165,233,0.14)', 'rgba(14,165,233,0.24)', "openSetSection('media_eng')") +
       setCardHtml('🎬', 'Video ayarları', '', 'rgba(220,38,38,0.14)', 'rgba(220,38,38,0.24)', "openSetSection('vid_cfg')");
   } else if (curSetTab === 'eq') {
-    const eq = await (await fetch('/api/eq/get')).json(); window._eq = eq;
+    const eq = await (await fetch('/api/eq/get')).json(); if (!Array.isArray(eq.bands)) eq.bands = [0,0,0,0,0,0,0,0,0,0]; window._eq = eq;
     const preList = ['Düz', 'Pop', 'Rock', 'Klasik', 'Dans', 'Özel'];
     b.innerHTML =
       '<div class="set-card"><div class="set-row"><div><h4>Ses efekti</h4></div><button class="tog' + (eq.enabled ? ' on' : '') + '" onclick="window._eq.enabled=!window._eq.enabled;this.classList.toggle(\'on\');pushEq()"></button></div>' +

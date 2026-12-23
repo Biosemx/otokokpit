@@ -916,6 +916,16 @@ class BridgeService : Service() {
                         val items = mwv.searchPlaces(query["q"] ?: "")
                         writeJson(out, JSONObject().put("ok", true).put("items", items))
                     }
+                    "/api/nav/reverse" -> {
+                        val rLat = query["lat"]?.toDoubleOrNull()
+                        val rLon = query["lon"]?.toDoubleOrNull()
+                        if (rLat != null && rLon != null) {
+                            val addr = mwv.reverseGeocodeDetailed(rLat, rLon)
+                            writeJson(out, JSONObject().put("ok", true).put("lat", rLat).put("lon", rLon).put("addr", addr).put("city", mwv.cityName))
+                        } else {
+                            writeJson(out, JSONObject().put("ok", false).put("error", "Geçersiz koordinat"))
+                        }
+                    }
                     "/api/park/save" -> {
                         val ok = saveParkingLocation(query["lat"] ?: "", query["lon"] ?: "", query["addr"] ?: "", query["note"])
                         if (ok) {
