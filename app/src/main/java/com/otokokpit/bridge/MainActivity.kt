@@ -836,6 +836,10 @@ class MainActivity : Activity() {
                   window.__kralYtFsInit = true;
                   window.__kralSpeedGuardUntil = 0;
                   window.__kralDblSuppressUntil = 0;
+                  window.__kralSelfClick = false;
+                  window.__kralNativeFs = false;
+                  window.__kralLastFsToggle = 0;
+
                   var clampSpeed = function() {
                     try {
                       if (Date.now() > (window.__kralSpeedGuardUntil || 0)) return;
@@ -847,10 +851,12 @@ class MainActivity : Activity() {
                   document.addEventListener('ratechange', clampSpeed, true);
 
                   var isDocFs = function() {
-                    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+                    return !!(document.fullscreenElement || document.webkitFullscreenElement || window.__kralNativeFs);
                   };
                   var reportFs = function() {
-                    if (window.AndroidExt && window.AndroidExt.onWebFullscreen) window.AndroidExt.onWebFullscreen(isDocFs());
+                    var domFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+                    window.__kralNativeFs = domFs;
+                    if (window.AndroidExt && window.AndroidExt.onWebFullscreen) window.AndroidExt.onWebFullscreen(domFs);
                   };
                   document.addEventListener('fullscreenchange', reportFs, true);
                   document.addEventListener('webkitfullscreenchange', reportFs, true);
@@ -862,7 +868,7 @@ class MainActivity : Activity() {
                   };
                   var isOnPlayer = function(t, x, y) {
                     if (!t) return false;
-                    if (t.closest && t.closest('#movie_player, .html5-video-player, .player-container, ytm-player, #player, video')) return true;
+                    if (t.closest && t.closest('#movie_player, .html5-video-player, #player-container-id, .player-container, ytm-player, #player, video')) return true;
                     var v = document.querySelector('video');
                     if (v) {
                       var r = v.getBoundingClientRect();
@@ -871,28 +877,71 @@ class MainActivity : Activity() {
                     return false;
                   };
                   var guardSpeed = function() {
-                    window.__kralSpeedGuardUntil = Date.now() + 1800;
+                    window.__kralSpeedGuardUntil = Date.now() + 2000;
                     clampSpeed();
-                    setTimeout(clampSpeed, 150);
-                    setTimeout(clampSpeed, 450);
-                    setTimeout(clampSpeed, 900);
+                    setTimeout(clampSpeed, 120);
+                    setTimeout(clampSpeed, 400);
+                    setTimeout(clampSpeed, 850);
+                  };
+                  var clickSafe = function(el) {
+                    if (!el) return false;
+                    try {
+                      window.__kralSelfClick = true;
+                      el.click();
+                      return true;
+                    } catch(e) {
+                      return false;
+                    } finally {
+                      window.__kralSelfClick = false;
+                    }
+                  };
+                  var isVisible = function(el) {
+                    if (!el) return false;
+                    try {
+                      var r = el.getBoundingClientRect();
+                      return r.width > 8 && r.height > 8;
+                    } catch(e) { return false; }
                   };
                   var enterFs = function() {
+                    var now = Date.now();
+                    if (now - (window.__kralLastFsToggle || 0) < 650) return;
+                    window.__kralLastFsToggle = now;
                     guardSpeed();
-                    var btn = document.querySelector('.fullscreen-icon, button.fullscreen-icon, button[aria-label*="Tam ekran"], button[aria-label*="Full screen"], .ytp-fullscreen-button');
-                    if (btn) { try { btn.click(); return; } catch(e){} }
-                    var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player, video');
+                    var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player, #player-container-id, video');
                     if (p) {
-                      if (p.requestFullscreen) p.requestFullscreen().catch(function(){});
-                      else if (p.webkitRequestFullscreen) try { p.webkitRequestFullscreen(); } catch(e){}
+                      if (typeof p.requestFullscreen === 'function') {
+                        try {
+                          var pr = p.requestFullscreen();
+                          if (pr && typeof pr.catch === 'function') {
+                            pr.catch(function() {
+                              var b = document.querySelector('button.fullscreen-icon, button[aria-label*="Tam ekran"], button[aria-label*="Full screen"], .ytp-fullscreen-button');
+                              if (b) clickSafe(b);
+                            });
+                          }
+                          return;
+                        } catch(e) {}
+                      } else if (typeof p.webkitRequestFullscreen === 'function') {
+                        try { p.webkitRequestFullscreen(); return; } catch(e) {}
+                      }
+                    }
+                    var btn = document.querySelector('button.fullscreen-icon, .fullscreen-icon, button[aria-label*="Tam ekran"], button[aria-label*="Full screen"], .ytp-fullscreen-button');
+                    if (btn && isVisible(btn)) { clickSafe(btn); return; }
+                    var v = document.querySelector('video');
+                    if (v) {
+                      if (typeof v.requestFullscreen === 'function') v.requestFullscreen().catch(function(){});
+                      else if (typeof v.webkitRequestFullscreen === 'function') try { v.webkitRequestFullscreen(); } catch(e) {}
                     }
                   };
                   var exitFs = function() {
+                    var now = Date.now();
+                    if (now - (window.__kralLastFsToggle || 0) < 650) return;
+                    window.__kralLastFsToggle = now;
                     guardSpeed();
-                    try {
-                      var exBtn = document.querySelector('button[aria-label*="Tam ekrandan çık"], button[aria-label*="Exit full screen"], button[aria-label*="Küçült"], button.fullscreen-icon[aria-pressed="true"]');
-                      if (exBtn) exBtn.click();
-                    } catch(e){}
+                    var exBtn = document.querySelector('button[aria-label*="Tam ekrandan çık"], button[aria-label*="Exit full screen"], button[aria-label*="Küçült"], button.fullscreen-icon[aria-pressed="true"]');
+                    if (exBtn && isVisible(exBtn)) {
+                      window.__kralLastExitClick = Date.now();
+                      clickSafe(exBtn);
+                    }
                     try {
                       if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
                       else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
@@ -901,7 +950,7 @@ class MainActivity : Activity() {
                   };
                   ['pointerdown', 'mousedown', 'click', 'dblclick'].forEach(function(evt) {
                     document.addEventListener(evt, function(ev) {
-                      if (Date.now() < (window.__kralDblSuppressUntil || 0)) {
+                      if (!window.__kralSelfClick && Date.now() < (window.__kralDblSuppressUntil || 0)) {
                         ev.preventDefault();
                         ev.stopImmediatePropagation();
                       }
@@ -985,6 +1034,7 @@ class MainActivity : Activity() {
 
     private fun setExtFullscreenState(isFs: Boolean) {
         extFullscreen = isFs
+        try { extWebView.evaluateJavascript("window.__kralNativeFs=${if (isFs) "true" else "false"};", null) } catch (_: Exception) {}
         mainHandler.removeCallbacks(extHomeHideRunnable)
         if (!::extHomeBtn.isInitialized) return
         if (!extVisible) {
@@ -1025,7 +1075,7 @@ class MainActivity : Activity() {
         }
         try {
             extWebView.evaluateJavascript(
-                "(function(){try{window.__kralSpeedGuardUntil=Date.now()+1800;document.querySelectorAll('video').forEach(function(v){if(v&&v.playbackRate!==1)v.playbackRate=1;});var ex=document.querySelector('button[aria-label*=\"Tam ekrandan çık\"],button[aria-label*=\"Exit full screen\"],button[aria-label*=\"Küçült\"],button.fullscreen-icon[aria-pressed=\"true\"]');if(ex)ex.click();if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(function(){});else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen();}catch(e){}})();",
+                "(function(){try{window.__kralNativeFs=false;window.__kralLastFsToggle=Date.now();window.__kralSpeedGuardUntil=Date.now()+2000;document.querySelectorAll('video').forEach(function(v){if(v&&v.playbackRate!==1)v.playbackRate=1;});if(Date.now()-(window.__kralLastExitClick||0)>600){var ex=document.querySelector('button[aria-label*=\"Tam ekrandan çık\"],button[aria-label*=\"Exit full screen\"],button[aria-label*=\"Küçült\"],button.fullscreen-icon[aria-pressed=\"true\"]');if(ex){window.__kralLastExitClick=Date.now();window.__kralSelfClick=true;try{ex.click();}finally{window.__kralSelfClick=false;}}}if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(function(){});else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen();}catch(e){}})();",
                 null
             )
         } catch (_: Exception) {}
