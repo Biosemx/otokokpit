@@ -366,9 +366,10 @@ class MediaWeatherVoice(
         speed: String?
     ): JSONObject {
         val sample = text.trim().ifEmpty { "Ben KRAL sesli asistanın, sana nasıl yardımcı olabilirim?" }
-        val effModel = model?.takeIf { it.isNotBlank() } ?: (prefs.getString("ai_tts_model", "auto") ?: "auto")
-        val effVoice = voice?.takeIf { it.isNotBlank() } ?: if (effModel == "edge") {
-            prefs.getString("ai_edge_voice", EdgeTtsClient.VOICE_FEMALE) ?: EdgeTtsClient.VOICE_FEMALE
+        val rawModel = model?.takeIf { it.isNotBlank() } ?: (prefs.getString("ai_tts_model", "auto") ?: "auto")
+        val effModel = if (rawModel == "edge") "azure" else rawModel
+        val effVoice = voice?.takeIf { it.isNotBlank() } ?: if (effModel == "azure") {
+            prefs.getString("ai_azure_voice", prefs.getString("ai_edge_voice", AzureTtsClient.VOICE_FEMALE)) ?: AzureTtsClient.VOICE_FEMALE
         } else {
             prefs.getString("ai_voice_name", "Sulafat") ?: "Sulafat"
         }
@@ -378,7 +379,7 @@ class MediaWeatherVoice(
         try { aiBrain.stopNaturalSpeaking() } catch (_: Exception) {}
         aiBrain.lastTtsStatus = when (effModel) {
             "local" -> "⏳ Yerel Android Sesi başlatılıyor..."
-            "edge" -> "⏳ Edge Neural (${if (effVoice.contains("Ahmet", true)) "Ahmet" else "Emel"}) hazırlanıyor..."
+            "azure" -> "⏳ Azure Neural (${if (effVoice.contains("Ahmet", true)) "Ahmet" else "Emel"}) hazırlanıyor..."
             else -> "⏳ $effVoice hazırlanıyor ($effModel)..."
         }
         aiBrain.lastTtsLevel = "busy"
@@ -506,8 +507,13 @@ class MediaWeatherVoice(
         pool.execute {
             lastAiReply = "Asistan test ediliyor..."
             val res = aiBrain.ask("Kendini tek cümleyle tanıt ve her şeyin hazır olduğunu söyle.", getObdStats().third)
-            if (res != null) { lastAiReply = res.reply; speak(res.reply) }
-            else lastAiReply = "Bağlantı hatası: ${aiBrain.lastError.ifEmpty { "Anahtarı veya interneti kontrol edin." }}"
+            if (res != null) {
+                val prov = aiBrain.lastLlmProvider.trim()
+                lastAiReply = if (prov.isNotEmpty()) "${res.reply} [$prov]" else res.reply
+                speak(res.reply)
+            } else {
+                lastAiReply = "Bağlantı hatası: ${aiBrain.lastError.ifEmpty { "Anahtarı veya interneti kontrol edin." }}"
+            }
         }
         return "Asistan test ediliyor..."
     }

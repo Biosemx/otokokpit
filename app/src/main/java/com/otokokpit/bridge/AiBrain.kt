@@ -28,13 +28,13 @@ class AiBrain(
 
     private val history = CopyOnWriteArrayList<Pair<String, String>>()
     private val modelCooldownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    private val edgeTts = EdgeTtsClient(ttsCacheDir)
+    private val azureTts = AzureTtsClient(ttsCacheDir)
     private val ttsMemCache = object : LinkedHashMap<String, Pair<ByteArray, Int>>(24, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<ByteArray, Int>>?): Boolean = size > 24
     }
     @Volatile private var geminiSpeaking = false
     val isNaturalSpeaking: Boolean
-        get() = geminiSpeaking || edgeTts.isPlaying
+        get() = geminiSpeaking || azureTts.isPlaying
     @Volatile var lastError = ""
     @Volatile var lastTtsStatus = ""
     @Volatile var lastTtsLevel = "idle" // idle | busy | ok | warn | err
@@ -45,7 +45,7 @@ class AiBrain(
 
     fun stopNaturalSpeaking() {
         stopRequested = true
-        try { edgeTts.stop() } catch (_: Exception) {}
+        try { azureTts.stop() } catch (_: Exception) {}
         try { activeTrack?.pause(); activeTrack?.flush(); activeTrack?.stop() } catch (_: Exception) {}
     }
 
@@ -431,26 +431,35 @@ SADECE şu JSON formatında yanıt ver:
         "rasalgethi", "alnilam", "zubenelgenubi", "sadachbia"
     )
 
-    private fun edgeVoiceForGeminiVoice(geminiVoice: String): String {
+    private fun azureVoiceForGeminiVoice(geminiVoice: String): String {
         val low = geminiVoice.trim().lowercase()
-        if (low.contains("ahmet") || low == EdgeTtsClient.VOICE_MALE.lowercase()) return EdgeTtsClient.VOICE_MALE
-        if (low.contains("emel") || low == EdgeTtsClient.VOICE_FEMALE.lowercase()) return EdgeTtsClient.VOICE_FEMALE
-        return if (low in geminiMaleVoices) EdgeTtsClient.VOICE_MALE else EdgeTtsClient.VOICE_FEMALE
+        if (low.contains("ahmet") || low == AzureTtsClient.VOICE_MALE.lowercase()) return AzureTtsClient.VOICE_MALE
+        if (low.contains("emel") || low == AzureTtsClient.VOICE_FEMALE.lowercase()) return AzureTtsClient.VOICE_FEMALE
+        return if (low in geminiMaleVoices) AzureTtsClient.VOICE_MALE else AzureTtsClient.VOICE_FEMALE
     }
 
-    private fun speakViaEdge(text: String, edgeVoice: String, styleId: String, speedId: String, reasonPrefix: String = ""): Boolean {
-        val lbl = if (edgeVoice == EdgeTtsClient.VOICE_MALE) "Ahmet" else "Emel"
+    private fun speakViaAzure(text: String, azureVoice: String, styleId: String, speedId: String, reasonPrefix: String = ""): Boolean {
+        val azureKey = (prefs.getString("ai_key_azure", "") ?: "").trim()
+        val azureRegion = (prefs.getString("ai_azure_region", AzureTtsClient.DEFAULT_REGION) ?: AzureTtsClient.DEFAULT_REGION).trim()
+        val lbl = if (azureVoice == AzureTtsClient.VOICE_MALE) "Ahmet" else "Emel"
+        if (azureKey.isEmpty()) {
+            if (reasonPrefix.isEmpty()) {
+                lastTtsStatus = "⚠️ Azure Speech anahtarı girilmemiş — aşağıdan anahtar & bölge gir veya Yerel Ses seç"
+                lastTtsLevel = "warn"
+            }
+            return false
+        }
         return try {
-            val (ok, cached) = edgeTts.speak(text, edgeVoice, styleId, speedId)
+            val (ok, cached) = azureTts.speak(text, azureKey, azureRegion, azureVoice, styleId, speedId)
             if (ok) {
                 if (reasonPrefix.isNotEmpty()) {
-                    lastTtsStatus = "⚠️ $reasonPrefix → Edge Neural ($lbl • Ücretsiz) ile çalındı"
+                    lastTtsStatus = "⚠️ $reasonPrefix → Azure Neural ($lbl) ile çalındı"
                     lastTtsLevel = "warn"
                 } else if (cached) {
-                    lastTtsStatus = "⚡ Edge Neural önbellekten anında çalındı ($lbl • Ücretsiz)"
+                    lastTtsStatus = "⚡ Azure Neural önbellekten anında çalındı ($lbl)"
                     lastTtsLevel = "ok"
                 } else {
-                    lastTtsStatus = "✅ Edge Neural ($lbl • Ücretsiz, kotasız)"
+                    lastTtsStatus = "✅ Azure Neural ($lbl • Resmi F0 500K/ay)"
                     lastTtsLevel = "ok"
                 }
                 lastError = ""
@@ -459,10 +468,10 @@ SADECE şu JSON formatında yanıt ver:
                 false
             }
         } catch (e: Exception) {
-            val msg = e.message ?: "Edge TTS bağlantı hatası"
+            val msg = e.message ?: "Azure TTS bağlantı hatası"
             lastError = msg
             if (reasonPrefix.isEmpty()) {
-                lastTtsStatus = "⚠️ Edge Neural hatası: $msg"
+                lastTtsStatus = "⚠️ $msg"
                 lastTtsLevel = "err"
             }
             false
@@ -483,9 +492,10 @@ SADECE şu JSON formatında yanıt ver:
         val key = (prefs.getString("ai_key", "") ?: "").trim()
         val provider = prefs.getString("ai_provider", "auto") ?: "auto"
         val isGem = provider == "gemini" || (provider == "auto" && isGeminiKey(key))
-        val chosenModel = (overrideModel ?: prefs.getString("ai_tts_model", "auto") ?: "auto").trim()
+        val rawModel = (overrideModel ?: prefs.getString("ai_tts_model", "auto") ?: "auto").trim()
+        val chosenModel = if (rawModel == "edge") "azure" else rawModel
         val voiceName = (overrideVoice ?: prefs.getString("ai_voice_name", "Sulafat") ?: "Sulafat").trim().ifEmpty { "Sulafat" }
-        val edgeVoicePref = (prefs.getString("ai_edge_voice", EdgeTtsClient.VOICE_FEMALE) ?: EdgeTtsClient.VOICE_FEMALE).trim()
+        val azureVoicePref = (prefs.getString("ai_azure_voice", prefs.getString("ai_edge_voice", AzureTtsClient.VOICE_FEMALE)) ?: AzureTtsClient.VOICE_FEMALE).trim()
         val styleId = (overrideStyle ?: prefs.getString("ai_voice_style", "natural") ?: "natural").trim()
         val styleCustom = (overrideStyleCustom ?: prefs.getString("ai_voice_style_custom", "") ?: "").trim()
         val speedId = (overrideSpeed ?: prefs.getString("ai_voice_speed", "normal") ?: "normal").trim()
@@ -498,14 +508,14 @@ SADECE şu JSON formatında yanıt ver:
         if (text.isBlank()) return false
         stopRequested = false
 
-        // Explicit free Edge Neural TTS mode (no API key, no quota)
-        if (chosenModel == "edge") {
-            val ev = if (overrideVoice != null && (overrideVoice.contains("Emel", true) || overrideVoice.contains("Ahmet", true))) {
+        // Explicit official Microsoft Azure Neural TTS mode (F0 Free Tier: 500,000 chars/month)
+        if (chosenModel == "azure") {
+            val av = if (overrideVoice != null && (overrideVoice.contains("Emel", true) || overrideVoice.contains("Ahmet", true))) {
                 overrideVoice
             } else {
-                edgeVoicePref.ifEmpty { EdgeTtsClient.VOICE_FEMALE }
+                azureVoicePref.ifEmpty { AzureTtsClient.VOICE_FEMALE }
             }
-            return speakViaEdge(text, ev, styleId, speedId)
+            return speakViaAzure(text, av, styleId, speedId)
         }
 
         if (!enabled) {
@@ -513,10 +523,10 @@ SADECE şu JSON formatında yanıt ver:
             lastTtsLevel = "warn"
             return false
         }
-        // If Gemini key is missing (e.g. user only configured Groq/OpenRouter), use free Edge Neural automatically!
+        // If Gemini key is missing (e.g. user only configured Groq/OpenRouter), try Azure Neural if key exists!
         if (!isGem || key.isEmpty()) {
-            val ev = edgeVoiceForGeminiVoice(voiceName)
-            if (speakViaEdge(text, ev, styleId, speedId, "Gemini anahtarı yok")) return true
+            val av = azureVoiceForGeminiVoice(voiceName)
+            if (speakViaAzure(text, av, styleId, speedId, "Gemini anahtarı yok")) return true
             lastTtsStatus = "⚠️ Gemini anahtarı yok — Yerel Android Sesi kullanıldı"
             lastTtsLevel = "warn"
             return false
@@ -675,10 +685,10 @@ SADECE şu JSON formatında yanıt ver:
             !triedAny -> "Uygun Gemini TTS modeli şu an kullanılamıyor"
             else -> "Ses verisi alınamadı"
         }
-        // Automatically fail over to free gender-matched Edge Neural TTS before robotic local Android TTS
+        // Automatically fail over to official Azure Neural TTS (if configured) before local Android TTS
         if (!stopRequested) {
-            val ev = edgeVoiceForGeminiVoice(voiceName)
-            if (speakViaEdge(text, ev, styleId, speedId, summary)) return true
+            val av = azureVoiceForGeminiVoice(voiceName)
+            if (speakViaAzure(text, av, styleId, speedId, summary)) return true
         }
         lastTtsStatus = "⚠️ $summary"
         lastTtsLevel = "err"

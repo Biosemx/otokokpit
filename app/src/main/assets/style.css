@@ -1370,3 +1370,36 @@ body.speedo-active #aiBar.show {
 }
 .vs-play-btn:active { transform: scale(0.92); background: rgba(226,196,122,0.3); }
 .vs-chip-grid { display: flex; flex-wrap: wrap; gap: 7px; }
+.key-row { display: flex; gap: 6px; align-items: center; }
+.key-row .inp { flex: 1; min-width: 0; }
+.eye-btn {
+  width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.14);
+  color: var(--muted); font-size: 16px; cursor: pointer;
+  transition: border-color 0.16s, color 0.16s, background 0.16s;
+}
+.eye-btn.on { color: var(--accent); border-color: var(--accent); background: rgba(226,196,122,0.14); }
+.eye-btn:active { transform: scale(0.95); }
+.vs-info-note {
+  font-size: 11px; color: var(--muted); line-height: 1.4;
+  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 11px; padding: 8px 10px; margin: 2px 0 4px;
+}
+.vs-azure-box {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 11px 12px; border-radius: 14px;
+  background: rgba(14,19,30,0.88);
+  border: 1px solid rgba(56,189,248,0.28);
+}
+.vs-azure-box h4 { font-size: 12.5px; margin: 0; color: var(--text); }
+.vs-azure-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.vs-azure-sel {
+  flex: 1; min-width: 140px; max-width: 100%;
+  background: rgba(0,0,0,0.38); color: var(--text);
+  border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
+  padding: 10px 10px; font-size: 12px; font-weight: 700;
+  text-overflow: ellipsis;
+}
+
