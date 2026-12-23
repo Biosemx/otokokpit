@@ -366,16 +366,20 @@ class MediaWeatherVoice(
         speed: String?
     ): JSONObject {
         val sample = text.trim().ifEmpty { "Ben KRAL sesli asistanın, sana nasıl yardımcı olabilirim?" }
-        val effVoice = voice?.takeIf { it.isNotBlank() } ?: (prefs.getString("ai_voice_name", "Sulafat") ?: "Sulafat")
         val effModel = model?.takeIf { it.isNotBlank() } ?: (prefs.getString("ai_tts_model", "auto") ?: "auto")
+        val effVoice = voice?.takeIf { it.isNotBlank() } ?: if (effModel == "edge") {
+            prefs.getString("ai_edge_voice", EdgeTtsClient.VOICE_FEMALE) ?: EdgeTtsClient.VOICE_FEMALE
+        } else {
+            prefs.getString("ai_voice_name", "Sulafat") ?: "Sulafat"
+        }
         val myToken = System.nanoTime()
         speechToken = myToken
         try { tts?.stop() } catch (_: Exception) {}
         try { aiBrain.stopNaturalSpeaking() } catch (_: Exception) {}
-        aiBrain.lastTtsStatus = if (effModel == "local") {
-            "⏳ Yerel Android Sesi başlatılıyor..."
-        } else {
-            "⏳ $effVoice hazırlanıyor ($effModel)..."
+        aiBrain.lastTtsStatus = when (effModel) {
+            "local" -> "⏳ Yerel Android Sesi başlatılıyor..."
+            "edge" -> "⏳ Edge Neural (${if (effVoice.contains("Ahmet", true)) "Ahmet" else "Emel"}) hazırlanıyor..."
+            else -> "⏳ $effVoice hazırlanıyor ($effModel)..."
         }
         aiBrain.lastTtsLevel = "busy"
         speakExecutor.execute {

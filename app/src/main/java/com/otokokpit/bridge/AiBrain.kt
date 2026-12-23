@@ -28,19 +28,24 @@ class AiBrain(
 
     private val history = CopyOnWriteArrayList<Pair<String, String>>()
     private val modelCooldownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val edgeTts = EdgeTtsClient(ttsCacheDir)
     private val ttsMemCache = object : LinkedHashMap<String, Pair<ByteArray, Int>>(24, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<ByteArray, Int>>?): Boolean = size > 24
     }
-    @Volatile var isNaturalSpeaking = false
+    @Volatile private var geminiSpeaking = false
+    val isNaturalSpeaking: Boolean
+        get() = geminiSpeaking || edgeTts.isPlaying
     @Volatile var lastError = ""
     @Volatile var lastTtsStatus = ""
     @Volatile var lastTtsLevel = "idle" // idle | busy | ok | warn | err
+    @Volatile var lastLlmProvider = ""
     @Volatile private var cachedTtsModel: String? = null
     @Volatile private var stopRequested = false
     @Volatile private var activeTrack: AudioTrack? = null
 
     fun stopNaturalSpeaking() {
         stopRequested = true
+        try { edgeTts.stop() } catch (_: Exception) {}
         try { activeTrack?.pause(); activeTrack?.flush(); activeTrack?.stop() } catch (_: Exception) {}
     }
 
@@ -133,22 +138,73 @@ class AiBrain(
     fun hasKey(): Boolean {
         val provider = prefs.getString("ai_provider", "auto") ?: "auto"
         if (provider == "custom") return !(prefs.getString("ai_custom_url", "") ?: "").trim().isEmpty()
-        return !(prefs.getString("ai_key", "") ?: "").trim().isEmpty()
+        return !(prefs.getString("ai_key", "") ?: "").trim().isEmpty() ||
+            !(prefs.getString("ai_key_groq", "") ?: "").trim().isEmpty() ||
+            !(prefs.getString("ai_key_openrouter", "") ?: "").trim().isEmpty()
     }
 
     fun clearMemory() {
         history.clear()
     }
 
+    private fun tryGroq(key: String, customModel: String, systemPrompt: String, userText: String): String? {
+        val models = LinkedHashSet<String>()
+        if (customModel.isNotEmpty() && !customModel.startsWith("gemini-")) models.add(customModel)
+        models.addAll(listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"))
+        for (m in models) {
+            val cd = modelCooldownUntil["groq:$m"] ?: 0L
+            if (cd > System.currentTimeMillis()) continue
+            try {
+                val res = callOpenAiStyle("https://api.groq.com/openai/v1/chat/completions", key, m, systemPrompt, userText)
+                if (!res.isNullOrBlank()) {
+                    lastLlmProvider = "Groq ($m)"
+                    return res
+                }
+            } catch (e: Exception) {
+                val raw = e.message ?: "Groq hatası"
+                lastError = "Groq ($m): $raw"
+                val wait = cooldownMsForError(raw)
+                if (wait > 0) modelCooldownUntil["groq:$m"] = System.currentTimeMillis() + wait
+            }
+        }
+        return null
+    }
+
+    private fun tryOpenRouter(key: String, customModel: String, systemPrompt: String, userText: String): String? {
+        val models = LinkedHashSet<String>()
+        if (customModel.isNotEmpty() && customModel.contains(":free")) models.add(customModel)
+        models.addAll(listOf("openrouter/free", "google/gemma-4-31b-it:free", "nvidia/nemotron-3-ultra:free"))
+        val headers = mapOf("HTTP-Referer" to "https://kral.local", "X-Title" to "KRAL Kokpit")
+        for (m in models) {
+            val cd = modelCooldownUntil["or:$m"] ?: 0L
+            if (cd > System.currentTimeMillis()) continue
+            try {
+                val res = callOpenAiStyle("https://openrouter.ai/api/v1/chat/completions", key, m, systemPrompt, userText, headers)
+                if (!res.isNullOrBlank()) {
+                    lastLlmProvider = "OpenRouter ($m)"
+                    return res
+                }
+            } catch (e: Exception) {
+                val raw = e.message ?: "OpenRouter hatası"
+                lastError = "OpenRouter ($m): $raw"
+                val wait = cooldownMsForError(raw)
+                if (wait > 0) modelCooldownUntil["or:$m"] = System.currentTimeMillis() + wait
+            }
+        }
+        return null
+    }
+
     fun ask(userText: String, liveContext: String): AiResult? {
         val key = (prefs.getString("ai_key", "") ?: "").trim()
+        val groqBackupKey = (prefs.getString("ai_key_groq", "") ?: "").trim()
+        val orBackupKey = (prefs.getString("ai_key_openrouter", "") ?: "").trim()
         val provider = prefs.getString("ai_provider", "auto") ?: "auto"
         val customModel = (prefs.getString("ai_model", "") ?: "").trim()
         val customUrl = (prefs.getString("ai_custom_url", "") ?: "").trim()
         val userName = (prefs.getString("greet_name", "") ?: "").trim()
 
-        if (provider != "custom" && key.isEmpty()) return null
         if (provider == "custom" && customUrl.isEmpty()) return null
+        if (provider != "custom" && key.isEmpty() && groqBackupKey.isEmpty() && orBackupKey.isEmpty()) return null
 
         val memBlock = if (history.isEmpty()) "Yok" else history.takeLast(6).joinToString("\n") { "${it.first}: ${it.second}" }
         val systemPrompt = """
@@ -189,30 +245,47 @@ SADECE şu JSON formatında yanıt ver:
 {"actions":[{"action":"...","target":"..."}],"reply":"Türkçe sesli yanıt","expectReply":false}
         """.trimIndent()
 
-        val rawText = try {
-            val resolvedProvider = if (provider == "auto") {
-                when {
-                    isGeminiKey(key) -> "gemini"
-                    key.startsWith("gsk_") -> "groq"
-                    key.startsWith("sk-or-") -> "openrouter"
-                    else -> "openai"
-                }
-            } else provider
+        var rawText: String? = null
+        try {
+            if (provider == "custom") {
+                val ep = if (customUrl.endsWith("/chat/completions")) customUrl else "${customUrl.trimEnd('/')}/v1/chat/completions"
+                rawText = callOpenAiStyle(ep, key, customModel.ifEmpty { "llama3" }, systemPrompt, userText)
+                lastLlmProvider = "Özel Sunucu"
+            } else {
+                val gemKey = if (isGeminiKey(key)) key else ""
+                val grqKey = if (key.startsWith("gsk_")) key else groqBackupKey
+                val orKey = if (key.startsWith("sk-or-")) key else orBackupKey
+                val oaKey = if (key.isNotEmpty() && gemKey.isEmpty() && !key.startsWith("gsk_") && !key.startsWith("sk-or-")) key else ""
 
-            when (resolvedProvider) {
-                "gemini" -> callGemini(key, customModel, systemPrompt, userText)
-                "groq" -> callOpenAiStyle("https://api.groq.com/openai/v1/chat/completions", key, customModel.ifEmpty { "llama-3.3-70b-versatile" }, systemPrompt, userText)
-                "openrouter" -> callOpenAiStyle("https://openrouter.ai/api/v1/chat/completions", key, customModel.ifEmpty { "google/gemini-2.0-flash-exp:free" }, systemPrompt, userText)
-                "custom" -> {
-                    val ep = if (customUrl.endsWith("/chat/completions")) customUrl else "${customUrl.trimEnd('/')}/v1/chat/completions"
-                    callOpenAiStyle(ep, key, customModel.ifEmpty { "llama3" }, systemPrompt, userText)
+                // Build failover chain: Gemini -> Groq -> OpenRouter -> OpenAI (respecting explicit provider first)
+                val chain = ArrayList<String>()
+                if (provider == "groq" && grqKey.isNotEmpty()) chain.add("groq")
+                else if (provider == "openrouter" && orKey.isNotEmpty()) chain.add("openrouter")
+                else if (provider == "openai" && oaKey.isNotEmpty()) chain.add("openai")
+                if (gemKey.isNotEmpty() && !chain.contains("gemini")) chain.add("gemini")
+                if (grqKey.isNotEmpty() && !chain.contains("groq")) chain.add("groq")
+                if (orKey.isNotEmpty() && !chain.contains("openrouter")) chain.add("openrouter")
+                if (oaKey.isNotEmpty() && !chain.contains("openai")) chain.add("openai")
+
+                for (p in chain) {
+                    val out = when (p) {
+                        "gemini" -> callGemini(gemKey, customModel, systemPrompt, userText)?.also { lastLlmProvider = "Gemini" }
+                        "groq" -> tryGroq(grqKey, customModel, systemPrompt, userText)
+                        "openrouter" -> tryOpenRouter(orKey, customModel, systemPrompt, userText)
+                        "openai" -> callOpenAiStyle("https://api.openai.com/v1/chat/completions", oaKey, customModel.ifEmpty { "gpt-4o-mini" }, systemPrompt, userText)?.also { lastLlmProvider = "OpenAI" }
+                        else -> null
+                    }
+                    if (!out.isNullOrBlank()) {
+                        rawText = out
+                        break
+                    }
                 }
-                else -> callOpenAiStyle("https://api.openai.com/v1/chat/completions", key, customModel.ifEmpty { "gpt-4o-mini" }, systemPrompt, userText)
             }
         } catch (e: Exception) {
             lastError = e.message ?: "Bağlantı hatası"
             return null
-        } ?: return null
+        }
+        if (rawText == null) return null
 
         lastError = ""
         val result = parseAiJson(rawText)
@@ -352,6 +425,50 @@ SADECE şu JSON formatında yanıt ver:
         }
     }
 
+    private val geminiMaleVoices = setOf(
+        "achird", "charon", "algieba", "orus", "iapetus", "puck", "fenrir",
+        "umbriel", "schedar", "sadaltager", "algenib", "enceladus",
+        "rasalgethi", "alnilam", "zubenelgenubi", "sadachbia"
+    )
+
+    private fun edgeVoiceForGeminiVoice(geminiVoice: String): String {
+        val low = geminiVoice.trim().lowercase()
+        if (low.contains("ahmet") || low == EdgeTtsClient.VOICE_MALE.lowercase()) return EdgeTtsClient.VOICE_MALE
+        if (low.contains("emel") || low == EdgeTtsClient.VOICE_FEMALE.lowercase()) return EdgeTtsClient.VOICE_FEMALE
+        return if (low in geminiMaleVoices) EdgeTtsClient.VOICE_MALE else EdgeTtsClient.VOICE_FEMALE
+    }
+
+    private fun speakViaEdge(text: String, edgeVoice: String, styleId: String, speedId: String, reasonPrefix: String = ""): Boolean {
+        val lbl = if (edgeVoice == EdgeTtsClient.VOICE_MALE) "Ahmet" else "Emel"
+        return try {
+            val (ok, cached) = edgeTts.speak(text, edgeVoice, styleId, speedId)
+            if (ok) {
+                if (reasonPrefix.isNotEmpty()) {
+                    lastTtsStatus = "⚠️ $reasonPrefix → Edge Neural ($lbl • Ücretsiz) ile çalındı"
+                    lastTtsLevel = "warn"
+                } else if (cached) {
+                    lastTtsStatus = "⚡ Edge Neural önbellekten anında çalındı ($lbl • Ücretsiz)"
+                    lastTtsLevel = "ok"
+                } else {
+                    lastTtsStatus = "✅ Edge Neural ($lbl • Ücretsiz, kotasız)"
+                    lastTtsLevel = "ok"
+                }
+                lastError = ""
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            val msg = e.message ?: "Edge TTS bağlantı hatası"
+            lastError = msg
+            if (reasonPrefix.isEmpty()) {
+                lastTtsStatus = "⚠️ Edge Neural hatası: $msg"
+                lastTtsLevel = "err"
+            }
+            false
+        }
+    }
+
     fun speakWithGeminiNatural(
         text: String,
         overrideModel: String? = null,
@@ -368,27 +485,43 @@ SADECE şu JSON formatında yanıt ver:
         val isGem = provider == "gemini" || (provider == "auto" && isGeminiKey(key))
         val chosenModel = (overrideModel ?: prefs.getString("ai_tts_model", "auto") ?: "auto").trim()
         val voiceName = (overrideVoice ?: prefs.getString("ai_voice_name", "Sulafat") ?: "Sulafat").trim().ifEmpty { "Sulafat" }
+        val edgeVoicePref = (prefs.getString("ai_edge_voice", EdgeTtsClient.VOICE_FEMALE) ?: EdgeTtsClient.VOICE_FEMALE).trim()
+        val styleId = (overrideStyle ?: prefs.getString("ai_voice_style", "natural") ?: "natural").trim()
+        val styleCustom = (overrideStyleCustom ?: prefs.getString("ai_voice_style_custom", "") ?: "").trim()
+        val speedId = (overrideSpeed ?: prefs.getString("ai_voice_speed", "normal") ?: "normal").trim()
 
         if (chosenModel == "local") {
             lastTtsStatus = "🔊 Yerel Android Sesi ile çalındı"
             lastTtsLevel = "ok"
             return false
         }
+        if (text.isBlank()) return false
+        stopRequested = false
+
+        // Explicit free Edge Neural TTS mode (no API key, no quota)
+        if (chosenModel == "edge") {
+            val ev = if (overrideVoice != null && (overrideVoice.contains("Emel", true) || overrideVoice.contains("Ahmet", true))) {
+                overrideVoice
+            } else {
+                edgeVoicePref.ifEmpty { EdgeTtsClient.VOICE_FEMALE }
+            }
+            return speakViaEdge(text, ev, styleId, speedId)
+        }
+
         if (!enabled) {
             lastTtsStatus = "ℹ️ Doğal ses kapalı — Yerel Android Sesi kullanıldı"
             lastTtsLevel = "warn"
             return false
         }
+        // If Gemini key is missing (e.g. user only configured Groq/OpenRouter), use free Edge Neural automatically!
         if (!isGem || key.isEmpty()) {
-            lastTtsStatus = "⚠️ Gemini API anahtarı yok — Yerel Android Sesi kullanıldı"
+            val ev = edgeVoiceForGeminiVoice(voiceName)
+            if (speakViaEdge(text, ev, styleId, speedId, "Gemini anahtarı yok")) return true
+            lastTtsStatus = "⚠️ Gemini anahtarı yok — Yerel Android Sesi kullanıldı"
             lastTtsLevel = "warn"
             return false
         }
-        if (text.isBlank()) return false
 
-        val styleId = (overrideStyle ?: prefs.getString("ai_voice_style", "natural") ?: "natural").trim()
-        val styleCustom = (overrideStyleCustom ?: prefs.getString("ai_voice_style_custom", "") ?: "").trim()
-        val speedId = (overrideSpeed ?: prefs.getString("ai_voice_speed", "normal") ?: "normal").trim()
         val stylePrompt = resolveStylePrompt(styleId, styleCustom, speedId)
 
         val explicitModel = chosenModel.isNotEmpty() && chosenModel != "auto"
@@ -541,6 +674,11 @@ SADECE şu JSON formatında yanıt ver:
             firstFailure.isNotEmpty() -> firstFailure
             !triedAny -> "Uygun Gemini TTS modeli şu an kullanılamıyor"
             else -> "Ses verisi alınamadı"
+        }
+        // Automatically fail over to free gender-matched Edge Neural TTS before robotic local Android TTS
+        if (!stopRequested) {
+            val ev = edgeVoiceForGeminiVoice(voiceName)
+            if (speakViaEdge(text, ev, styleId, speedId, summary)) return true
         }
         lastTtsStatus = "⚠️ $summary"
         lastTtsLevel = "err"
@@ -700,7 +838,7 @@ SADECE şu JSON formatında yanıt ver:
     }
 
     private fun playPcm(pcm: ByteArray, sampleRate: Int) {
-        isNaturalSpeaking = true
+        geminiSpeaking = true
         var track: AudioTrack? = null
         try {
             val minBuf = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(8192)
@@ -741,11 +879,18 @@ SADECE şu JSON formatında yanıt ver:
         } finally {
             activeTrack = null
             try { track?.release() } catch (_: Exception) {}
-            isNaturalSpeaking = false
+            geminiSpeaking = false
         }
     }
 
-    private fun callOpenAiStyle(endpoint: String, key: String, model: String, systemPrompt: String, userText: String): String? {
+    private fun callOpenAiStyle(
+        endpoint: String,
+        key: String,
+        model: String,
+        systemPrompt: String,
+        userText: String,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): String? {
         val body = JSONObject().apply {
             put("model", model); put("temperature", 0.3)
             put("messages", JSONArray().apply {
@@ -754,7 +899,7 @@ SADECE şu JSON formatında yanıt ver:
             })
         }
         val auth = if (key.isNotEmpty()) "Bearer $key" else null
-        val resp = postJson(URL(endpoint), body.toString(), auth, 12000)
+        val resp = postJson(URL(endpoint), body.toString(), auth, 12000, extraHeaders)
         return JSONObject(resp).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
     }
 

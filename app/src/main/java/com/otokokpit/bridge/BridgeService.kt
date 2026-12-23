@@ -965,7 +965,7 @@ class BridgeService : Service() {
                     "/api/greet/auto" -> writeJson(out, JSONObject().put("ok", true).put("msg", mwv.speakGreeting(false)))
                     "/api/ai/clear" -> { aiBrain.clearMemory(); diagLogger.write("AI", "Hafıza temizlendi"); writeJsonOk(out) }
                     "/api/ai/test" -> { diagLogger.write("AI", "Test başlatıldı"); writeJson(out, JSONObject().put("ok", true).put("msg", mwv.testAiAssistant())) }
-                    "/api/ai/voice/status" -> writeJson(out, JSONObject().put("ok", true).put("status", aiBrain.lastTtsStatus).put("level", aiBrain.lastTtsLevel).put("error", aiBrain.lastError).put("speaking", aiBrain.isNaturalSpeaking))
+                    "/api/ai/voice/status" -> writeJson(out, JSONObject().put("ok", true).put("status", aiBrain.lastTtsStatus).put("level", aiBrain.lastTtsLevel).put("llmProvider", aiBrain.lastLlmProvider).put("error", aiBrain.lastError).put("speaking", aiBrain.isNaturalSpeaking))
                     "/api/ai/voice/stop" -> { mwv.stopPreview(); writeJsonOk(out) }
                     "/api/ai/voice/preview" -> {
                         val j = try { if (bodyStr.isNotBlank()) JSONObject(bodyStr) else JSONObject() } catch (_: Exception) { JSONObject() }
@@ -1060,8 +1060,8 @@ class BridgeService : Service() {
         put("autoPark", prefs.getBoolean("auto_park", true)); put("farewellNotif", prefs.getBoolean("farewell_notif", true)); put("longDriveWarn", prefs.getBoolean("long_drive_warn", false))
         put("greetName", prefs.getString("greet_name", "")); put("greetCustom", prefs.getString("greet_custom", "")); put("greetBday", prefs.getString("greet_birthday", ""))
         put("greetOnce", prefs.getBoolean("greet_once_day", false)); put("greetSmartAi", prefs.getBoolean("greet_smart_ai", true)); put("greetFarewell", prefs.getBoolean("greet_farewell", true))
-        put("aiProvider", prefs.getString("ai_provider", "auto")); put("aiKey", prefs.getString("ai_key", "")); put("aiModel", prefs.getString("ai_model", "")); put("aiCustomUrl", prefs.getString("ai_custom_url", ""))
-        put("aiNaturalVoice", prefs.getBoolean("ai_natural_voice", true)); put("aiVoiceName", prefs.getString("ai_voice_name", "Sulafat")); put("aiFollowUp", prefs.getBoolean("ai_followup", true))
+        put("aiProvider", prefs.getString("ai_provider", "auto")); put("aiKey", prefs.getString("ai_key", "")); put("aiKeyGroq", prefs.getString("ai_key_groq", "")); put("aiKeyOpenRouter", prefs.getString("ai_key_openrouter", "")); put("aiModel", prefs.getString("ai_model", "")); put("aiCustomUrl", prefs.getString("ai_custom_url", ""))
+        put("aiNaturalVoice", prefs.getBoolean("ai_natural_voice", true)); put("aiVoiceName", prefs.getString("ai_voice_name", "Sulafat")); put("aiEdgeVoice", prefs.getString("ai_edge_voice", EdgeTtsClient.VOICE_FEMALE)); put("aiFollowUp", prefs.getBoolean("ai_followup", true))
         put("aiTtsModel", prefs.getString("ai_tts_model", "auto")); put("aiVoiceStyle", prefs.getString("ai_voice_style", "natural")); put("aiVoiceStyleCustom", prefs.getString("ai_voice_style_custom", "")); put("aiVoiceSpeed", prefs.getString("ai_voice_speed", "normal"))
         put("navHome", prefs.getString("nav_home", "")); put("navWork", prefs.getString("nav_work", "")); put("navHomeCoord", prefs.getString("nav_home_coord", "")); put("navWorkCoord", prefs.getString("nav_work_coord", "")); put("navApp", prefs.getString("nav_app", "auto")); put("navPlaces", prefs.getString("nav_places", "[]"))
         put("favorites", prefs.getString("favorites_json", "[]")); put("shortcuts", prefs.getString("shortcuts_json", "[]"))
@@ -1080,8 +1080,8 @@ class BridgeService : Service() {
             bool("farewellNotif", "farewell_notif"); bool("longDriveWarn", "long_drive_warn")
             str("greetName", "greet_name"); str("greetCustom", "greet_custom"); str("greetBday", "greet_birthday")
             bool("greetOnce", "greet_once_day"); bool("greetSmartAi", "greet_smart_ai"); bool("greetFarewell", "greet_farewell")
-            str("aiProvider", "ai_provider"); str("aiKey", "ai_key"); str("aiModel", "ai_model"); str("aiCustomUrl", "ai_custom_url")
-            bool("aiNaturalVoice", "ai_natural_voice"); str("aiVoiceName", "ai_voice_name"); bool("aiFollowUp", "ai_followup")
+            str("aiProvider", "ai_provider"); str("aiKey", "ai_key"); str("aiKeyGroq", "ai_key_groq"); str("aiKeyOpenRouter", "ai_key_openrouter"); str("aiModel", "ai_model"); str("aiCustomUrl", "ai_custom_url")
+            bool("aiNaturalVoice", "ai_natural_voice"); str("aiVoiceName", "ai_voice_name"); str("aiEdgeVoice", "ai_edge_voice"); bool("aiFollowUp", "ai_followup")
             str("aiTtsModel", "ai_tts_model"); str("aiVoiceStyle", "ai_voice_style"); str("aiVoiceStyleCustom", "ai_voice_style_custom"); str("aiVoiceSpeed", "ai_voice_speed")
             str("navHome", "nav_home"); str("navWork", "nav_work"); str("navHomeCoord", "nav_home_coord"); str("navWorkCoord", "nav_work_coord"); str("navApp", "nav_app"); str("navPlaces", "nav_places")
             str("favorites", "favorites_json"); str("shortcuts", "shortcuts_json"); str("dashOrder", "dash_order_json"); str("dashHidden", "dash_hidden_json")

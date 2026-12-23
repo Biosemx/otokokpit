@@ -641,9 +641,15 @@ async function renderSetBody() {
   } else if (curSetTab === 'ai_llm') {
     const vSum = getAiVoiceSummary();
     b.innerHTML =
-      togHtml('Canlı sohbet', 'Gemini anahtarıyla: gerçek zamanlı doğal konuş, KRAL tüm bölümleri yönetsin', prefs.aiNaturalVoice !== false, "savePrefs({aiNaturalVoice:" + (prefs.aiNaturalVoice === false) + "}).then(renderSetBody)") +
-      '<div class="set-card"><h4>API anahtarı</h4><div style="display:flex;gap:8px"><input id="sKey" class="inp" value="' + esc(prefs.aiKey) + '" placeholder="Gemini (AQ. / AIza), Groq (gsk_...)"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
-      setCardHtml('🎭', 'Ses, Model ve Konuşma Tarzı', vSum + ' — tıklayıp 30 insanımsı ses arasından seç & dinle', 'rgba(226,196,122,0.18)', 'rgba(226,196,122,0.34)', "openSetSection('ai_voices')") +
+      togHtml('Canlı sohbet', 'Doğal ses motoruyla konuş (Gemini → Edge Neural → Yerel otomatik yedek)', prefs.aiNaturalVoice !== false, "savePrefs({aiNaturalVoice:" + (prefs.aiNaturalVoice === false) + "}).then(renderSetBody)") +
+      '<div class="set-card"><h4>Ana API anahtarı (1. Sıra — Gemini önerilir)</h4><div style="display:flex;gap:8px"><input id="sKey" class="inp" value="' + esc(prefs.aiKey) + '" placeholder="Gemini (AQ. / AIza), Groq (gsk_...)"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
+      '<div class="set-card"><h4>🔄 Yedek Ücretsiz Beyin (LLM) Zinciri</h4><p style="font-size:11px;color:var(--muted);margin:2px 0 8px">1. anahtar kota/429 verirse otomatik <b>Groq → OpenRouter</b> devreye girer. <i>(Bu anahtarlar sadece komut anlama/sohbet içindir; seslendirme aşağıdan ortak seçilir.)</i></p>' +
+        '<div style="font-size:11px;font-weight:800;color:var(--text);margin-bottom:4px">2. Sıra — Groq API Anahtarı (Ücretsiz, kartsız)</div>' +
+        '<div style="display:flex;gap:8px;margin-bottom:8px"><input id="sKeyGroq" class="inp" value="' + esc(prefs.aiKeyGroq || '') + '" placeholder="gsk_... (openai/gpt-oss-120b / qwen3.8)"><button class="p-btn" onclick="saveAiSet()">✓</button></div>' +
+        '<div style="font-size:11px;font-weight:800;color:var(--text);margin-bottom:4px">3. Sıra — OpenRouter API Anahtarı (Ücretsiz :free)</div>' +
+        '<div style="display:flex;gap:8px"><input id="sKeyOr" class="inp" value="' + esc(prefs.aiKeyOpenRouter || '') + '" placeholder="sk-or-... (openrouter/free)"><button class="p-btn" onclick="saveAiSet()">✓</button></div>' +
+      '</div>' +
+      setCardHtml('🎭', 'Ses, Model ve Konuşma Tarzı', vSum + ' — Gemini, Edge Neural (Ücretsiz) & Yerel ortak ses seçimi', 'rgba(226,196,122,0.18)', 'rgba(226,196,122,0.34)', "openSetSection('ai_voices')") +
       setCardHtml('🔗', 'Google AI Studio — API Anahtarı Al', 'Tıklayarak aistudio.google.com/apikey sayfasını aç', 'rgba(59,130,246,0.14)', 'rgba(59,130,246,0.22)', "openAiStudioLink()") +
       '<div class="set-card"><h4>Yapay zekâ sunucu adresi</h4><div style="display:flex;gap:8px"><input id="sUrl" class="inp" value="' + esc(prefs.aiCustomUrl) + '" placeholder="Örn. 192.168.1.20 (Ollama) ya da http://"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
       '<div class="set-card"><h4>Model</h4><div style="display:flex;gap:8px"><input id="sMod" class="inp" value="' + esc(prefs.aiModel) + '" placeholder="Boş: otomatik seçilir"><button class="p-btn" onclick="saveAiSet()">✓</button></div></div>' +
@@ -658,32 +664,83 @@ async function renderSetBody() {
   } else if (curSetTab === 'ai_voices') {
     const curModel = prefs.aiTtsModel || 'auto';
     const curVoice = prefs.aiVoiceName || 'Sulafat';
+    const curEdgeVoice = prefs.aiEdgeVoice || 'tr-TR-EmelNeural';
     const curStyle = prefs.aiVoiceStyle || 'natural';
     const curSpeed = prefs.aiVoiceSpeed || 'normal';
     const curCustom = prefs.aiVoiceStyleCustom || '';
     const gFilter = window._aiVoiceGenderFilter || 'all';
-    const vObj = AI_TTS_VOICES.find(v => v.id === curVoice) || AI_TTS_VOICES[0];
+    const isEdge = curModel === 'edge';
+    const isLocal = curModel === 'local';
+    const gemVObj = AI_TTS_VOICES.find(v => v.id === curVoice) || AI_TTS_VOICES[0];
+    const edgeVObj = AI_EDGE_VOICES.find(v => v.id === curEdgeVoice) || AI_EDGE_VOICES[0];
+    const activeV = isEdge ? edgeVObj : gemVObj;
+    const activeVoiceId = isLocal ? 'local' : activeV.id;
     const mObj = AI_TTS_MODELS.find(m => m.id === curModel) || AI_TTS_MODELS[0];
     const sObj = AI_TTS_STYLES.find(s => s.id === curStyle) || AI_TTS_STYLES[0];
     const spObj = AI_TTS_SPEEDS.find(s => s.id === curSpeed) || AI_TTS_SPEEDS[1];
     const filteredVoices = AI_TTS_VOICES.filter(v => gFilter === 'all' || v.g === gFilter);
     const sampleTxt = window._aiVoiceSample || 'Ben KRAL sesli asistanın, sana nasıl yardımcı olabilirim?';
     const hasGemKey = !!(prefs.aiKey || '').trim() && (prefs.aiProvider === 'gemini' || !prefs.aiProvider || prefs.aiProvider === 'auto');
-    const stTxt = window._aiVoiceLastStatus || (hasGemKey || curModel === 'local'
-      ? 'Hazır — herhangi bir sesin ▶ butonuna basıp canlı dinleyin'
-      : '⚠️ Gemini API anahtarı girilmemiş — önizlemeler Yerel Android Sesi ile çalınır');
-    const stLvl = window._aiVoiceLastLevel || (!hasGemKey && curModel !== 'local' ? 'warn' : 'idle');
+    const stTxt = window._aiVoiceLastStatus || (isEdge
+      ? 'Hazır — Edge Neural Türkçe sesler ücretsiz ve kotasızdır (önbellekli)'
+      : isLocal
+        ? 'Hazır — Yerel Android Sesi (çevrimdışı, kotasız)'
+        : hasGemKey
+          ? 'Hazır — Gemini kotası dolarsa aynı cinsiyette Edge Neural (Emel/Ahmet) otomatik devreye girer'
+          : 'ℹ️ Gemini anahtarı yok — ücretsiz Edge Neural (' + (gemVObj.g === 'm' ? 'Ahmet' : 'Emel') + ') otomatik kullanılır');
+    const stLvl = window._aiVoiceLastLevel || (isEdge || isLocal ? 'ok' : (!hasGemKey ? 'warn' : 'idle'));
+
+    const voicePickerHtml = isLocal
+      ? '<div class="vs-sec-lbl">🗣️ Ses & Cinsiyet Seçimi</div>' +
+        '<div class="set-card"><p style="font-size:12px;color:var(--muted);line-height:1.45;margin:0">Cihaz İçi Yerel Ses seçili. Telefonun Android sistem ayarlarındaki Türkçe konuşma motorunu kullanır (internetsiz, kotasız). Kadın/erkek ses seçimi telefonun <b>Ayarlar → Erişilebilirlik → Metin okuma</b> bölümünden yapılır.</p></div>'
+      : isEdge
+        ? '<div class="vs-sec-lbl">🗣️ Edge Neural Türkçe Sesler (Ücretsiz • Kotasız)</div>' +
+          '<div class="vs-voice-grid">' +
+            AI_EDGE_VOICES.map(v =>
+              '<div class="vs-voice-card' + (curEdgeVoice === v.id ? ' sel' : '') + '" data-v="' + esc(v.id) + '" onclick="selectAiEdgeVoice(this.dataset.v)">' +
+                '<div class="vs-v-top">' +
+                  '<div style="min-width:0">' +
+                    '<div class="vs-v-name">' + esc(v.lbl) + ' <span style="color:#FEBC11">★</span></div>' +
+                    '<div class="vs-v-gender ' + v.g + '">' + (v.g === 'f' ? 'Kadın' : 'Erkek') + ' • ' + esc(v.tag) + '</div>' +
+                  '</div>' +
+                  '<button class="vs-play-btn" title="Dinle" data-v="' + esc(v.id) + '" onclick="event.stopPropagation();previewAiVoice(this.dataset.v)">▶</button>' +
+                '</div>' +
+                '<div class="vs-v-desc">' + esc(v.desc) + '</div>' +
+              '</div>'
+            ).join('') +
+          '</div>'
+        : '<div class="vs-sec-lbl">🗣️ Ses & Cinsiyet Seçimi (30 Doğal Gemini Sesi)</div>' +
+          '<div style="font-size:11px;color:var(--muted);margin:-2px 2px 6px">Kota/429 durumunda otomatik olarak aynı cinsiyette ücretsiz <b>Edge Neural</b> (' + (gemVObj.g === 'm' ? 'Ahmet' : 'Emel') + ') devreye girer.</div>' +
+          '<div class="vs-gender-row">' +
+            '<button class="chip' + (gFilter === 'all' ? ' on' : '') + '" onclick="window._aiVoiceGenderFilter=\'all\';renderSetBody()">Tümü (30)</button>' +
+            '<button class="chip' + (gFilter === 'f' ? ' on' : '') + '" onclick="window._aiVoiceGenderFilter=\'f\';renderSetBody()">👩 Kadın (14)</button>' +
+            '<button class="chip' + (gFilter === 'm' ? ' on' : '') + '" onclick="window._aiVoiceGenderFilter=\'m\';renderSetBody()">👨 Erkek (16)</button>' +
+          '</div>' +
+          '<div class="vs-voice-grid">' +
+            filteredVoices.map(v =>
+              '<div class="vs-voice-card' + (curVoice === v.id ? ' sel' : '') + '" data-v="' + esc(v.id) + '" onclick="selectAiVoice(this.dataset.v)">' +
+                '<div class="vs-v-top">' +
+                  '<div style="min-width:0">' +
+                    '<div class="vs-v-name">' + esc(v.id) + (v.star ? ' <span style="color:#FEBC11">★</span>' : '') + '</div>' +
+                    '<div class="vs-v-gender ' + v.g + '">' + (v.g === 'f' ? 'Kadın' : 'Erkek') + ' • ' + esc(v.tag) + '</div>' +
+                  '</div>' +
+                  '<button class="vs-play-btn" title="Dinle" data-v="' + esc(v.id) + '" onclick="event.stopPropagation();previewAiVoice(this.dataset.v)">▶</button>' +
+                '</div>' +
+                '<div class="vs-v-desc">' + esc(v.desc) + '</div>' +
+              '</div>'
+            ).join('') +
+          '</div>';
 
     b.innerHTML =
       '<div class="vs-summary">' +
         '<div class="vs-sum-top">' +
           '<div style="min-width:0">' +
-            '<div class="vs-sum-title">' + (vObj.g === 'f' ? '👩 ' : '👨 ') + esc(vObj.id) + (vObj.star ? ' ★' : '') + ' • ' + esc(sObj.lbl) + '</div>' +
-            '<div class="vs-sum-sub">' + esc(mObj.lbl) + ' • ' + esc(spObj.lbl) + ' • ' + esc(vObj.desc) + '</div>' +
+            '<div class="vs-sum-title">' + (isLocal ? '📱 Yerel Android Sesi' : ((activeV.g === 'f' ? '👩 ' : '👨 ') + esc(activeV.lbl || activeV.id) + (activeV.star ? ' ★' : ''))) + ' • ' + esc(sObj.lbl) + '</div>' +
+            '<div class="vs-sum-sub">' + esc(mObj.lbl) + ' • ' + esc(spObj.lbl) + (isLocal ? '' : ' • ' + esc(activeV.desc)) + '</div>' +
           '</div>' +
           '<div style="display:flex;gap:6px;flex-shrink:0">' +
             '<button class="vs-stop-btn" title="Durdur" onclick="stopAiVoicePreview()">■</button>' +
-            '<button class="p-btn" style="padding:8px 14px" onclick="previewAiVoice(this.dataset.v)" data-v="' + esc(vObj.id) + '">🔊 Dinle</button>' +
+            '<button class="p-btn" style="padding:8px 14px" onclick="previewAiVoice(this.dataset.v)" data-v="' + esc(activeVoiceId) + '">🔊 Dinle</button>' +
           '</div>' +
         '</div>' +
         '<div id="vsStatusBar" class="vs-status ' + esc(stLvl) + '">' + esc(stTxt) + '</div>' +
@@ -703,26 +760,7 @@ async function renderSetBody() {
         ).join('') +
       '</div>' +
 
-      '<div class="vs-sec-lbl">🗣️ Ses & Cinsiyet Seçimi (30 Doğal Ses)</div>' +
-      '<div class="vs-gender-row">' +
-        '<button class="chip' + (gFilter === 'all' ? ' on' : '') + '" onclick="window._aiVoiceGenderFilter=\'all\';renderSetBody()">Tümü (30)</button>' +
-        '<button class="chip' + (gFilter === 'f' ? ' on' : '') + '" onclick="window._aiVoiceGenderFilter=\'f\';renderSetBody()">👩 Kadın (14)</button>' +
-        '<button class="chip' + (gFilter === 'm' ? ' on' : '') + '" onclick="window._aiVoiceGenderFilter=\'m\';renderSetBody()">👨 Erkek (16)</button>' +
-      '</div>' +
-      '<div class="vs-voice-grid">' +
-        filteredVoices.map(v =>
-          '<div class="vs-voice-card' + (curVoice === v.id ? ' sel' : '') + '" data-v="' + esc(v.id) + '" onclick="selectAiVoice(this.dataset.v)">' +
-            '<div class="vs-v-top">' +
-              '<div style="min-width:0">' +
-                '<div class="vs-v-name">' + esc(v.id) + (v.star ? ' <span style="color:#FEBC11">★</span>' : '') + '</div>' +
-                '<div class="vs-v-gender ' + v.g + '">' + (v.g === 'f' ? 'Kadın' : 'Erkek') + ' • ' + esc(v.tag) + '</div>' +
-              '</div>' +
-              '<button class="vs-play-btn" title="Dinle" data-v="' + esc(v.id) + '" onclick="event.stopPropagation();previewAiVoice(this.dataset.v)">▶</button>' +
-            '</div>' +
-            '<div class="vs-v-desc">' + esc(v.desc) + '</div>' +
-          '</div>'
-        ).join('') +
-      '</div>' +
+      voicePickerHtml +
 
       '<div class="vs-sec-lbl">🎭 Konuşma Tarzı & Duygu</div>' +
       '<div class="vs-chip-grid">' +
@@ -730,7 +768,7 @@ async function renderSetBody() {
           '<button class="chip' + (curStyle === s.id ? ' on' : '') + '" data-s="' + esc(s.id) + '" onclick="selectAiStyle(this.dataset.s)">' + esc(s.ico + ' ' + s.lbl) + '</button>'
         ).join('') +
       '</div>' +
-      (curStyle === 'custom'
+      (curStyle === 'custom' && !isEdge && !isLocal
         ? '<div class="set-card"><h4>Özel konuşma tarzı tarifi</h4><div style="display:flex;gap:8px"><input id="aiStyleCustomIn" class="inp" value="' + esc(curCustom) + '" oninput="prefs.aiVoiceStyleCustom=this.value" onkeydown="if(event.key===\'Enter\')saveAiVoiceCustom()" placeholder="Örn. samimi, hafif esprili, radyo sunucusu gibi"><button class="p-btn" onclick="saveAiVoiceCustom()">✓</button></div></div>'
         : '') +
 
@@ -741,7 +779,7 @@ async function renderSetBody() {
         ).join('') +
       '</div>' +
 
-      '<div class="set-card"><h4>🔊 Test cümlesi & canlı önizleme</h4><div style="display:flex;gap:8px"><input id="aiSampleIn" class="inp" value="' + esc(sampleTxt) + '" oninput="window._aiVoiceSample=this.value" onkeydown="if(event.key===\'Enter\')previewAiVoice(prefs.aiVoiceName||\'Sulafat\')" placeholder="Önizlenecek cümle..."><button class="p-btn" data-v="' + esc(curVoice) + '" onclick="previewAiVoice(this.dataset.v)">Dinle</button></div></div>';
+      '<div class="set-card"><h4>🔊 Test cümlesi & canlı önizleme</h4><div style="display:flex;gap:8px"><input id="aiSampleIn" class="inp" value="' + esc(sampleTxt) + '" oninput="window._aiVoiceSample=this.value" onkeydown="if(event.key===\'Enter\')previewAiVoice(this.dataset.v)" data-v="' + esc(activeVoiceId) + '" placeholder="Önizlenecek cümle..."><button class="p-btn" data-v="' + esc(activeVoiceId) + '" onclick="previewAiVoice(this.dataset.v)">Dinle</button></div></div>';
     refreshAiVoiceStatus(false);
   } else if (curSetTab === 'ai_voice_pkg') {
     const rep = await fetch('/api/repair/status').then(r => r.json());
@@ -1047,6 +1085,8 @@ async function toggleFavApp(pkg) {
 async function saveAiSet() {
   await savePrefs({
     aiKey: (document.getElementById('sKey') || {}).value?.trim() ?? prefs.aiKey,
+    aiKeyGroq: (document.getElementById('sKeyGroq') || {}).value?.trim() ?? (prefs.aiKeyGroq || ''),
+    aiKeyOpenRouter: (document.getElementById('sKeyOr') || {}).value?.trim() ?? (prefs.aiKeyOpenRouter || ''),
     aiModel: (document.getElementById('sMod') || {}).value?.trim() ?? prefs.aiModel,
     aiCustomUrl: (document.getElementById('sUrl') || {}).value?.trim() ?? prefs.aiCustomUrl
   });
@@ -1084,12 +1124,18 @@ async function importBackup() {
 
 /* ============ AI SES, MODEL & KONUŞMA TARZI KATALOĞU ============ */
 const AI_TTS_MODELS = [
-  { id: 'auto', lbl: 'Otomatik (En İyi & Hızlı)', badge: 'ÖNERİLEN', bCls: 'gold', sub: 'Önce Gemini 3.8 Flash-Lite TTS, sonra 3.8 Flash TTS ve 2.5 yedeği otomatik seçilir' },
-  { id: 'gemini-3.8-flash-tts', lbl: 'Gemini 3.8 Flash TTS', badge: 'STÜDYO', bCls: 'gold', sub: 'En insanımsı tonlama, doğal nefes & duygu kontrolü (132 dil, Türkçe mükemmel)' },
-  { id: 'gemini-3.8-flash-lite-tts', lbl: 'Gemini 3.8 Flash-Lite TTS', badge: 'EN HIZLI', bCls: '', sub: 'Düşük gecikmeli anlık araç içi asistan konuşması (103 dil)' },
+  { id: 'auto', lbl: 'Otomatik (Hibrit Zincir)', badge: 'ÖNERİLEN', bCls: 'gold', sub: '1) Gemini 3.8 TTS (önbellekli) → 2) Edge Neural Türkçe (ücretsiz) → 3) Yerel Android' },
+  { id: 'edge', lbl: 'Edge Neural TTS (Türkçe)', badge: 'ÜCRETSİZ • KOTASIZ', bCls: 'gold', sub: 'API anahtarı gerekmez, çok doğal insanımsı Türkçe (Emel & Ahmet), disk önbellekli' },
+  { id: 'gemini-3.8-flash-tts', lbl: 'Gemini 3.8 Flash TTS', badge: 'STÜDYO', bCls: 'gold', sub: 'En insanımsı tonlama, doğal nefes & duygu kontrolü (kota dolarsa Edge Neural devreye girer)' },
+  { id: 'gemini-3.8-flash-lite-tts', lbl: 'Gemini 3.8 Flash-Lite TTS', badge: 'EN HIZLI', bCls: '', sub: 'Düşük gecikmeli anlık araç içi konuşma (kota dolarsa Edge Neural devreye girer)' },
   { id: 'gemini-2.5-pro-preview-tts', lbl: 'Gemini 2.5 Pro TTS', badge: 'ESKİ SERİ', bCls: 'warn', sub: 'Önceki nesil yüksek kalite (30 Ocak 2027\'de kapanacak)' },
   { id: 'gemini-2.5-flash-preview-tts', lbl: 'Gemini 2.5 Flash TTS', badge: 'ESKİ SERİ', bCls: 'warn', sub: 'Önceki nesil hızlı ses (30 Ocak 2027\'de kapanacak)' },
   { id: 'local', lbl: 'Cihaz İçi Yerel Ses (Android TTS)', badge: 'ÇEVRİMDIŞI', bCls: '', sub: 'İnternetsiz çalışır, API kotası harcamaz; hız ayarı uygulanır' }
+];
+
+const AI_EDGE_VOICES = [
+  { id: 'tr-TR-EmelNeural', lbl: 'Emel (Türkçe)', g: 'f', tag: 'Doğal', desc: 'Sıcak, akıcı ve çok doğal Türkçe kadın sesi (ücretsiz & kotasız)', star: true },
+  { id: 'tr-TR-AhmetNeural', lbl: 'Ahmet (Türkçe)', g: 'm', tag: 'Tok & Net', desc: 'Dengeli, profesyonel ve güven veren Türkçe erkek sesi (ücretsiz & kotasız)', star: true }
 ];
 
 const AI_TTS_VOICES = [
@@ -1146,19 +1192,30 @@ const AI_TTS_SPEEDS = [
 ];
 
 function getAiVoiceSummary() {
-  const v = AI_TTS_VOICES.find(x => x.id === (prefs.aiVoiceName || 'Sulafat')) || AI_TTS_VOICES[0];
-  const m = AI_TTS_MODELS.find(x => x.id === (prefs.aiTtsModel || 'auto')) || AI_TTS_MODELS[0];
+  const curModel = prefs.aiTtsModel || 'auto';
+  const m = AI_TTS_MODELS.find(x => x.id === curModel) || AI_TTS_MODELS[0];
   const s = AI_TTS_STYLES.find(x => x.id === (prefs.aiVoiceStyle || 'natural')) || AI_TTS_STYLES[0];
+  if (curModel === 'edge') {
+    const ev = AI_EDGE_VOICES.find(x => x.id === (prefs.aiEdgeVoice || 'tr-TR-EmelNeural')) || AI_EDGE_VOICES[0];
+    return ev.lbl + ' • Edge Neural (Ücretsiz) • ' + s.lbl;
+  }
+  if (curModel === 'local') {
+    return 'Yerel Android Sesi (Çevrimdışı) • ' + s.lbl;
+  }
+  const v = AI_TTS_VOICES.find(x => x.id === (prefs.aiVoiceName || 'Sulafat')) || AI_TTS_VOICES[0];
   return v.id + ' (' + (v.g === 'f' ? 'Kadın' : 'Erkek') + ') • ' + m.lbl.split(' (')[0] + ' • ' + s.lbl;
 }
 
 function buildAiVoiceQuickActions(stTxt, curModel, hasGemKey) {
   const btns = [];
   const low = String(stTxt || '').toLowerCase();
-  if (!hasGemKey && curModel !== 'local') {
+  if ((low.includes('429') || low.includes('kota') || low.includes('quota') || low.includes('hız limiti') || (!hasGemKey && curModel !== 'local')) && curModel !== 'edge') {
+    btns.push('<button class="vs-quick-btn" onclick="selectAiTtsModel(\'edge\')">⚡ Edge Neural\'e Geç (Ücretsiz)</button>');
+  }
+  if (!hasGemKey && curModel !== 'local' && curModel !== 'edge') {
     btns.push('<button class="vs-quick-btn" onclick="openSetSection(\'ai_llm\')">🔑 API Anahtarı Ekle</button>');
   }
-  if ((low.includes('429') || low.includes('kota') || low.includes('quota')) && curModel !== 'auto') {
+  if ((low.includes('429') || low.includes('kota') || low.includes('quota')) && curModel !== 'auto' && curModel !== 'edge') {
     btns.push('<button class="vs-quick-btn" onclick="selectAiTtsModel(\'auto\')">🔄 Otomatik Mode Geç</button>');
   }
   if ((low.includes('429') || low.includes('kota') || low.includes('403') || low.includes('401') || low.includes('anahtarı yok')) && curModel !== 'local') {
@@ -1190,6 +1247,18 @@ async function selectAiTtsModel(modelId) {
   await savePrefs({ aiTtsModel: modelId });
   toast('Model: ' + (m ? m.lbl : modelId) + ' ✓');
   if (modelId === 'local') applyAiVoiceStatusUi('Hazır — Yerel Android Sesi seçildi (çevrimdışı, kotasız)', 'ok');
+  else if (modelId === 'edge') applyAiVoiceStatusUi('Hazır — Edge Neural TTS seçildi (ücretsiz, kotasız, önbellekli)', 'ok');
+  else {
+    window._aiVoiceLastStatus = '';
+    window._aiVoiceLastLevel = 'idle';
+  }
+  renderSetBody();
+}
+
+async function selectAiEdgeVoice(voiceId) {
+  const v = AI_EDGE_VOICES.find(x => x.id === voiceId);
+  await savePrefs({ aiEdgeVoice: voiceId, aiNaturalVoice: true });
+  toast('Ses: ' + (v ? v.lbl : voiceId) + ' ✓');
   renderSetBody();
 }
 
