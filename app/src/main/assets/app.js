@@ -1478,7 +1478,7 @@ function renderGetz() {
 }
 function renderGetzHealthBox(hr) {
   const hb = document.getElementById('gzHealthBox'); if (!hb) return;
-  if (!hr || !Array.isArray(hr.checks) || !hr.checks.length) { hb.innerHTML = ''; return; }
+  if (!hr || (!st.demoMode && hr.isDemo) || !Array.isArray(hr.checks) || !hr.checks.length) { hb.innerHTML = ''; _lastHealthSig = ''; return; }
   const sig = JSON.stringify(hr);
   if (sig === _lastHealthSig && hb.innerHTML.trim()) return;
   _lastHealthSig = sig;
@@ -1541,11 +1541,19 @@ function toggleAllDtcs(checked) {
 }
 function updateGetzLive(s) {
   if (!s || curView !== 'getz') return;
+  const demoNow = !!s.demoMode;
+  if (window._prevDemoMode !== undefined && window._prevDemoMode !== demoNow) {
+    selectedDtcCodes.clear();
+    _lastDtcSig = '';
+    _lastHealthSig = '';
+    if (!demoNow && !(s.dtcs || []).length) window._getzDtcScanned = false;
+  }
+  window._prevDemoMode = demoNow;
   setTxt('getzStat', `${s.obdStatus || 'Bekleniyor'}${s.protocolName ? ' (' + s.protocolName + ')' : ''}`); setTxt('getzDiagMsg', s.diagMessage || 'Hazır');
   setTxt('gzSpd', `${s.speed || 0} km/s`); setTxt('gzRpm', `${s.rpm || 0} RPM`); setTxt('gzTemp', `${s.coolantTemp || 0} °C`); setTxt('gzVolt', `${s.voltage || '0.0'} V`);
   setTxt('gzMap', `${s.mapKpa || 0} kPa${s.mapKpa > 101 ? ` (+${((s.mapKpa - 101) / 100).toFixed(2)} bar)` : ''}`);
   setTxt('gzRail', `${s.railBar || 0} bar`); setTxt('gzMaf', `${s.mafGs || '0.0'} g/s`); setTxt('gzMil', s.milOn ? 'YANIK ⚠️' : 'Sönük ✓');
-  const demoBtn = document.getElementById('getzDemoBtn'); if (demoBtn) demoBtn.textContent = s.demoMode ? '🧪 Demo Açık' : '🧪 Demo';
+  const demoBtn = document.getElementById('getzDemoBtn'); if (demoBtn) demoBtn.textContent = demoNow ? '🧪 Demo Açık' : '🧪 Demo';
   document.getElementById('gzTempBox')?.classList.toggle('warn', (s.coolantTemp || 0) >= (s.maxTemp || 102));
   const vNum = parseFloat(s.voltage || '0'); document.getElementById('gzVoltBox')?.classList.toggle('warn', vNum > 0.5 && vNum < 11.7);
   const mBox = document.getElementById('gzMilBox'); if (mBox) { mBox.classList.toggle('warn', !!s.milOn); mBox.classList.toggle('ok', !s.milOn); }
@@ -1581,6 +1589,10 @@ function obdClearCmd(onlySelected = false) {
 }
 function toggleObdDemo() {
   const next = !st.demoMode;
+  selectedDtcCodes.clear();
+  _lastDtcSig = '';
+  _lastHealthSig = '';
+  if (!next) window._getzDtcScanned = false;
   fetch(`/api/demo?on=${next ? 1 : 0}`).then(() => { toast(next ? 'OBD Demo açıldı' : 'OBD Demo kapatıldı'); pollState(); });
   if (_isPhoneClient) emitSync('obd_cmd', { action: 'open_getz', toast: next ? 'OBD Demo açıldı' : 'OBD Demo kapatıldı' });
 }

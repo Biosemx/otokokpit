@@ -48,9 +48,96 @@ class ObdEngine(
     @Volatile var dtcList: List<DtcItem> = emptyList()
     @Volatile var healthReportJson: JSONObject = JSONObject()
 
+    private data class RealObdSnapshot(
+        val statusText: String,
+        val coolantTemp: Int,
+        val speed: Int,
+        val rpm: Int,
+        val throttle: Int,
+        val voltage: Double,
+        val mapKpa: Int,
+        val mafGs: Double,
+        val railBar: Int,
+        val iatTemp: Int,
+        val milOn: Boolean,
+        val protocolName: String,
+        val adapterId: String,
+        val diagMessage: String,
+        val dtcList: List<DtcItem>,
+        val healthReportJson: JSONObject
+    )
+
+    private val demoLock = Any()
+    private var realSnapshot: RealObdSnapshot? = null
     private val pendingDiagCmd = AtomicReference<DiagRequest?>(null)
     private val sppUuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private var obdSocket: BluetoothSocket? = null
+
+    fun setDemoModeEnabled(on: Boolean) {
+        synchronized(demoLock) {
+            if (demoMode == on) return
+            pendingDiagCmd.set(null)
+            diagBusy = false
+            if (on) {
+                // Gerçek OBD/arıza verilerini yedekle ve demo alanını tamamen temiz başlat
+                realSnapshot = RealObdSnapshot(
+                    statusText = statusText,
+                    coolantTemp = coolantTemp,
+                    speed = speed,
+                    rpm = rpm,
+                    throttle = throttle,
+                    voltage = voltage,
+                    mapKpa = mapKpa,
+                    mafGs = mafGs,
+                    railBar = railBar,
+                    iatTemp = iatTemp,
+                    milOn = milOn,
+                    protocolName = protocolName,
+                    adapterId = adapterId,
+                    diagMessage = diagMessage,
+                    dtcList = dtcList.toList(),
+                    healthReportJson = if (healthReportJson.optBoolean("isDemo", false)) JSONObject() else JSONObject(healthReportJson.toString())
+                )
+                demoMode = true
+                dtcList = emptyList()
+                milOn = false
+                healthReportJson = JSONObject()
+                diagMessage = "Demo modu aktif"
+                statusText = "Demo Modu Aktif"
+            } else {
+                // Demo verilerini tamamen sil ve yalnızca önceki gerçek OBD verilerini (yoksa boş) geri yükle
+                demoMode = false
+                val snap = realSnapshot
+                realSnapshot = null
+                if (snap != null) {
+                    statusText = if (snap.statusText.contains("Demo", true)) "Bağlanıyor..." else snap.statusText
+                    coolantTemp = snap.coolantTemp
+                    speed = snap.speed
+                    rpm = snap.rpm
+                    throttle = snap.throttle
+                    voltage = snap.voltage
+                    mapKpa = snap.mapKpa
+                    mafGs = snap.mafGs
+                    railBar = snap.railBar
+                    iatTemp = snap.iatTemp
+                    milOn = snap.milOn
+                    protocolName = if (snap.protocolName.contains("Demo", true)) "Otomatik" else snap.protocolName
+                    adapterId = if (snap.adapterId.contains("Demo", true)) "" else snap.adapterId
+                    diagMessage = if (snap.diagMessage.contains("Demo", true)) "Hazır" else snap.diagMessage
+                    dtcList = snap.dtcList
+                    healthReportJson = if (snap.healthReportJson.optBoolean("isDemo", false)) JSONObject() else snap.healthReportJson
+                } else {
+                    statusText = "Bağlanıyor..."
+                    coolantTemp = 0; speed = 0; rpm = 0; throttle = 0; voltage = 0.0
+                    mapKpa = 0; mafGs = 0.0; railBar = 0; iatTemp = 0
+                    milOn = false; protocolName = "Otomatik"; adapterId = ""
+                    diagMessage = "Hazır"
+                    dtcList = emptyList()
+                    healthReportJson = JSONObject()
+                }
+            }
+        }
+    }
 
     private fun hasPerm(p: String) =
         context.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -102,20 +189,25 @@ class ObdEngine(
             while (alive.get()) {
                 val diag = pendingDiagCmd.getAndSet(null)
                 if (demoMode) {
-                    demoTick++
-                    rpm = 860 + ((demoTick * 120) % 1800)
-                    speed = if (diag?.cmd == "CLEAR") 0 else 0
-                    coolantTemp = 87 + (demoTick % 6)
-                    throttle = 14 + (demoTick % 15)
-                    voltage = 14.2
-                    mapKpa = 104 + ((demoTick * 14) % 95)
-                    mafGs = 11.4 + ((demoTick % 7) * 2.1)
-                    railBar = 285 + ((demoTick * 45) % 420)
-                    iatTemp = 28 + (demoTick % 5)
-                    adapterId = "Vgate iCar Pro 2S (Demo)"
-                    protocolName = "ISO 14230-4 KWP2000 (Demo)"
-                    statusText = "Demo Modu Aktif"
-
+                    val wrote = synchronized(demoLock) {
+                        if (!demoMode) false else {
+                            demoTick++
+                            rpm = 860 + ((demoTick * 120) % 1800)
+                            speed = if (diag?.cmd == "CLEAR") 0 else 0
+                            coolantTemp = 87 + (demoTick % 6)
+                            throttle = 14 + (demoTick % 15)
+                            voltage = 14.2
+                            mapKpa = 104 + ((demoTick * 14) % 95)
+                            mafGs = 11.4 + ((demoTick % 7) * 2.1)
+                            railBar = 285 + ((demoTick * 45) % 420)
+                            iatTemp = 28 + (demoTick % 5)
+                            adapterId = "Vgate iCar Pro 2S (Demo)"
+                            protocolName = "ISO 14230-4 KWP2000 (Demo)"
+                            statusText = "Demo Modu Aktif"
+                            true
+                        }
+                    }
+                    if (!wrote) continue
                     if (diag != null) {
                         handleDemoDiag(diag)
                     }
@@ -236,40 +328,50 @@ class ObdEngine(
     }
 
     private fun handleDemoDiag(req: DiagRequest) {
-        when (req.cmd) {
-            "SCAN" -> {
-                milOn = true
-                dtcList = listOf(
-                    DtcItem("P1186", describeDtc("P1186"), false),
-                    DtcItem("P0401", describeDtc("P0401"), true),
-                    DtcItem("P0234", describeDtc("P0234"), false)
-                )
-                diagBusy = false
-                diagMessage = "${dtcList.size} arıza kodu bulundu (Demo)"
-                onDiagComplete(if (req.fromVoice) "SCAN_VOICE" else "SCAN", diagMessage)
-            }
-            "CLEAR" -> {
-                val targetSet = req.codes.map { it.uppercase(Locale.US) }.toSet()
-                if (targetSet.isEmpty() || targetSet.size >= dtcList.size) {
-                    dtcList = emptyList()
-                    milOn = false
-                    diagMessage = "Tüm arıza kodları araç beyninden silindi ✓ (Demo)"
-                } else {
-                    dtcList = dtcList.filterNot { it.code.uppercase(Locale.US) in targetSet }
-                    milOn = dtcList.isNotEmpty()
-                    diagMessage = "${targetSet.size} seçili arıza kodu silindi ✓ (Demo)"
+        val cbKind: String
+        val cbMsg: String
+        synchronized(demoLock) {
+            if (!demoMode) return
+            when (req.cmd) {
+                "SCAN" -> {
+                    milOn = true
+                    dtcList = listOf(
+                        DtcItem("P1186", describeDtc("P1186"), false),
+                        DtcItem("P0401", describeDtc("P0401"), true),
+                        DtcItem("P0234", describeDtc("P0234"), false)
+                    )
+                    diagBusy = false
+                    diagMessage = "${dtcList.size} arıza kodu bulundu (Demo)"
+                    cbKind = if (req.fromVoice) "SCAN_VOICE" else "SCAN"
+                    cbMsg = diagMessage
                 }
-                diagBusy = false
-                onDiagComplete(if (req.fromVoice) "CLEAR_VOICE" else "CLEAR", diagMessage)
-            }
-            "HEALTH" -> {
-                healthReportJson = buildHealthReportJson(isDemo = true)
-                diagBusy = false
-                val score = healthReportJson.optInt("score", 92)
-                diagMessage = "Getz Sağlık Testi tamamlandı: $score/100 (Demo)"
-                onDiagComplete(if (req.fromVoice) "HEALTH_VOICE" else "HEALTH", diagMessage)
+                "CLEAR" -> {
+                    val targetSet = req.codes.map { it.uppercase(Locale.US) }.toSet()
+                    if (targetSet.isEmpty() || targetSet.size >= dtcList.size) {
+                        dtcList = emptyList()
+                        milOn = false
+                        diagMessage = "Tüm arıza kodları araç beyninden silindi ✓ (Demo)"
+                    } else {
+                        dtcList = dtcList.filterNot { it.code.uppercase(Locale.US) in targetSet }
+                        milOn = dtcList.isNotEmpty()
+                        diagMessage = "${targetSet.size} seçili arıza kodu silindi ✓ (Demo)"
+                    }
+                    diagBusy = false
+                    cbKind = if (req.fromVoice) "CLEAR_VOICE" else "CLEAR"
+                    cbMsg = diagMessage
+                }
+                "HEALTH" -> {
+                    healthReportJson = buildHealthReportJson(isDemo = true)
+                    diagBusy = false
+                    val score = healthReportJson.optInt("score", 92)
+                    diagMessage = "Getz Sağlık Testi tamamlandı: $score/100 (Demo)"
+                    cbKind = if (req.fromVoice) "HEALTH_VOICE" else "HEALTH"
+                    cbMsg = diagMessage
+                }
+                else -> return
             }
         }
+        onDiagComplete(cbKind, cbMsg)
     }
 
     private fun readVgtSensors(out: OutputStream, inp: InputStream) {

@@ -290,8 +290,7 @@ class BridgeService : Service() {
 
         fun toggleDemoFromCar() {
             val srv = activeInstance ?: return
-            srv.obd.demoMode = !srv.obd.demoMode
-            srv.obd.statusText = if (srv.obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."
+            srv.obd.setDemoModeEnabled(!srv.obd.demoMode)
             DiagLogger.log("OBD", "Demo modu: ${srv.obd.demoMode}")
             srv.syncStats(); notifyCarUiChanged()
         }
@@ -837,7 +836,7 @@ class BridgeService : Service() {
             "set_max_speed" -> value.toIntOrNull()?.let { maxSpeed = it.coerceIn(40, 240); prefs.edit().putInt("max_speed", maxSpeed).apply() }
             "set_max_temp" -> value.toIntOrNull()?.let { maxTemp = it.coerceIn(70, 130); prefs.edit().putInt("max_temp", maxTemp).apply() }
             "set_alerts" -> { voiceAlertsEnabled = (value == "1" || value == "true" || value == "on"); prefs.edit().putBoolean("voice_alerts", voiceAlertsEnabled).apply() }
-            "set_demo" -> { val on = (value == "1" || value == "true" || value == "on"); obd.demoMode = on; obd.statusText = if (on) "Demo Modu Aktif" else "Bağlanıyor..." }
+            "set_demo" -> { val on = (value == "1" || value == "true" || value == "on"); obd.setDemoModeEnabled(on) }
             "set_volume" -> {
                 val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
@@ -1262,7 +1261,7 @@ class BridgeService : Service() {
                         bumpPrefsVersion()
                         writeJsonOk(out)
                     }
-                    "/api/demo" -> { obd.demoMode = query["on"] == "1"; obd.statusText = if (obd.demoMode) "Demo Modu Aktif" else "Bağlanıyor..."; diagLogger.write("OBD", "Demo=${obd.demoMode}"); notifyCarUiChanged(); writeJsonOk(out) }
+                    "/api/demo" -> { obd.setDemoModeEnabled(query["on"] == "1"); syncStats(); diagLogger.write("OBD", "Demo=${obd.demoMode}"); notifyCarUiChanged(); writeJsonOk(out) }
                     "/api/obd/scan" -> { diagLogger.write("OBD", "Arıza tara"); obd.requestDiag("SCAN", false); writeJsonOk(out) }
                     "/api/obd/clear" -> {
                         val codes = (query["codes"] ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -1596,7 +1595,7 @@ class BridgeService : Service() {
             put("coolantTemp", obd.coolantTemp); put("throttle", obd.throttle); put("voltage", "%.1f".format(Locale.US, obd.voltage))
             put("mapKpa", obd.mapKpa); put("mafGs", "%.1f".format(Locale.US, obd.mafGs)); put("railBar", obd.railBar); put("iatTemp", obd.iatTemp)
             put("milOn", obd.milOn); put("protocolName", obd.protocolName); put("adapterId", obd.adapterId); put("diagBusy", obd.diagBusy); put("diagMessage", obd.diagMessage); put("dtcs", dtcsArr)
-            put("healthReport", obd.healthReportJson)
+            put("healthReport", if (!obd.demoMode && obd.healthReportJson.optBoolean("isDemo", false)) JSONObject() else obd.healthReportJson)
             put("maxTemp", maxTemp); put("maxSpeed", maxSpeed); put("voiceAlerts", voiceAlertsEnabled); put("alerts", alerts)
             put("activeMediaType", mwv.activeMediaType); put("radioPlaying", mwv.radioPlaying); put("activeRadioId", mwv.activeRadioId)
             put("activeRadioName", mwv.activeRadioName); put("activeMediaSub", mwv.activeMediaSub); put("activeMediaLogo", mwv.activeMediaLogo); put("activeMediaUrl", mwv.activeMediaUrl)
