@@ -633,7 +633,7 @@ async function renderSetBody() {
       togHtml('Radar ve EDS Uyarıları', 'Yaklaşan sabit hız kamerası ve EDS noktalarında ekranda uyarı göster', eGet('radarAlert', true), "eSet('radarAlert',!eGet('radarAlert',true)).then(renderSetBody)") +
       togHtml('Trafik ve Yol Çalışması Uyarıları', 'İlerideki yol çalışması ve ani trafik sıkışıklığında ekranda uyarı göster', eGet('trafficAlert', true), "eSet('trafficAlert',!eGet('trafficAlert',true)).then(renderSetBody)") +
       togHtml('Sürüş tarzı yorumları (sesli)', 'Telefonun sensörleriyle hız, sert fren/kalkış, viraj algılayıp asistan sesiyle esprili uyarılar söyler.', eGet('driveStyleVoice', false), "eSet('driveStyleVoice',!eGet('driveStyleVoice',false)).then(renderSetBody)") +
-      togHtml('Veda bildirimi', 'Araçtan ayrılınca sürüş özeti ve park konumu bildirimini göster', prefs.farewellNotif !== false, "savePrefs({farewellNotif:" + (prefs.farewellNotif === false) + "}).then(renderSetBody)") +
+      togHtml('Veda bildirimi', 'Araçtan ayrılınca sürüş özeti ve park konumu bildirimini göster', !!prefs.farewellNotif, "savePrefs({farewellNotif:" + (!prefs.farewellNotif) + "}).then(renderSetBody)") +
       togHtml('Hızda görüntüyü kapat', '20 km/s üzerinde TV yalnızca ses olarak çalar, YouTube kapanır.', !!prefs.hideVideoSpeed, "savePrefs({hideVideoSpeed:" + (!prefs.hideVideoSpeed) + "}).then(renderSetBody)") +
       togHtml('Sürüş uyarısı', 'Video, web sayfası açılınca ve 20 km/s üzerinde kısa bir uyarı göster', prefs.drivingWarn !== false, "savePrefs({drivingWarn:" + (prefs.drivingWarn === false) + "}).then(renderSetBody)") +
       setCardHtml('🧭', 'Navigasyon ve park', '', 'rgba(34,197,94,0.16)', 'rgba(34,197,94,0.26)', "openSetSection('nav_park')");

@@ -979,7 +979,7 @@ class BridgeService : Service() {
         unregisterCarConnectionWatchers()
         unregisterVolumeWatchers()
         if (prefs.getBoolean("auto_park", true) && mwv.hasRealGps) saveParkingLocation()
-        if (prefs.getBoolean("farewell_notif", true)) sendFarewellNotification()
+        if (prefs.getBoolean("farewell_notif", false)) sendFarewellNotification()
         uiForeground = false; phoneExtBgActive = false; aaCarConnected = false; kralHostActive = false; lastCockpitBeatMs = 0L
         activeInstance = null; alive.set(false); isRunning = false
         try { serverSocket?.close() } catch (_: Exception) {}
@@ -1496,7 +1496,7 @@ class BridgeService : Service() {
         put("theme", prefs.getString("ui_theme", "Kokpit")); put("pattern", prefs.getString("ui_pattern", "gold")); put("scale", prefs.getString("ui_scale", "1.0"))
         put("drivingWarn", prefs.getBoolean("drv_warn", true)); put("hideVideoSpeed", prefs.getBoolean("drv_hide_vid", false))
         put("radarAlert", prefs.getBoolean("drv_radar", true)); put("trafficAlert", prefs.getBoolean("drv_traffic", true))
-        put("autoPark", prefs.getBoolean("auto_park", true)); put("farewellNotif", prefs.getBoolean("farewell_notif", true)); put("longDriveWarn", prefs.getBoolean("long_drive_warn", false))
+        put("autoPark", prefs.getBoolean("auto_park", true)); put("farewellNotif", prefs.getBoolean("farewell_notif", false)); put("longDriveWarn", prefs.getBoolean("long_drive_warn", false))
         put("greetName", prefs.getString("greet_name", "")); put("greetCustom", prefs.getString("greet_custom", "")); put("greetBday", prefs.getString("greet_birthday", ""))
         put("greetOnce", prefs.getBoolean("greet_once_day", false)); put("greetSmartAi", prefs.getBoolean("greet_smart_ai", true)); put("greetFarewell", prefs.getBoolean("greet_farewell", true))
         put("aiProvider", prefs.getString("ai_provider", "auto")); put("aiKey", prefs.getString("ai_key", "")); put("aiKeyGroq", prefs.getString("ai_key_groq", "")); put("aiKeyOpenRouter", prefs.getString("ai_key_openrouter", "")); put("aiKeyAzure", prefs.getString("ai_key_azure", "")); put("aiAzureRegion", prefs.getString("ai_azure_region", AzureTtsClient.DEFAULT_REGION)); put("aiModel", prefs.getString("ai_model", "")); put("aiCustomUrl", prefs.getString("ai_custom_url", ""))
