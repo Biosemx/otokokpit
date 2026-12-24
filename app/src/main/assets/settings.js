@@ -966,14 +966,55 @@ async function renderSetBody() {
       '<div class="set-card"><h4>Kullanıcı Aracısı</h4><textarea id="uaMob" class="inp" rows="3">' + esc(eGet('webUa', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36')) + '</textarea><button class="p-btn" onclick="eSet(\'webUa\',document.getElementById(\'uaMob\').value).then(()=>toast(\'Kaydedildi\'))">✓ Kaydet</button></div>' +
       '<div class="set-card"><h4>Kullanıcı Aracısı - Masaüstü sürümü</h4><textarea id="uaDesk" class="inp" rows="3">' + esc(eGet('webUaDesk', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36')) + '</textarea><button class="p-btn" onclick="eSet(\'webUaDesk\',document.getElementById(\'uaDesk\').value).then(()=>toast(\'Kaydedildi\'))">✓ Kaydet</button></div>';
   } else if (curSetTab === 'updates') {
-    const rep = await fetch('/api/repair/status').then(r => r.json());
+    const rep = await fetch('/api/repair/status').then(r => r.json()).catch(() => ({}));
+    let info = {
+      appName: _isPhoneClient ? 'KRAL' : 'KRAL Tam Ekran',
+      repo: _isPhoneClient ? 'Biosemx/otokokpit' : 'Biosemx/KRAL',
+      versionName: rep.versionName || '5.x',
+      versionCode: 0,
+      autoInstall: !!_isPhoneClient,
+      dirLabel: 'İndirilenler / KRAL',
+      hasCustomDir: false,
+      hasCachedApk: false,
+      cachedVersion: ''
+    };
+    try {
+      if (window.AndroidHost && typeof window.AndroidHost.getAppVersionJson === 'function') {
+        const parsed = JSON.parse(window.AndroidHost.getAppVersionJson() || '{}');
+        if (parsed && parsed.appName) info = Object.assign(info, parsed);
+      }
+    } catch (e) {}
+    const desc = info.autoInstall
+      ? 'GitHub deponuzdan son sürüm kontrol edilir, otomatik indirilir ve Android yükleme onayı açılır.'
+      : 'GitHub deponuzdan son sürüm kontrol edilir ve seçtiğiniz klasöre indirilir (kurulum otomatik başlatılmaz, KingInstaller ile üzerine kurun).';
+    const last = window._lastUpdateState || null;
+    const initMsg = last && last.msg ? last.msg : 'Kontrol etmek için aşağıdaki butona dokunun.';
+    const initCol = last && last.phase === 'error' ? '#F87171' : last && (last.phase === 'uptodate' || last.phase === 'downloaded' || last.phase === 'installing') ? '#34D399' : 'var(--muted)';
+    const initPct = (last && typeof last.progress === 'number') ? last.progress : 0;
+    const showProg = !!(last && (last.phase === 'downloading' || last.phase === 'downloaded' || last.phase === 'installing'));
+    const showInstall = !!(info.autoInstall && ((last && last.hasCachedApk) || info.hasCachedApk));
+    const installLbl = (last && last.versionName) ? 'KURULUMU BAŞLAT (v' + last.versionName + ')' : (info.cachedVersion ? 'KURULUMU BAŞLAT (v' + info.cachedVersion + ')' : 'KURULUMU BAŞLAT');
     b.innerHTML =
-      '<div class="set-card"><h3>Uygulama güncellemeleri</h3><b style="color:var(--accent)">Sürüm ' + (rep.versionName || '6.3') + '</b><p style="font-size:12px;color:var(--muted);margin:4px 0 10px 0">Yeni sürümler kontrol edilir, GitHub deponuz üzerinden doğrudan Android yükleme onayı açılır.</p>' +
+      '<div class="set-card"><h3>' + esc(info.appName) + ' Güncellemeleri</h3>' +
+      '<b style="color:var(--accent)">Sürüm ' + esc(info.versionName) + '</b>' +
+      '<p style="font-size:12px;color:var(--muted);margin:4px 0 10px 0">' + desc + '</p>' +
       togHtml('Yeni sürümleri bildir', '', eGet('notifyUpdates', true), "eSet('notifyUpdates',!eGet('notifyUpdates',true)).then(renderSetBody)") +
+      '<div style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.10);border-radius:12px;padding:10px 12px;margin:8px 0">' +
+        '<div style="font-size:11px;color:var(--muted)">İndirme Konumu</div>' +
+        '<div id="updDirLbl" style="font-size:13px;font-weight:800;margin:3px 0 8px 0;word-break:break-word">📁 ' + esc(info.dirLabel) + '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+          '<button class="s-btn" style="flex:1;min-width:150px" onclick="pickAppUpdateDir()">📁 İndirme Konumu Seç</button>' +
+          '<button id="updDirResetBtn" class="s-btn" style="' + (info.hasCustomDir ? '' : 'display:none') + '" onclick="clearAppUpdateDir()">Varsayılana Dön</button>' +
+        '</div>' +
+      '</div>' +
       '<button class="s-btn" onclick="hostCall(\'openNotificationSettings\')">BİLDİRİM AYARLARI</button>' +
       '<button class="s-btn" onclick="openDiagExportModal()">ANDROID AUTO RAPORUNU PAYLAŞ</button>' +
-      '<p style="font-size:12px;color:#34D399;font-weight:700;margin-top:10px">Uyumlu en güncel sürümü kullanıyorsunuz.</p>' +
-      '<button class="p-btn" onclick="toast(\'Sürümünüz güncel: KRAL v' + (rep.versionName || '6.3') + '\')">GÜNCELLEMELERİ KONTROL ET</button>' +
+      '<p id="updStatusMsg" style="font-size:12.5px;color:' + initCol + ';font-weight:700;margin-top:10px;line-height:1.4">' + esc(initMsg) + '</p>' +
+      '<div id="updProgWrap" style="' + (showProg ? 'display:block' : 'display:none') + ';width:100%;height:8px;border-radius:99px;background:rgba(255,255,255,0.10);overflow:hidden;margin:6px 0 10px 0">' +
+        '<div id="updProgFill" style="height:100%;width:' + initPct + '%;background:linear-gradient(90deg,#0284C7,#22D3EE,#34D399);transition:width 0.18s ease"></div>' +
+      '</div>' +
+      '<button id="updCheckBtn" class="p-btn" onclick="startAppUpdateCheck()">GÜNCELLEMELERİ KONTROL ET</button>' +
+      '<button id="updInstallBtn" class="p-btn" style="margin-top:6px;background:linear-gradient(135deg,#059669,#10B981);' + (showInstall ? '' : 'display:none') + '" onclick="installDownloadedUpdate()">' + esc(installLbl) + '</button>' +
       '<button class="s-btn" onclick="settingsBack()">KAPAT</button></div>';
   } else if (curSetTab === 'sys_engine') {
     b.innerHTML =
@@ -1435,4 +1476,74 @@ async function refreshAiVoiceStatus(force) {
     return false;
   }
 }
+
+window._lastUpdateState = null;
+
+window.onUpdateState = function (s) {
+  if (!s) return;
+  window._lastUpdateState = Object.assign({}, window._lastUpdateState || {}, s);
+  const msgEl = document.getElementById('updStatusMsg');
+  const progWrap = document.getElementById('updProgWrap');
+  const progFill = document.getElementById('updProgFill');
+  const dirLbl = document.getElementById('updDirLbl');
+  const resetBtn = document.getElementById('updDirResetBtn');
+  const checkBtn = document.getElementById('updCheckBtn');
+  const instBtn = document.getElementById('updInstallBtn');
+
+  if (s.dirLabel && dirLbl) dirLbl.textContent = '📁 ' + s.dirLabel;
+  if (s.hasCustomDir !== undefined && resetBtn) resetBtn.style.display = s.hasCustomDir ? '' : 'none';
+  if (s.msg && msgEl) {
+    msgEl.textContent = s.msg;
+    msgEl.style.color = s.phase === 'error' ? '#F87171'
+      : s.phase === 'need_perm' ? '#FBBF24'
+      : (s.phase === 'uptodate' || s.phase === 'downloaded' || s.phase === 'installing' || s.phase === 'dir_changed') ? '#34D399'
+      : '#38BDF8';
+  }
+  if (progWrap && progFill) {
+    const show = s.phase === 'downloading' || s.phase === 'downloaded' || s.phase === 'installing';
+    progWrap.style.display = show ? 'block' : 'none';
+    if (typeof s.progress === 'number') progFill.style.width = Math.max(0, Math.min(100, s.progress)) + '%';
+  }
+  if (checkBtn) {
+    const busy = s.phase === 'checking' || s.phase === 'downloading';
+    checkBtn.disabled = busy;
+    checkBtn.textContent = s.phase === 'checking' ? 'KONTROL EDİLİYOR...' : s.phase === 'downloading' ? 'İNDİRİLİYOR...' : 'GÜNCELLEMELERİ KONTROL ET';
+  }
+  if (instBtn && s.hasCachedApk) {
+    instBtn.style.display = '';
+    if (s.versionName) instBtn.textContent = 'KURULUMU BAŞLAT (v' + s.versionName + ')';
+  }
+  if (s.phase === 'uptodate' || s.phase === 'downloaded' || s.phase === 'error' || s.phase === 'need_perm') {
+    toast(s.msg);
+  }
+};
+
+function startAppUpdateCheck() {
+  if (window.AndroidHost && typeof window.AndroidHost.checkAndDownloadUpdate === 'function') {
+    window.AndroidHost.checkAndDownloadUpdate();
+  } else {
+    toast('Otomatik güncelleme için önce yeni APK sürümünü kurun');
+  }
+}
+
+function pickAppUpdateDir() {
+  if (window.AndroidHost && typeof window.AndroidHost.pickUpdateDownloadDir === 'function') {
+    window.AndroidHost.pickUpdateDownloadDir();
+  } else {
+    toast('Klasör seçimi için güncel uygulama sürümünü kurun');
+  }
+}
+
+function clearAppUpdateDir() {
+  if (window.AndroidHost && typeof window.AndroidHost.clearUpdateDownloadDir === 'function') {
+    window.AndroidHost.clearUpdateDownloadDir();
+  }
+}
+
+function installDownloadedUpdate() {
+  if (window.AndroidHost && typeof window.AndroidHost.installCachedUpdate === 'function') {
+    window.AndroidHost.installCachedUpdate();
+  }
+}
+
 

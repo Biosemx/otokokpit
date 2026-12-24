@@ -5,6 +5,9 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -152,3 +155,24 @@ jobs:
         with:
           name: OtoKokpit-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: GitHub Latest Release Yayinla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/rel"
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          VC=$((5 + GITHUB_RUN_NUMBER))
+          VN="5.${GITHUB_RUN_NUMBER}"
+          SHA=$(sha256sum "$APK_SRC" | awk '{print $1}')
+          NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          cp "$APK_SRC" "$RUNNER_TEMP/rel/KRAL-latest.apk"
+          cat <<EOF > "$RUNNER_TEMP/rel/version.json"
+          {"repo":"Biosemx/otokokpit","appName":"KRAL","versionCode":${VC},"versionName":"${VN}","apkName":"KRAL-latest.apk","sha256":"${SHA}","updatedAt":"${NOW}"}
+          EOF
+          if gh release view latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload latest "$RUNNER_TEMP/rel/KRAL-latest.apk" "$RUNNER_TEMP/rel/version.json" --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit latest --title "KRAL v${VN}" --notes "Otomatik derlenen son KRAL APK sürümü (v${VN}, code ${VC})." -R "$GITHUB_REPOSITORY"
+          else
+            gh release create latest "$RUNNER_TEMP/rel/KRAL-latest.apk" "$RUNNER_TEMP/rel/version.json" --title "KRAL v${VN}" --notes "Otomatik derlenen son KRAL APK sürümü (v${VN}, code ${VC})." -R "$GITHUB_REPOSITORY"
+          fi

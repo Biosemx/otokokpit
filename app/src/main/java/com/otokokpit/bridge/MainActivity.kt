@@ -271,6 +271,7 @@ class MainActivity : Activity() {
     companion object {
         private const val PERM_REQ_CODE = 1001
         private const val FILE_CHOOSER_REQ_CODE = 1002
+        private const val UPDATE_DIR_PICKER_REQ_CODE = 1003
         private const val BRIDGE_HOST = "127.0.0.1"
         private const val BRIDGE_PORT = 8765
         private const val HOME_URL = "http://127.0.0.1:8765?client=phone"
@@ -1578,6 +1579,28 @@ class MainActivity : Activity() {
             val uri = data?.data
             filePathCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
             filePathCallback = null
+        } else if (requestCode == UPDATE_DIR_PICKER_REQ_CODE) {
+            val uri = data?.data
+            if (resultCode == RESULT_OK && uri != null) {
+                val label = AppUpdater.savePickedTreeUri(this, uri)
+                showToast("İndirme klasörü: $label")
+                pushUpdateState(JSONObject().apply {
+                    put("phase", "dir_changed")
+                    put("dirLabel", label)
+                    put("hasCustomDir", true)
+                    put("msg", "İndirme konumu kaydedildi: $label")
+                })
+            }
+        }
+    }
+
+    private fun pushUpdateState(state: JSONObject) {
+        val json = state.toString()
+        mainHandler.post {
+            if (isDestroyedFlag || !::webView.isInitialized) return@post
+            try {
+                webView.evaluateJavascript("if(window.onUpdateState){try{window.onUpdateState($json);}catch(e){}}", null)
+            } catch (_: Exception) {}
         }
     }
 
@@ -1924,5 +1947,56 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun isVoiceActive(): Boolean = false
+
+        @JavascriptInterface
+        fun getAppVersionJson(): String = AppUpdater.getVersionJson(this@MainActivity)
+
+        @JavascriptInterface
+        fun getUpdateDownloadDirLabel(): String = AppUpdater.getSavedDirLabel(this@MainActivity)
+
+        @JavascriptInterface
+        fun pickUpdateDownloadDir() {
+            mainHandler.post {
+                try {
+                    val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                        )
+                    }
+                    startActivityForResult(i, UPDATE_DIR_PICKER_REQ_CODE)
+                } catch (_: Exception) {
+                    showToast("Dosya yöneticisi açılamadı")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun clearUpdateDownloadDir() {
+            AppUpdater.clearSavedDir(this@MainActivity)
+            pushUpdateState(JSONObject().apply {
+                put("phase", "dir_changed")
+                put("dirLabel", AppUpdater.DEFAULT_DIR_LABEL)
+                put("hasCustomDir", false)
+                put("msg", "İndirme konumu varsayılana döndürüldü: ${AppUpdater.DEFAULT_DIR_LABEL}")
+            })
+        }
+
+        @JavascriptInterface
+        fun checkAndDownloadUpdate() {
+            AppUpdater.checkAndDownloadUpdate(this@MainActivity, forceDownload = false) { pushUpdateState(it) }
+        }
+
+        @JavascriptInterface
+        fun forceDownloadUpdate() {
+            AppUpdater.checkAndDownloadUpdate(this@MainActivity, forceDownload = true) { pushUpdateState(it) }
+        }
+
+        @JavascriptInterface
+        fun installCachedUpdate() {
+            AppUpdater.installCachedApk(this@MainActivity) { pushUpdateState(it) }
+        }
     }
 }
