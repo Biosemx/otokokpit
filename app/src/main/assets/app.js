@@ -451,13 +451,30 @@ function getSyncCardMeta(s) {
 }
 
 function updateSyncPillUi(s) {
-  const meta = getSyncCardMeta(s || st);
+  const cur = s || st || {};
+  const meta = getSyncCardMeta(cur);
   const subEl = document.getElementById('dcSub_sync');
   if (subEl && subEl.textContent !== meta.text) subEl.textContent = meta.text;
   const dotEl = document.getElementById('dcDot_sync');
   if (dotEl) {
     dotEl.classList.toggle('online', meta.cls === 'online');
     dotEl.classList.toggle('paused', meta.cls === 'paused');
+  }
+  const dotAa = document.getElementById('dotAa');
+  if (dotAa) {
+    dotAa.classList.toggle('on', meta.cls === 'online');
+    dotAa.classList.toggle('warn', meta.cls === 'paused');
+    dotAa.classList.remove('demo');
+  }
+  const dotObd = document.getElementById('dotObd');
+  if (dotObd) {
+    const obdTxt = String(cur.obdStatus || '').toLowerCase();
+    const isDemo = obdTxt.includes('demo');
+    const isOn = !isDemo && (obdTxt.includes('bağlı') || obdTxt.includes('bagli') || Number(cur.rpm || 0) >= 250);
+    const isWait = !isDemo && !isOn && (obdTxt.includes('bağlanılıyor') || obdTxt.includes('baglaniliyor'));
+    dotObd.classList.toggle('on', isOn);
+    dotObd.classList.toggle('demo', isDemo);
+    dotObd.classList.toggle('warn', isWait);
   }
 }
 
@@ -673,8 +690,9 @@ function handleSyncEvent(ev) {
         window.location.href = p.url;
       }
     } else if (ev.kind === 'ext_fs') {
-      if (_isPhoneClient || !p.url) return;
+      if (_isPhoneClient) return;
       if (p.on) {
+        if (!p.url) return;
         const eType = p.type || guessExtType(p.url);
         const eTitle = p.label || defaultExtLabel(eType);
         closeActiveVideo(false);
@@ -691,6 +709,8 @@ function handleSyncEvent(ev) {
         }, true);
         if (window.AndroidHost?.openExternalWebFs) window.AndroidHost.openExternalWebFs(p.url);
         else if (window.AndroidHost?.openExternalWeb) window.AndroidHost.openExternalWeb(p.url);
+      } else {
+        try { window.AndroidHost?.extMediaControl?.('exit_fs'); } catch (e) {}
       }
     } else if (ev.kind === 'volume') {
       if (!_isPhoneClient && p.pct !== undefined && p.pct !== null) {
