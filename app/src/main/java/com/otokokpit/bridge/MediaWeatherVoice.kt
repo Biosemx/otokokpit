@@ -1200,8 +1200,14 @@ class MediaWeatherVoice(
     }
 
     private fun onKralWakeDetected() {
-        if (isAnySpeaking() || speakingActive.get()) return
-        if (!captureBusy.compareAndSet(false, true)) return
+        if (isAnySpeaking() || speakingActive.get()) {
+            scheduleWakeResume(500L)
+            return
+        }
+        if (!captureBusy.compareAndSet(false, true)) {
+            scheduleWakeResume(500L)
+            return
+        }
         mainHandler.removeCallbacks(resumeRunnable)
         duckMediaAudio()
         voiceState = "preparing"

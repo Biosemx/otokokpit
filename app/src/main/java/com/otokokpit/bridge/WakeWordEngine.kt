@@ -45,22 +45,22 @@ class WakeWordEngine(
 
     // Tek nefeste 0ms çevrimdışı çalışan odaklı KRAL grameri
     private val fastGrammar = "[" +
-        "\"hey kral\", \"kral\", \"kralım\", " +
+        "\"hey kral\", \"hey kıral\", \"ey kral\", \"alo kral\", \"kral\", \"kıral\", \"kralım\", " +
         "\"ana menüyü aç\", \"ana menü\", \"ana menü aç\", \"ana ekran\", \"ana ekrana dön\", \"ana sayfa\", \"ana sayfayı aç\", \"başa dön\", \"geri dön\", \"geri çık\", " +
         "\"kadranı aç\", \"kadran aç\", \"kadranı kapat\", \"kadranı değiştir\", \"sonraki kadran\", \"kadran testi\", " +
         "\"getz aç\", \"getz sağlık\", \"sağlık testi\", \"arıza tara\", \"arıza sil\", \"obd aç\", " +
         "\"radyo aç\", \"radyoyu aç\", \"radyo kapat\", \"radyoyu kapat\", " +
-        "\"tv aç\", \"televizyon aç\", \"youtube aç\", \"youtube müzik aç\", \"müzik aç\", \"müziği aç\", " +
-        "\"ayarları aç\", \"yol tarifi aç\", \"navigasyon aç\", \"arabam nerede\", \"eve git\", \"işe git\", \"benzinlik\", " +
+        "\"tv aç\", \"televizyon aç\", \"youtube aç\", \"youtube müzik aç\", \"youtube müzik\", \"müzik aç\", \"müziği aç\", \"müzik çal\", \"tod aç\", \"netflix aç\", " +
+        "\"ayarları aç\", \"yol tarifi aç\", \"navigasyon aç\", \"arabam nerede\", \"arabam nerde\", \"eve git\", \"işe git\", \"benzinlik\", \"favoriler\", " +
         "\"tam ekran\", \"tam ekran yap\", \"tam ekrandan çık\", \"küçült\", \"sadece ses\", " +
-        "\"durdur\", \"duraklat\", \"devam et\", \"oynat\", " +
-        "\"sesi aç\", \"sesi kıs\", \"sonraki\", \"önceki\", " +
-        "\"hava durumu\", \"motor sıcaklığı\", \"dinlemeyi kapat\", " +
+        "\"durdur\", \"duraklat\", \"dur\", \"devam et\", \"oynat\", \"çalıştır\", " +
+        "\"sesi aç\", \"ses aç\", \"sesi kıs\", \"ses kıs\", \"sesi kapat\", \"sessize al\", \"sonraki\", \"sonraki şarkı\", \"önceki\", \"önceki şarkı\", " +
+        "\"hava durumu\", \"hava nasıl\", \"motor sıcaklığı\", \"sıcaklık\", \"dinlemeyi kapat\", " +
         "\"[unk]\"" +
         "]"
 
-    private val kralRegex = Regex("\\b(hey kral|kralım|kral|kıral)\\b")
-    private val strictKralRegex = Regex("\\b(hey kral|kralım|kral)\\b")
+    private val kralRegex = Regex("\\b(hey kral|hey kıral|ey kral|alo kral|kralım|kral|kıral)\\b")
+    private val strictKralRegex = Regex("\\b(hey kral|hey kıral|ey kral|alo kral|kralım|kral|kıral)\\b")
 
     private fun hasModelFiles(): Boolean =
         File(modelDir, "final.mdl").exists() || File(modelDir, "am/final.mdl").exists()
@@ -120,14 +120,11 @@ class WakeWordEngine(
         val rx = if (mediaActive) strictKralRegex else kralRegex
         val m = rx.find(clean) ?: return Triple(false, "", hadUnk)
         val after = clean.substring(m.range.last + 1).trim()
+        // "Kral FM / Kral Pop / Kral TV / Kral Radyo" kanal adı geçiyorsa ve aç/çal yoksa tetikleme
         if ((after.startsWith("fm") || after.startsWith("pop") || after.startsWith("tv") || after.startsWith("radyo")) &&
             !clean.contains("aç") && !clean.contains("çal")
         ) {
             return Triple(false, "", hadUnk)
-        }
-        // Medya çalarken şarkı/TV diyaloğundan gelen tekil "[unk] kral [unk]" gürültülerini reddet
-        if (mediaActive && hadUnk && !clean.contains("hey kral") && !clean.contains("kralım") && after.length < 4) {
-            return Triple(false, "", true)
         }
         return Triple(true, after, hadUnk)
     }
@@ -221,14 +218,14 @@ class WakeWordEngine(
                         kralSeenCount = 0
                         kralFirstSeenMs = 0L
                     }
-                    Thread.sleep(250)
+                    try { Thread.sleep(250) } catch (_: InterruptedException) { break }
                     continue
                 }
 
                 if (recorder == null) {
                     val rec = createAudioRecord(minBuf * 2)
                     if (rec == null) {
-                        Thread.sleep(300)
+                        try { Thread.sleep(300) } catch (_: InterruptedException) { break }
                         continue
                     }
                     if (NoiseSuppressor.isAvailable()) {
@@ -261,16 +258,22 @@ class WakeWordEngine(
                 if (read > 0) {
                     val now = System.currentTimeMillis()
                     val rms = calcRms(shortBuf, read)
-                    if (rms > peakRms) peakRms = rms
-                    // Sessiz/medya karelerinde ortam gürültü tabanını uyarlamalı güncelle
-                    val maxFloor = if (mediaPlaying) 900.0 else 280.0
-                    if (kralSeenCount == 0 && rms < noiseFloor * (if (mediaPlaying) 2.2 else 1.8)) {
-                        noiseFloor = (noiseFloor * 0.95 + rms * 0.05).coerceIn(55.0, maxFloor)
+                    peakRms = maxOf(rms, peakRms * 0.94)
+                    // Asimetrik gürültü tabanı: aşağı hızlı düşer, yukarı yavaş çıkar (konuşma eşiği sağırlaşmaz)
+                    val maxFloor = if (mediaPlaying) 420.0 else 210.0
+                    if (kralSeenCount == 0) {
+                        noiseFloor = if (rms < noiseFloor) {
+                            (noiseFloor * 0.88 + rms * 0.12).coerceIn(45.0, maxFloor)
+                        } else if (rms < noiseFloor * (if (mediaPlaying) 2.0 else 1.7)) {
+                            (noiseFloor * 0.985 + rms * 0.015).coerceIn(45.0, maxFloor)
+                        } else {
+                            noiseFloor
+                        }
                     }
                     val speechThresh = if (mediaPlaying) {
-                        maxOf(420.0, noiseFloor * 3.4)
+                        maxOf(240.0, noiseFloor * 2.25)
                     } else {
-                        maxOf(180.0, noiseFloor * 2.35)
+                        maxOf(130.0, noiseFloor * 1.90)
                     }
                     if (rms >= speechThresh) lastSpeechActiveMs = now
 
@@ -280,32 +283,32 @@ class WakeWordEngine(
                     val heard = try { JSONObject(jsonStr).optString(field, "") } catch (_: Exception) { "" }
 
                     val (hasKral, afterCmd, hadUnk) = extractCommand(heard, mediaPlaying)
-                    if (hasKral && peakRms >= speechThresh) {
+                    if (hasKral && (isFinal || peakRms >= speechThresh)) {
                         if (kralSeenCount == 0) kralFirstSeenMs = now
                         kralSeenCount++
 
-                        val confirmed = if (mediaPlaying) {
-                            isFinal || (kralSeenCount >= 4 && (now - kralFirstSeenMs) >= 220L)
-                        } else {
-                            isFinal || (kralSeenCount >= 2 && (now - kralFirstSeenMs) >= 95L)
-                        }
-                        val cleanInstantCmd = afterCmd.length >= 4 && !hadUnk && !afterCmd.contains("kral")
+                        val needFrames = if (mediaPlaying) (if (hadUnk) 3 else 2) else 2
+                        val needSpanMs = if (mediaPlaying) (if (hadUnk) 135L else 100L) else 85L
+                        val confirmed = isFinal || (kralSeenCount >= needFrames && (now - kralFirstSeenMs) >= needSpanMs)
+                        val cleanInstantCmd = afterCmd.length >= 3 && !hadUnk && !afterCmd.contains("kral") && !afterCmd.contains("kıral")
 
                         val elapsedAfterKral = now - kralFirstSeenMs
-                        val userStillTalking = (now - lastSpeechActiveMs) < 190L
+                        val userStillTalking = (now - lastSpeechActiveMs) < 160L
+                        val maxWaitMs = if (mediaPlaying) 320L else 260L
                         val readyToFire = confirmed && (
-                            (cleanInstantCmd && (isFinal || !userStillTalking || elapsedAfterKral >= 280L)) ||
-                            (!mediaPlaying && hadUnk) ||
+                            (cleanInstantCmd && (isFinal || !userStillTalking || elapsedAfterKral >= 240L)) ||
                             isFinal ||
-                            (!userStillTalking && elapsedAfterKral >= 260L) ||
-                            elapsedAfterKral >= 480L
+                            hadUnk ||
+                            (!userStillTalking && elapsedAfterKral >= 190L) ||
+                            elapsedAfterKral >= maxWaitMs
                         )
-                        val cooldownMs = if (mediaPlaying) 3500L else 2200L
+                        val cooldownMs = if (mediaPlaying) 2000L else 1400L
 
                         if (readyToFire && (now - lastTriggerMs > cooldownMs)) {
                             lastTriggerMs = now
                             kralSeenCount = 0
                             kralFirstSeenMs = 0L
+                            peakRms = 0.0
                             paused.set(true)
                             releaseRecorder()
                             recognizer.reset()
@@ -317,20 +320,24 @@ class WakeWordEngine(
                             }
                             continue
                         }
-                    } else if (!hasKral && kralSeenCount > 0 && (now - kralFirstSeenMs > 900L)) {
+                    } else if (!hasKral && kralSeenCount > 0 && (now - kralFirstSeenMs > 950L)) {
                         kralSeenCount = 0
                         kralFirstSeenMs = 0L
                     }
 
-                    if (isFinal || (kralSeenCount == 0 && now - lastResetMs > 3800L)) {
-                        if (!isFinal) recognizer.reset()
+                    // Kelime ortasında kesmemek için yalnızca sessizlik anında tampon sıfırla
+                    if (isFinal) {
                         peakRms = 0.0
                         kralSeenCount = 0
                         kralFirstSeenMs = 0L
                         lastResetMs = now
+                    } else if (kralSeenCount == 0 && (now - lastResetMs > 7500L) && (now - lastSpeechActiveMs > 700L)) {
+                        recognizer.reset()
+                        peakRms = 0.0
+                        lastResetMs = now
                     }
                 } else {
-                    Thread.sleep(10)
+                    try { Thread.sleep(10) } catch (_: InterruptedException) { break }
                 }
             }
         } catch (_: Exception) {
