@@ -1,6 +1,7 @@
 package com.otokokpit.bridge
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
@@ -10,8 +11,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -26,6 +32,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import android.view.animation.LinearInterpolator
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -56,6 +63,7 @@ class MainActivity : Activity() {
     private lateinit var extWebView: BgKeepWebView
     private lateinit var extFsContainer: FrameLayout
     private lateinit var loadingOverlay: LinearLayout
+    private lateinit var splashCrest: KralSplashCrestView
     private lateinit var loadingText: TextView
     private lateinit var retryButton: Button
     private lateinit var extHomeBtn: View
@@ -67,6 +75,7 @@ class MainActivity : Activity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var lastSyncedExtUrl = ""
     private var phoneMuteExtOnAa = true
+    private var phoneExtMutedForAa = false
     private var extVisible = false
     private var extBgActive = false
     private var extFullscreen = false
@@ -87,6 +96,120 @@ class MainActivity : Activity() {
         override fun onWindowVisibilityChanged(visibility: Int) {
             if (extBgActive) super.onWindowVisibilityChanged(View.VISIBLE)
             else super.onWindowVisibilityChanged(visibility)
+        }
+    }
+
+    private inner class KralSplashCrestView(ctx: Context) : View(ctx) {
+        private var angle = 0f
+        private val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0D131F")
+            style = Paint.Style.FILL
+        }
+        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val baseRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#1822D3EE")
+            style = Paint.Style.STROKE
+        }
+        private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            letterSpacing = 0.22f
+        }
+        private val arcRect = RectF()
+        private var lastSize = 0
+        private val animator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 1300L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                angle = it.animatedValue as Float
+                invalidate()
+            }
+        }
+
+        fun startAnim() {
+            if (!animator.isStarted) animator.start()
+            else if (animator.isPaused) animator.resume()
+        }
+
+        fun stopAnim() {
+            try { animator.cancel() } catch (_: Exception) {}
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            startAnim()
+        }
+
+        override fun onDetachedFromWindow() {
+            stopAnim()
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val d = resources.displayMetrics.density
+            val cx = width / 2f
+            val cy = height / 2f
+            val radius = (Math.min(width, height) / 2f) - 22f * d
+            if (radius <= 0f) return
+
+            if (width != lastSize) {
+                lastSize = width
+                arcPaint.shader = LinearGradient(
+                    cx - radius, cy - radius, cx + radius, cy + radius,
+                    intArrayOf(Color.parseColor("#0284C7"), Color.parseColor("#22D3EE"), Color.parseColor("#7DD3FC")),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                textPaint.textSize = 26f * d
+                textPaint.shader = LinearGradient(
+                    cx - 48f * d, cy - 10f * d, cx + 48f * d, cy + 12f * d,
+                    intArrayOf(Color.parseColor("#E0F2FE"), Color.parseColor("#7DD3FC"), Color.parseColor("#22D3EE")),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                discPaint.shader = RadialGradient(
+                    cx, cy, radius,
+                    Color.parseColor("#131B2B"),
+                    Color.parseColor("#0B1019"),
+                    Shader.TileMode.CLAMP
+                )
+            }
+
+            // Soft cyan ambient glow halo
+            haloPaint.color = Color.parseColor("#1222D3EE")
+            haloPaint.strokeWidth = 22f * d
+            canvas.drawCircle(cx, cy, radius + 3f * d, haloPaint)
+            haloPaint.color = Color.parseColor("#1E22D3EE")
+            haloPaint.strokeWidth = 11f * d
+            canvas.drawCircle(cx, cy, radius + 1.5f * d, haloPaint)
+            haloPaint.color = Color.parseColor("#2E38BDF8")
+            haloPaint.strokeWidth = 5f * d
+            canvas.drawCircle(cx, cy, radius, haloPaint)
+
+            // Dark circular core
+            canvas.drawCircle(cx, cy, radius, discPaint)
+
+            // Faint base ring
+            baseRingPaint.strokeWidth = 2.6f * d
+            canvas.drawCircle(cx, cy, radius, baseRingPaint)
+
+            // Rotating glowing cyan arc
+            arcPaint.strokeWidth = 3.2f * d
+            arcRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
+            canvas.drawArc(arcRect, angle - 90f, 165f, false, arcPaint)
+
+            // Centered bluish KRAL wordmark
+            val fm = textPaint.fontMetrics
+            val ty = cy - (fm.ascent + fm.descent) / 2f
+            canvas.drawText("KRAL", cx + (textPaint.letterSpacing * textPaint.textSize) * 0.45f, ty, textPaint)
         }
     }
 
@@ -195,6 +318,9 @@ class MainActivity : Activity() {
             if (BridgeService.uiForeground || extVisible || extBgActive) {
                 BridgeService.markClientBeat("phone")
             }
+            if (phoneExtMutedForAa && !BridgeService.isAaConnected()) {
+                applyPhoneWebMuteState(false)
+            }
             mainHandler.postDelayed(this, 3000L)
         }
     }
@@ -233,34 +359,34 @@ class MainActivity : Activity() {
             )
         }
 
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
         loadingOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#07090E"))
+            background = GradientDrawable().apply {
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                colors = intArrayOf(Color.parseColor("#141926"), Color.parseColor("#080B12"), Color.parseColor("#05070B"))
+                gradientRadius = resources.displayMetrics.heightPixels.coerceAtLeast(1000) * 0.58f
+            }
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
 
-        val titleView = TextView(this).apply {
-            text = "KRAL"
-            textSize = 34f
-            setTextColor(Color.parseColor("#D9B45B"))
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 24)
-        }
-
-        val spinner = ProgressBar(this).apply {
-            isIndeterminate = true
+        splashCrest = KralSplashCrestView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(184), dp(184))
         }
 
         loadingText = TextView(this).apply {
-            text = "Kokpit başlatılıyor..."
-            textSize = 14f
+            text = ""
+            textSize = 13f
             setTextColor(Color.parseColor("#94A3B8"))
             gravity = Gravity.CENTER
-            setPadding(32, 24, 32, 16)
+            visibility = View.GONE
+            setPadding(32, 16, 32, 12)
         }
 
         retryButton = Button(this).apply {
@@ -268,18 +394,15 @@ class MainActivity : Activity() {
             visibility = View.GONE
             setOnClickListener {
                 visibility = View.GONE
-                loadingText.text = "Yeniden bağlanılıyor..."
+                loadingText.visibility = View.GONE
+                splashCrest.startAnim()
                 startBridgeAndLoad()
             }
         }
 
-        loadingOverlay.addView(titleView)
-        loadingOverlay.addView(spinner)
+        loadingOverlay.addView(splashCrest)
         loadingOverlay.addView(loadingText)
         loadingOverlay.addView(retryButton)
-
-        val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
         extFsContainer = FullScreenTouchFrame(this).apply {
             setBackgroundColor(Color.BLACK)
             visibility = View.GONE
@@ -438,6 +561,7 @@ class MainActivity : Activity() {
                     }
                 } else {
                     loadingText.text = "Yerel servis başlatılamadı. Tekrar deneyin."
+                    loadingText.visibility = View.VISIBLE
                     retryButton.visibility = View.VISIBLE
                 }
             }
@@ -567,10 +691,13 @@ class MainActivity : Activity() {
                     pageLoadedOnce = true
                     loadingOverlay.animate()
                         .alpha(0f)
-                        .setDuration(200)
+                        .setDuration(260)
                         .withEndAction {
                             loadingOverlay.visibility = View.GONE
                             loadingOverlay.alpha = 1f
+                            loadingText.visibility = View.GONE
+                            retryButton.visibility = View.GONE
+                            splashCrest.stopAnim()
                         }
                         .start()
                     pushExtMediaToKokpit()
@@ -588,7 +715,9 @@ class MainActivity : Activity() {
                     if (failingUrl.startsWith("http://127.0.0.1:$BRIDGE_PORT")) {
                         pageLoadedOnce = false
                         loadingOverlay.visibility = View.VISIBLE
-                        loadingText.text = "Kokpite bağlanılıyor..."
+                        loadingText.visibility = View.GONE
+                        retryButton.visibility = View.GONE
+                        splashCrest.startAnim()
                         mainHandler.postDelayed({ waitForServerAndLoad() }, 400)
                     }
                 }
@@ -1232,6 +1361,7 @@ class MainActivity : Activity() {
                 mainHandler.post {
                     if (lastExtUrl.startsWith("http") || (extWebView.url ?: "").startsWith("http")) {
                         extVisible = true
+                        notifyKokpitExtState(true, false)
                         extWebView.visibility = View.VISIBLE
                         extWebView.bringToFront()
                         positionExtHomeBtn(extWebView.url ?: lastExtUrl, extFullscreen)
@@ -1240,6 +1370,7 @@ class MainActivity : Activity() {
                             extHomeBtn.visibility = View.VISIBLE
                             extHomeBtn.bringToFront()
                         }
+                        extWebView.onResume()
                         extWebView.resumeTimers()
                     }
                 }
@@ -1252,7 +1383,10 @@ class MainActivity : Activity() {
                       try {
                         window.__kralExtKeepUntil = 0;
                         var ms = window.__kralMsHandlers || {};
-                        var v = document.querySelector('video,audio');
+                        var els = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
+                        var v = els.find(function(e){ return !e.paused && !e.ended && (e.currentSrc || e.readyState >= 2); })
+                             || els.find(function(e){ return !!(e.currentSrc || e.src) && e.readyState >= 1; })
+                             || els[0] || null;
                         if (v && !v.paused) {
                           if (typeof ms.pause === 'function') { try { ms.pause(); return; } catch(e){} }
                           v.pause();
@@ -1271,7 +1405,9 @@ class MainActivity : Activity() {
                       try {
                         window.__kralExtKeepUntil = Date.now() + 3500;
                         var ms = window.__kralMsHandlers || {};
-                        var v = document.querySelector('video,audio');
+                        var els = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
+                        var v = els.find(function(e){ return !!(e.currentSrc || e.src) && e.readyState >= 1; })
+                             || els[0] || null;
                         if (v && v.paused) {
                           if (typeof ms.play === 'function') { try { ms.play(); return; } catch(e){} }
                           v.play().catch(function(){});
@@ -1289,7 +1425,10 @@ class MainActivity : Activity() {
                     (function(){
                       try {
                         window.__kralExtKeepUntil = Date.now() + 3500;
-                        var v = document.querySelector('video,audio');
+                        var els = Array.prototype.slice.call(document.querySelectorAll('video,audio'));
+                        var v = els.find(function(e){ return !e.paused && !e.ended && (e.currentSrc || e.readyState >= 2); })
+                             || els.find(function(e){ return !!(e.currentSrc || e.src) && e.readyState >= 1; })
+                             || els[0] || null;
                         var ms = window.__kralMsHandlers || {};
                         if (v && (v.currentSrc || v.readyState >= 1)) {
                           if (v.paused) {
@@ -1365,6 +1504,7 @@ class MainActivity : Activity() {
     }
 
     private fun applyPhoneWebMuteState(mute: Boolean) {
+        phoneExtMutedForAa = mute
         if (isDestroyedFlag || !::extWebView.isInitialized) return
         val js = if (mute) {
             "(function(){try{window.__kralAaMute=true;function m(){if(!window.__kralAaMute)return;document.querySelectorAll('video,audio').forEach(function(el){try{el.muted=true;if(!el.paused)el.pause();}catch(e){}});}m();if(!window.__kralMuteTimer)window.__kralMuteTimer=setInterval(m,700);}catch(e){}})();"
@@ -1492,6 +1632,7 @@ class MainActivity : Activity() {
         hostExtIsActive = null
         isDestroyedFlag = true
         extBgActive = false
+        if (::splashCrest.isInitialized) splashCrest.stopAnim()
         mainHandler.removeCallbacksAndMessages(null)
         try { CookieManager.getInstance().flush() } catch (_: Exception) {}
         try {
@@ -1532,6 +1673,9 @@ class MainActivity : Activity() {
         fun openExternalWeb(url: String) {
             if (url.isBlank()) return
             phoneMuteExtOnAa = true
+            if (!BridgeService.isAaConnected() && phoneExtMutedForAa) {
+                applyPhoneWebMuteState(false)
+            }
             showExtWebUrl(url)
         }
 

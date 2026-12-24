@@ -306,7 +306,10 @@ async function initApp() {
     (window.AndroidHost && typeof window.AndroidHost.isPhoneApp === 'function' && window.AndroidHost.isPhoneApp());
   _isPhoneClient = isPhone;
   CLIENT_ID = isPhone ? 'phone' : 'aa';
-  if (isPhone) document.body.classList.add('is-phone');
+  if (isPhone) {
+    document.body.classList.add('is-phone');
+    document.getElementById('introAnim')?.classList.add('hide');
+  }
 
   const replaySeq = Number(params.get('replay') || '0');
   if (replaySeq > 0) {
@@ -329,7 +332,7 @@ async function initApp() {
   sessionStorage.setItem('kral_sess_started', '1');
   const intro = document.getElementById('introAnim');
   if (intro) {
-    if (sessDone || replaySeq > 0 || !cfgGet('introAnim', true)) intro.classList.add('hide');
+    if (isPhone || sessDone || replaySeq > 0 || !cfgGet('introAnim', true)) intro.classList.add('hide');
     else setTimeout(() => intro.classList.add('hide'), 1050);
   }
 
@@ -1141,6 +1144,13 @@ async function applyLiveState(s) {
       if (mb) { mb.textContent = '🔇 Araçta Çalıyor'; mb.classList.add('aa-live'); }
       toast('🚗 Android Auto bağlandı — telefon sesi kısıldı');
     }
+  } else if (_isPhoneClient && !aaNow && _prevAaConnected && phoneVideoMutedForAa) {
+    const vid = document.getElementById('kralVid');
+    phoneVideoMutedForAa = false;
+    if (vid) vid.muted = false;
+    const mb = document.getElementById('vidAaMuteBtn');
+    if (mb) { mb.textContent = '🔊 Tel Sesi Açık'; mb.classList.remove('aa-live'); }
+    toast('Android Auto ayrıldı — telefon sesi açıldı');
   }
   _prevAaConnected = aaNow;
 

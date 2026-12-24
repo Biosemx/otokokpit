@@ -112,6 +112,7 @@ button { cursor:pointer; border:none; background:none; }
 
 #introAnim { position:fixed; inset:0; z-index:9999; background:radial-gradient(circle at center,#141926 0%,#05070B 75%); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; transition:opacity 0.45s ease,visibility 0.45s ease; }
 #introAnim.hide { opacity:0; visibility:hidden; pointer-events:none; }
+body.is-phone #introAnim { display:none !important; }
 .ia-crest { position:relative; width:132px; height:132px; display:flex; align-items:center; justify-content:center; }
 .ia-ring { position:absolute; inset:0; border-radius:50%; border:3px solid transparent; border-top-color:var(--accent); border-right-color:var(--accent-2); box-shadow:0 0 32px var(--accent-glow); animation:spinRing 1.3s linear infinite; }
 .ia-core { font-size:28px; font-weight:900; letter-spacing:5px; background:linear-gradient(135deg,#FFF3C4,var(--accent),#A67C2E); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
