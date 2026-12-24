@@ -365,6 +365,7 @@ async function initApp() {
   await pollState();
   syncVideoPlayUi();
   pollTimer = setInterval(pollState, 500);
+  ensureFastObdLoop();
   initIdleToSpeedo();
   if (!sessDone) fetch('/api/greet/auto').catch(() => {});
 }
@@ -1191,6 +1192,7 @@ async function applyLiveState(s) {
     if (s.syncSeq && Number(s.syncSeq) > lastSyncSeq) lastSyncSeq = Number(s.syncSeq);
   }
 
+  syncLiveObdTarget(s);
   if (engCfg && engCfg.enabled && !spDemoRunning && !engRevActive && Number(s.rpm || 0) >= 250) feedEngineSample(s);
   if (curView === 'getz') updateGetzLive(s);
   if (curView === 'park') updateParkLive(s);
@@ -1207,7 +1209,11 @@ async function applyLiveState(s) {
   } else {
     window._spEngineOffSinceMs = 0;
   }
-  if (spOpen && !spDemoRunning && !engRevActive && !(engCfg?.enabled && engCurRpm > 890 && Number(s.rpm || 0) < 250)) updateSpeedoLive(s);
+  if (spOpen && !spDemoRunning && !engRevActive && !(engCfg?.enabled && engCurRpm > 890 && Number(s.rpm || 0) < 250)) {
+    _liveGaugeDirty = true;
+    ensureLiveGaugeRaf();
+    ensureFastObdLoop();
+  }
 }
 
 function goView(v) {
@@ -1234,6 +1240,7 @@ function goView(v) {
   };
   map[v]?.();
   if (activeVideoSource) attachActiveVideoToCurrentSlot();
+  if (v === 'getz') ensureFastObdLoop();
   if (_isPhoneClient && !_inSyncApply && v === 'getz') {
     emitSync('obd_cmd', { action: 'open_getz' });
   }
@@ -3323,6 +3330,10 @@ function openSpeedo(autoOpened) {
   const prevSync = _inSyncApply;
   _inSyncApply = true;
   try { setSpeedoMode(spMode); } finally { _inSyncApply = prevSync; }
+  syncLiveObdTarget(st, true);
+  _liveGaugeDirty = true;
+  ensureLiveGaugeRaf();
+  ensureFastObdLoop();
   if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'open_speedo', zen: true, mode: spMode });
 }
 
@@ -3345,6 +3356,7 @@ function closeSpeedo() {
   spOpen = false;
   spHudOpen = false;
   spZen = true;
+  stopLiveGaugeRaf();
   document.getElementById('speedoOverlay')?.classList.remove('show', 'hud-open', 'zen');
   document.body.classList.remove('speedo-active');
   closeGaugeCustom();
@@ -3440,10 +3452,196 @@ function initSpeedoSwipe() {
 function stepSpeedoMode(dir) { setSpeedoMode((spMode + dir + 6) % 6); }
 function setSpeedoMode(m) {
   spMode = ((m % 6) + 6) % 6; localStorage.setItem('kral_sp_mode', String(spMode));
+  _liveGaugeDirty = true;
   renderGaugeFrame(spDemoRunning ? getDemoSample() : st);
   if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'speedo_mode', mode: spMode });
 }
-function updateSpeedoLive(s) { if (spOpen) renderGaugeFrame(s); }
+
+/* ============ 20 Hz GERÇEK OBD OKUMA + 60 FPS İBRE İNTERPOLASYONU ============ */
+var _fastObdTimer = null, _fastObdBusy = false, _lastFastObdSeq = -1;
+var _liveGaugeRaf = null, _liveGaugeLastMs = 0, _liveGaugeDirty = false;
+var _liveGaugeTarget = { rpm: 0, speed: 0, throttle: 0, mapKpa: 100, railBar: 0 };
+var _liveGaugeCur = { rpm: 0, speed: 0, throttle: 0, mapKpa: 100, railBar: 0 };
+var _lastDrawnGauge = { rpm: -1, speed: -1, throttle: -1, mapKpa: -1, railBar: -1 };
+
+function _shouldFastPollObd() {
+  return !document.hidden && !spDemoRunning && !engRevActive &&
+    (spOpen || curView === 'getz' || !!(engCfg && engCfg.enabled));
+}
+
+function syncLiveObdTarget(s, snap) {
+  if (!s) return;
+  const tRpm = Math.max(0, Number(s.rpm || 0));
+  const tSpd = Math.max(0, Number(s.speed || 0));
+  const tThr = Math.max(0, Math.min(100, Number(s.throttle || 0)));
+  const tMap = Math.max(0, Number(s.mapKpa || 100));
+  const tRail = Math.max(0, Number(s.railBar || 0));
+  if (tRpm !== _liveGaugeTarget.rpm || tSpd !== _liveGaugeTarget.speed ||
+      tThr !== _liveGaugeTarget.throttle || tMap !== _liveGaugeTarget.mapKpa ||
+      tRail !== _liveGaugeTarget.railBar) {
+    _liveGaugeTarget.rpm = tRpm;
+    _liveGaugeTarget.speed = tSpd;
+    _liveGaugeTarget.throttle = tThr;
+    _liveGaugeTarget.mapKpa = tMap;
+    _liveGaugeTarget.railBar = tRail;
+    _liveGaugeDirty = true;
+  }
+  if (snap) {
+    _liveGaugeCur.rpm = tRpm;
+    _liveGaugeCur.speed = tSpd;
+    _liveGaugeCur.throttle = tThr;
+    _liveGaugeCur.mapKpa = tMap;
+    _liveGaugeCur.railBar = tRail;
+    _liveGaugeDirty = true;
+  }
+}
+
+function updateGetzFastNumbers(d) {
+  if (curView !== 'getz' || !d) return;
+  if (d.obdStatus) setTxt('getzStat', `${d.obdStatus}${st.protocolName ? ' (' + st.protocolName + ')' : ''}`);
+  setTxt('gzSpd', `${d.speed || 0} km/s`);
+  setTxt('gzRpm', `${d.rpm || 0} RPM`);
+  setTxt('gzTemp', `${d.coolantTemp || 0} °C`);
+  setTxt('gzVolt', `${d.voltage || '0.0'} V`);
+  const mk = Number(d.mapKpa || 0);
+  setTxt('gzMap', `${mk} kPa${mk > 101 ? ` (+${((mk - 101) / 100).toFixed(2)} bar)` : ''}`);
+  setTxt('gzRail', `${d.railBar || 0} bar`);
+  setTxt('gzMaf', `${d.mafGs || '0.0'} g/s`);
+  setTxt('gzMil', d.milOn ? 'YANIK ⚠️' : 'Sönük ✓');
+}
+
+function stopLiveGaugeRaf() {
+  if (_liveGaugeRaf) { cancelAnimationFrame(_liveGaugeRaf); _liveGaugeRaf = null; }
+  _liveGaugeLastMs = 0;
+}
+
+function ensureLiveGaugeRaf() {
+  if (_liveGaugeRaf || !spOpen || spDemoRunning || engRevActive) return;
+  _liveGaugeLastMs = 0;
+  _liveGaugeRaf = requestAnimationFrame(liveGaugeRafStep);
+}
+
+function liveGaugeRafStep(now) {
+  if (!spOpen || spDemoRunning || engRevActive) {
+    _liveGaugeRaf = null;
+    _liveGaugeLastMs = 0;
+    return;
+  }
+  const dt = _liveGaugeLastMs ? Math.min(0.05, Math.max(0.004, (now - _liveGaugeLastMs) / 1000)) : 0.016;
+  _liveGaugeLastMs = now;
+
+  // Motor Sesi aktifken canlı OBD verisi yoksa motor test animasyonunu ezme
+  if (engCfg?.enabled && engCurRpm > 890 && Number(st.rpm || 0) < 250) {
+    _liveGaugeRaf = requestAnimationFrame(liveGaugeRafStep);
+    return;
+  }
+
+  const kRpm = 1 - Math.exp(-dt * 26);
+  const kSpd = 1 - Math.exp(-dt * 18);
+  const kAux = 1 - Math.exp(-dt * 18);
+
+  const stepVal = (cur, tgt, k, eps) => (Math.abs(tgt - cur) <= eps ? tgt : cur + (tgt - cur) * k);
+  _liveGaugeCur.rpm = stepVal(_liveGaugeCur.rpm, _liveGaugeTarget.rpm, kRpm, 1.0);
+  _liveGaugeCur.speed = stepVal(_liveGaugeCur.speed, _liveGaugeTarget.speed, kSpd, 0.05);
+  _liveGaugeCur.throttle = stepVal(_liveGaugeCur.throttle, _liveGaugeTarget.throttle, kAux, 0.3);
+  _liveGaugeCur.mapKpa = stepVal(_liveGaugeCur.mapKpa, _liveGaugeTarget.mapKpa, kAux, 0.4);
+  _liveGaugeCur.railBar = stepVal(_liveGaugeCur.railBar, _liveGaugeTarget.railBar, kAux, 0.8);
+
+  const rRpm = Math.round(_liveGaugeCur.rpm);
+  const rSpd = Math.round(_liveGaugeCur.speed);
+  const rThr = Math.round(_liveGaugeCur.throttle);
+  const rMap = Math.round(_liveGaugeCur.mapKpa);
+  const rRail = Math.round(_liveGaugeCur.railBar);
+
+  if (_liveGaugeDirty ||
+      rRpm !== _lastDrawnGauge.rpm ||
+      rSpd !== _lastDrawnGauge.speed ||
+      rThr !== _lastDrawnGauge.throttle ||
+      rMap !== _lastDrawnGauge.mapKpa ||
+      rRail !== _lastDrawnGauge.railBar) {
+    _liveGaugeDirty = false;
+    _lastDrawnGauge.rpm = rRpm;
+    _lastDrawnGauge.speed = rSpd;
+    _lastDrawnGauge.throttle = rThr;
+    _lastDrawnGauge.mapKpa = rMap;
+    _lastDrawnGauge.railBar = rRail;
+    renderGaugeFrame(Object.assign({}, st, {
+      rpm: rRpm, speed: rSpd, throttle: rThr, mapKpa: rMap, railBar: rRail
+    }));
+  }
+
+  _liveGaugeRaf = requestAnimationFrame(liveGaugeRafStep);
+}
+
+function ensureFastObdLoop() {
+  if (_fastObdTimer || _fastObdBusy) return;
+  if (!_shouldFastPollObd()) return;
+  fastObdTick();
+}
+
+async function fastObdTick() {
+  _fastObdTimer = null;
+  if (!_shouldFastPollObd()) return;
+  if (_fastObdBusy) return;
+  _fastObdBusy = true;
+  let nextDelay = 45;
+  try {
+    const res = await fetch('/api/obd/fast', { cache: 'no-store' });
+    if (res.ok) {
+      const d = await res.json();
+      if (d && typeof d === 'object') {
+        st.obdSeq = d.obdSeq;
+        st.ecuLive = !!d.ecuLive;
+        st.demoMode = !!d.demoMode;
+        if (d.obdStatus) st.obdStatus = d.obdStatus;
+        st.rpm = Number(d.rpm || 0);
+        st.speed = Number(d.speed || 0);
+        st.throttle = Number(d.throttle || 0);
+        st.coolantTemp = Number(d.coolantTemp || 0);
+        st.voltage = d.voltage != null ? d.voltage : st.voltage;
+        st.mapKpa = Number(d.mapKpa || 0);
+        st.mafGs = d.mafGs != null ? d.mafGs : st.mafGs;
+        st.railBar = Number(d.railBar || 0);
+        st.iatTemp = Number(d.iatTemp || 0);
+        st.milOn = !!d.milOn;
+
+        syncLiveObdTarget(st, false);
+        if (typeof d.obdSeq === 'number' && d.obdSeq !== _lastFastObdSeq) {
+          _lastFastObdSeq = d.obdSeq;
+          _liveGaugeDirty = true;
+        }
+        if (engCfg && engCfg.enabled && !spDemoRunning && !engRevActive && st.rpm >= 250) {
+          feedEngineSample(st);
+        }
+        if (curView === 'getz') updateGetzFastNumbers(d);
+        if (spOpen && !spDemoRunning && !engRevActive) ensureLiveGaugeRaf();
+      }
+    }
+  } catch (e) {
+    nextDelay = 250;
+  } finally {
+    _fastObdBusy = false;
+    if (_shouldFastPollObd()) {
+      _fastObdTimer = setTimeout(fastObdTick, nextDelay);
+    }
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    ensureFastObdLoop();
+    if (spOpen && !spDemoRunning && !engRevActive) ensureLiveGaugeRaf();
+  }
+});
+
+function updateSpeedoLive(s) {
+  syncLiveObdTarget(s, false);
+  if (spOpen && !spDemoRunning && !engRevActive) {
+    _liveGaugeDirty = true;
+    ensureLiveGaugeRaf();
+    ensureFastObdLoop();
+  }
+}
 var demoSim = {
   phase: 'idle', gear: 0, speed: 0, rpm: 850, throttle: 0, boost: 0.02,
   timer: 0, lastMs: 0, shiftFromRpm: 3900, shiftToRpm: 2100
@@ -3567,11 +3765,16 @@ function toggleGaugeDemo() {
   spDemoRunning = !spDemoRunning; const btn = document.getElementById('spTestGasBtn');
   if (btn) { btn.classList.toggle('active', spDemoRunning); btn.textContent = spDemoRunning ? '⏹ Durdur' : '▶ Test'; }
   if (spDemoRunning) {
+    stopLiveGaugeRaf();
     spDemoTick = 0;
     resetDemoSim();
     spDemoTimer = setInterval(() => { spDemoTick++; renderGaugeFrame(getDemoSample()); }, 33);
   } else {
-    clearInterval(spDemoTimer); spDemoTimer = null; renderGaugeFrame(st);
+    clearInterval(spDemoTimer); spDemoTimer = null;
+    syncLiveObdTarget(st, true);
+    renderGaugeFrame(st);
+    if (spOpen) ensureLiveGaugeRaf();
+    ensureFastObdLoop();
   }
   if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'speedo_demo', on: spDemoRunning });
 }
@@ -4182,6 +4385,10 @@ function stopRevTest() {
   engRevActive = false;
   document.getElementById('engRevBtn')?.classList.remove('revving');
   if (wasRev && _isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'eng_rev', active: false });
+  if (wasRev) {
+    if (spOpen) ensureLiveGaugeRaf();
+    ensureFastObdLoop();
+  }
 }
 
 function makeDriveCurve(k) {
@@ -4325,6 +4532,7 @@ function startEngineAudio(rebuild) {
     if (!AC) { toast('Bu cihaz Web Audio desteklemiyor'); return; }
     if (!engCtx) engCtx = new AC();
     if (engCtx.state === 'suspended') engCtx.resume().catch(() => {});
+    ensureFastObdLoop();
     if (engNodes && !rebuild) return;
 
     if (engCfg.profile && engCfg.profile.startsWith('real:')) {
@@ -4394,6 +4602,7 @@ function feedEngineSample(s) {
 
 function engineLoop() {
   if (!engCfg.enabled || !engNodes || !engCtx) { engRaf = null; engLastFrameMs = 0; return; }
+  if (engCtx.state === 'suspended') { engCtx.resume().catch(() => {}); }
   const now = performance.now();
   const dt = engLastFrameMs ? Math.min(0.05, Math.max(0.004, (now - engLastFrameMs) / 1000)) : 0.016;
   engLastFrameMs = now;
@@ -4436,8 +4645,9 @@ function engineLoop() {
     }
   }
 
-  const rpmSmooth = 1 - Math.exp(-dt * 8.5);
-  const thrSmooth = 1 - Math.exp(-dt * 9.5);
+  const liveObdTracking = !engRevActive && !spDemoRunning && Number(st.rpm || 0) >= 250;
+  const rpmSmooth = 1 - Math.exp(-dt * (liveObdTracking ? 22 : 8.5));
+  const thrSmooth = 1 - Math.exp(-dt * (liveObdTracking ? 20 : 9.5));
   engCurRpm += (engTargetRpm - engCurRpm) * rpmSmooth;
   engCurThr += (engTargetThr - engCurThr) * thrSmooth;
   const rpmN = Math.min(1, Math.max(0, (engCurRpm - 800) / 4400));

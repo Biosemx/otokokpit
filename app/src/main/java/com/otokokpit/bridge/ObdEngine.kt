@@ -45,6 +45,9 @@ class ObdEngine(
     @Volatile var adapterId = ""
     @Volatile var diagBusy = false
     @Volatile var diagMessage = "Hazır"
+    @Volatile var obdSeq = 0L
+    @Volatile var ecuLive = false
+    @Volatile var lastEcuOkMs = 0L
     @Volatile var dtcList: List<DtcItem> = emptyList()
     @Volatile var healthReportJson: JSONObject = JSONObject()
 
@@ -99,6 +102,9 @@ class ObdEngine(
                     healthReportJson = if (healthReportJson.optBoolean("isDemo", false)) JSONObject() else JSONObject(healthReportJson.toString())
                 )
                 demoMode = true
+                ecuLive = false
+                lastEcuOkMs = 0L
+                obdSeq++
                 dtcList = emptyList()
                 milOn = false
                 healthReportJson = JSONObject()
@@ -126,6 +132,8 @@ class ObdEngine(
                     diagMessage = if (snap.diagMessage.contains("Demo", true)) "Hazır" else snap.diagMessage
                     dtcList = snap.dtcList
                     healthReportJson = if (snap.healthReportJson.optBoolean("isDemo", false)) JSONObject() else snap.healthReportJson
+                    ecuLive = !statusText.contains("Demo", true) && statusText.startsWith("Bağlı", true)
+                    lastEcuOkMs = if (ecuLive) System.currentTimeMillis() else 0L
                 } else {
                     statusText = "Bağlanıyor..."
                     coolantTemp = 0; speed = 0; rpm = 0; throttle = 0; voltage = 0.0
@@ -134,7 +142,10 @@ class ObdEngine(
                     diagMessage = "Hazır"
                     dtcList = emptyList()
                     healthReportJson = JSONObject()
+                    ecuLive = false
+                    lastEcuOkMs = 0L
                 }
+                obdSeq++
             }
         }
     }
@@ -205,6 +216,9 @@ class ObdEngine(
                             adapterId = "Vgate iCar Pro 2S (Demo)"
                             protocolName = "ISO 14230-4 KWP2000 (Demo)"
                             statusText = "Demo Modu Aktif"
+                            ecuLive = true
+                            lastEcuOkMs = System.currentTimeMillis()
+                            obdSeq++
                             true
                         }
                     }
@@ -251,6 +265,7 @@ class ObdEngine(
                 }
 
                 try {
+                    ecuLive = false
                     statusText = "Vgate Pro 2S'e bağlanılıyor..."
                     val device = adapter.getRemoteDevice(mac)
                     try { adapter.cancelDiscovery() } catch (_: Exception) {}
@@ -259,75 +274,245 @@ class ObdEngine(
 
                     val out = sock.outputStream
                     val inp = sock.inputStream
+                    val devLabel = device.name ?: "Vgate Pro 2S"
 
-                    // Vgate iCar Pro 2S / ELM327 v2.3 + Hyundai Getz KWP2000 kararlı başlatma dizisi
-                    val ati = sendAtRaw(out, inp, "ATZ", 1500).replace("\r", " ").replace("\n", " ").trim()
-                    sendAt(out, inp, "ATE0", 600)
-                    sendAt(out, inp, "ATL0", 600)
-                    sendAt(out, inp, "ATS0", 600)
-                    sendAt(out, inp, "ATH0", 600)
-                    sendAt(out, inp, "ATAL", 600)
-                    sendAt(out, inp, "ATAT1", 600)
-                    sendAt(out, inp, "ATST64", 600)
-                    val idStr = sendAtRaw(out, inp, "ATI", 700).replace("\r", " ").replace("\n", " ").trim()
-                    adapterId = idStr.ifBlank { ati.ifBlank { device.name ?: "Vgate Pro 2S" } }
-                    sendAt(out, inp, "ATSP0", 1400)
-                    // Protokolü hemen kilitlemek için 0100 ısıtma
-                    sendAt(out, inp, "0100", 2400)
-                    val dp = sendAtRaw(out, inp, "ATDP", 900).replace("\r", " ").replace("\n", " ").trim()
-                    if (dp.isNotEmpty() && !dp.contains("ERROR", true)) protocolName = dp
+                    // Vgate iCar Pro 2S / ELM327 v2.3 + Hyundai Getz 1.5 CRDi (KWP2000 Fast Init) hızlı başlatma dizisi
+                    val ati = sendAtRaw(out, inp, "ATZ", 1400).replace("\r", " ").replace("\n", " ").trim()
+                    sendAt(out, inp, "ATE0", 500)
+                    sendAt(out, inp, "ATL0", 500)
+                    sendAt(out, inp, "ATS0", 500)
+                    sendAt(out, inp, "ATH0", 500)
+                    sendAt(out, inp, "ATAL", 500)
+                    sendAt(out, inp, "ATAT2", 500)
+                    sendAt(out, inp, "ATST32", 500)
+                    val idStr = sendAtRaw(out, inp, "ATI", 600).replace("\r", " ").replace("\n", " ").trim()
+                    adapterId = idStr.ifBlank { ati.ifBlank { devLabel } }
 
-                    statusText = "Bağlı (${device.name ?: "Vgate Pro 2S"})"
+                    // Voltaj doğrudan adaptörden gelir (kontak kapalıyken bile okunabilir)
+                    Regex("(\\d+\\.\\d+|\\d+)").find(sendAt(out, inp, "ATRV", 500))?.value?.toDoubleOrNull()?.let { voltage = it }
+
+                    var locked = false
+                    var fastSuffix = ""
+                    var atstTight = false
+                    var supportedPids: Set<Int> = emptySet()
+                    val pidMissCounts = HashMap<Int, Int>()
+                    val disabledPids = HashSet<Int>()
+
+                    fun isPidAllowed(pid: Int): Boolean {
+                        if (pid == 0x0C || pid == 0x0D) return true
+                        if (pid in disabledPids) return false
+                        return supportedPids.isEmpty() || pid in supportedPids
+                    }
+
+                    fun notePidResponse(pid: Int, raw: String, ok: Boolean) {
+                        if (ok) {
+                            pidMissCounts.remove(pid)
+                            return
+                        }
+                        if (raw.contains("NODATA", true) || raw.contains("?", true)) {
+                            val c = (pidMissCounts[pid] ?: 0) + 1
+                            pidMissCounts[pid] = c
+                            if (c >= 2 && pid != 0x0C && pid != 0x0D) {
+                                disabledPids.add(pid)
+                            }
+                        }
+                    }
+
+                    fun lockAndTune(): Boolean {
+                        ecuLive = false
+                        statusText = "Vgate bağlı • ECU bekleniyor..."
+                        val ok = probeAndLockEcu(out, inp)
+                        if (!ok) {
+                            Regex("(\\d+\\.\\d+|\\d+)").find(sendAt(out, inp, "ATRV", 450))?.value?.toDoubleOrNull()?.let { voltage = it }
+                            return false
+                        }
+                        val dp = sendAtRaw(out, inp, "ATDP", 650).replace("\r", " ").replace("\n", " ").trim()
+                        if (dp.isNotEmpty() && !dp.contains("ERROR", true)) protocolName = dp
+
+                        // Desteklenen PID bit maskesi (0100 + gerekiyorsa 0120): desteklenmeyen PID'leri hiç sorgulamayarak zaman aşımını sıfırla
+                        supportedPids = readSupportedPids(out, inp)
+                        pidMissCounts.clear()
+                        disabledPids.clear()
+
+                        // ELM327/Vgate tek-satır hız eki ('1'): destekliyorsa 010C1 ile ~2x daha hızlı yanıt
+                        val probeFast = sendAt(out, inp, "010C1", 550)
+                        val parsedFast = parseHexBytes(probeFast, "410C", 2)
+                        if (parsedFast != null && !probeFast.contains("?")) {
+                            fastSuffix = "1"
+                            rpm = ((parsedFast[0] * 256) + parsedFast[1]) / 4
+                            ecuLive = true
+                            lastEcuOkMs = System.currentTimeMillis()
+                            obdSeq++
+                            statusText = "Bağlı ($devLabel)"
+                        } else {
+                            fastSuffix = ""
+                        }
+
+                        // Hızlı yanıt için ST zaman aşımını daralt (ATAT2 aktif)
+                        sendAt(out, inp, "ATST19", 400)
+                        atstTight = true
+                        return true
+                    }
 
                     var tick = 0
+                    var slowIdx = 0
+                    var consecutiveMiss = 0
+                    var lockAttempt = 0
+                    val slowPids = intArrayOf(0x11, 0x0B, 0x10, 0x23, 0x05, 0x0F, 0x01, -1) // -1 = ATRV
+
                     while (alive.get() && !demoMode && sock.isConnected) {
                         val req = pendingDiagCmd.getAndSet(null)
                         if (req != null) {
+                            if (!locked) {
+                                locked = lockAndTune()
+                            }
                             runRealDiag(out, inp, req)
+                            consecutiveMiss = 0
+                            continue
                         }
 
-                        val rRpm = sendAt(out, inp, "010C", 850)
-                        parseHexBytes(rRpm, "410C", 2)?.let { rpm = ((it[0] * 256) + it[1]) / 4 }
+                        if (!locked) {
+                            lockAttempt++
+                            locked = lockAndTune()
+                            if (!locked) {
+                                try { Thread.sleep(if (lockAttempt < 3) 400 else 1000) } catch (_: InterruptedException) { break }
+                                continue
+                            }
+                            lockAttempt = 0
+                            consecutiveMiss = 0
+                        }
 
-                        val rSpd = sendAt(out, inp, "010D", 850)
-                        parseHexBytes(rSpd, "410D", 1)?.let { speed = it[0] }
+                        val rpmTimeout = if (fastSuffix.isNotEmpty()) 420L else 650L
+                        val fastTimeout = if (fastSuffix.isNotEmpty()) 380L else 550L
 
-                        val rTmp = sendAt(out, inp, "0105", 850)
-                        parseHexBytes(rTmp, "4105", 1)?.let { coolantTemp = it[0] - 40 }
-
-                        val rThr = sendAt(out, inp, "0111", 850)
-                        parseHexBytes(rThr, "4111", 1)?.let { throttle = (it[0] * 100) / 255 }
-
-                        val rVolt = sendAt(out, inp, "ATRV", 850)
-                        Regex("(\\d+\\.\\d+|\\d+)").find(rVolt)?.value?.toDoubleOrNull()?.let { voltage = it }
+                        // 1) Her döngüde öncelikli RPM (010C)
+                        val rRpm = sendAt(out, inp, "010C$fastSuffix", rpmTimeout)
+                        val pRpm = parseHexBytes(rRpm, "410C", 2)
+                        if (pRpm != null) {
+                            rpm = ((pRpm[0] * 256) + pRpm[1]) / 4
+                            ecuLive = true
+                            lastEcuOkMs = System.currentTimeMillis()
+                            obdSeq++
+                            consecutiveMiss = 0
+                            if (!statusText.startsWith("Bağlı", true)) {
+                                statusText = "Bağlı ($devLabel)"
+                            }
+                        } else {
+                            consecutiveMiss++
+                            if (consecutiveMiss == 6 && (atstTight || fastSuffix.isNotEmpty())) {
+                                // Bazı KWP2000 ECU'ları sıkı ATST19 veya '1' ekinde yanıt kaçırabilir; otomatik gevşet
+                                if (atstTight) { sendAt(out, inp, "ATST32", 400); atstTight = false }
+                                fastSuffix = ""
+                            } else if (consecutiveMiss >= 14) {
+                                ecuLive = false
+                                obdSeq++
+                                statusText = "Vgate bağlı • ECU bekleniyor..."
+                                locked = false
+                                consecutiveMiss = 0
+                                continue
+                            }
+                        }
 
                         tick++
-                        if (tick % 3 == 0) {
-                            readVgtSensors(out, inp)
+
+                        // 2) Her 2. döngüde Hız (010D)
+                        if (tick % 2 == 0) {
+                            val rSpd = sendAt(out, inp, "010D$fastSuffix", fastTimeout)
+                            parseHexBytes(rSpd, "410D", 1)?.let {
+                                speed = it[0]
+                                obdSeq++
+                            }
                         }
 
-                        onAlertCheck()
-                        Thread.sleep(250)
+                        // 3) Her 5. döngüde yalnızca 1 yavaş sensör (round-robin)
+                        if (tick % 5 == 0) {
+                            var tries = 0
+                            while (tries < slowPids.size) {
+                                val pid = slowPids[slowIdx % slowPids.size]
+                                slowIdx++
+                                tries++
+                                if (pid == -1) {
+                                    Regex("(\\d+\\.\\d+|\\d+)").find(sendAt(out, inp, "ATRV", 350))?.value?.toDoubleOrNull()?.let { voltage = it }
+                                    break
+                                }
+                                if (!isPidAllowed(pid)) continue
+                                val hex = "%02X".format(Locale.US, pid)
+                                val raw = sendAt(out, inp, "01$hex$fastSuffix", fastTimeout)
+                                val ok = when (pid) {
+                                    0x11 -> parseHexBytes(raw, "4111", 1)?.also { throttle = (it[0] * 100) / 255; obdSeq++ } != null
+                                    0x0B -> parseHexBytes(raw, "410B", 1)?.also { mapKpa = it[0] } != null
+                                    0x10 -> parseHexBytes(raw, "4110", 2)?.also { mafGs = ((it[0] * 256) + it[1]) / 100.0 } != null
+                                    0x23 -> parseHexBytes(raw, "4123", 2)?.also { railBar = ((it[0] * 256) + it[1]) / 10 } != null
+                                    0x05 -> parseHexBytes(raw, "4105", 1)?.also { coolantTemp = it[0] - 40 } != null
+                                    0x0F -> parseHexBytes(raw, "410F", 1)?.also { iatTemp = it[0] - 40 } != null
+                                    0x01 -> parseHexBytes(raw, "4101", 4)?.also { milOn = (it[0] and 0x80) != 0 } != null
+                                    else -> false
+                                }
+                                notePidResponse(pid, raw, ok)
+                                break
+                            }
+                        }
+
+                        if (tick % 8 == 0) onAlertCheck()
+                        try { Thread.sleep(5) } catch (_: InterruptedException) { break }
                     }
                 } catch (_: InterruptedException) {
                     break
                 } catch (_: Exception) {
                     if (!alive.get()) break
+                    ecuLive = false
+                    obdSeq++
                     statusText = "Vgate bekleniyor..."
                     if (pendingDiagCmd.get() != null) {
                         pendingDiagCmd.set(null)
                         finishDiagError("Vgate Pro 2S bağlantısı kurulamadı")
                     }
                     stop()
-                    try { Thread.sleep(4000) } catch (_: InterruptedException) { break }
+                    try { Thread.sleep(3000) } catch (_: InterruptedException) { break }
                 }
             }
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             } finally {
+                ecuLive = false
                 stop()
             }
         }
+    }
+
+    private fun probeAndLockEcu(out: OutputStream, inp: InputStream): Boolean {
+        val protocols = arrayOf("ATSP0", "ATSP5", "ATSP4", "ATSP3", "ATSP6")
+        for (proto in protocols) {
+            if (demoMode) return false
+            sendAt(out, inp, proto, 700)
+            val t0100 = if (proto == "ATSP0") 2600L else 1800L
+            val r00 = sendAt(out, inp, "0100", t0100)
+            if (r00.contains("4100")) return true
+            val r0c = sendAt(out, inp, "010C", 1400L)
+            if (r0c.contains("410C")) return true
+        }
+        return false
+    }
+
+    private fun readSupportedPids(out: OutputStream, inp: InputStream): Set<Int> {
+        val set = HashSet<Int>()
+        val r00 = sendAt(out, inp, "0100", 1400)
+        val b00 = parseHexBytes(r00, "4100", 4) ?: return set
+        val mask00 = ((b00[0].toLong() shl 24) or (b00[1].toLong() shl 16) or (b00[2].toLong() shl 8) or b00[3].toLong()) and 0xFFFFFFFFL
+        for (p in 1..32) {
+            if (((mask00 ushr (32 - p)) and 1L) != 0L) set.add(p)
+        }
+        if (0x20 in set) {
+            val r20 = sendAt(out, inp, "0120", 1100)
+            val b20 = parseHexBytes(r20, "4120", 4)
+            if (b20 != null) {
+                val mask20 = ((b20[0].toLong() shl 24) or (b20[1].toLong() shl 16) or (b20[2].toLong() shl 8) or b20[3].toLong()) and 0xFFFFFFFFL
+                for (i in 1..32) {
+                    if (((mask20 ushr (32 - i)) and 1L) != 0L) set.add(0x20 + i)
+                }
+            }
+        }
+        return set
     }
 
     private fun finishDiagError(msg: String) {
@@ -618,20 +803,37 @@ class ObdEngine(
         sendAtRaw(out, inp, cmd, timeoutMs).replace("\\s+".toRegex(), "").uppercase(Locale.US)
 
     private fun sendAtRaw(out: OutputStream, inp: InputStream, cmd: String, timeoutMs: Long): String {
-        while (inp.available() > 0) inp.read()
+        val drainBuf = ByteArray(128)
+        while (inp.available() > 0) {
+            val n = inp.read(drainBuf, 0, inp.available().coerceAtMost(drainBuf.size))
+            if (n <= 0) break
+        }
         out.write((cmd + "\r").toByteArray(Charsets.US_ASCII))
         out.flush()
-        val sb = StringBuilder()
+        val sb = StringBuilder(64)
+        val buf = ByteArray(128)
         val deadline = System.currentTimeMillis() + timeoutMs
+        var timedOut = true
         while (System.currentTimeMillis() < deadline) {
-            if (inp.available() > 0) {
-                val b = inp.read()
-                if (b == -1) break
-                val ch = b.toChar()
-                if (ch == '>') break
-                sb.append(ch)
+            val avail = inp.available()
+            if (avail > 0) {
+                val n = inp.read(buf, 0, avail.coerceAtMost(buf.size))
+                if (n <= 0) break
+                var gotPrompt = false
+                for (i in 0 until n) {
+                    val ch = (buf[i].toInt() and 0xFF).toChar()
+                    if (ch == '>') { gotPrompt = true; break }
+                    sb.append(ch)
+                }
+                if (gotPrompt) { timedOut = false; break }
             } else {
-                Thread.sleep(15)
+                try { Thread.sleep(2) } catch (e: InterruptedException) { throw e }
+            }
+        }
+        if (timedOut) {
+            while (inp.available() > 0) {
+                val n = inp.read(drainBuf, 0, inp.available().coerceAtMost(drainBuf.size))
+                if (n <= 0) break
             }
         }
         return sb.toString()

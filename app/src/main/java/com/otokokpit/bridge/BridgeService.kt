@@ -1072,6 +1072,7 @@ class BridgeService : Service() {
     private fun handleHttp(socket: java.net.Socket) {
         socket.use { s ->
             try {
+                s.tcpNoDelay = true
                 s.soTimeout = 25000
                 val parsed = readRequest(s.getInputStream()) ?: return
                 val (reqLine, headers, bodyStr) = parsed
@@ -1122,6 +1123,26 @@ class BridgeService : Service() {
                     "/settings.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("settings.js").readBytes())
                     "/app.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("app.js").readBytes())
                     "/tod-logo.png" -> writeResponse(out, "200 OK", "image/png", assets.open("tod-logo.png").readBytes())
+                    "/api/obd/fast" -> {
+                        val fast = JSONObject().apply {
+                            put("obdSeq", obd.obdSeq)
+                            put("ecuLive", obd.ecuLive)
+                            put("demoMode", obd.demoMode)
+                            put("obdStatus", obd.statusText)
+                            put("rpm", obd.rpm)
+                            put("speed", obd.speed)
+                            put("throttle", obd.throttle)
+                            put("coolantTemp", obd.coolantTemp)
+                            put("voltage", "%.1f".format(Locale.US, obd.voltage))
+                            put("mapKpa", obd.mapKpa)
+                            put("mafGs", "%.1f".format(Locale.US, obd.mafGs))
+                            put("railBar", obd.railBar)
+                            put("iatTemp", obd.iatTemp)
+                            put("milOn", obd.milOn)
+                            put("ts", obd.lastEcuOkMs)
+                        }
+                        writeJson(out, fast)
+                    }
                     "/api/state" -> {
                         val client = query["client"] ?: "aa"
                         val sinceSeq = query["since"]?.toLongOrNull() ?: -1L
@@ -1591,7 +1612,7 @@ class BridgeService : Service() {
         }
 
         return JSONObject().apply {
-            put("obdStatus", obd.statusText); put("demoMode", obd.demoMode); put("speed", obd.speed); put("rpm", obd.rpm)
+            put("obdStatus", obd.statusText); put("obdSeq", obd.obdSeq); put("ecuLive", obd.ecuLive); put("demoMode", obd.demoMode); put("speed", obd.speed); put("rpm", obd.rpm)
             put("coolantTemp", obd.coolantTemp); put("throttle", obd.throttle); put("voltage", "%.1f".format(Locale.US, obd.voltage))
             put("mapKpa", obd.mapKpa); put("mafGs", "%.1f".format(Locale.US, obd.mafGs)); put("railBar", obd.railBar); put("iatTemp", obd.iatTemp)
             put("milOn", obd.milOn); put("protocolName", obd.protocolName); put("adapterId", obd.adapterId); put("diagBusy", obd.diagBusy); put("diagMessage", obd.diagMessage); put("dtcs", dtcsArr)
