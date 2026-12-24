@@ -186,6 +186,7 @@ class ObdEngine(
     fun start(pool: ExecutorService, alive: AtomicBoolean) {
         pool.execute {
             var demoTick = 0
+            try {
             while (alive.get()) {
                 val diag = pendingDiagCmd.getAndSet(null)
                 if (demoMode) {
@@ -308,15 +309,23 @@ class ObdEngine(
                         onAlertCheck()
                         Thread.sleep(250)
                     }
+                } catch (_: InterruptedException) {
+                    break
                 } catch (_: Exception) {
+                    if (!alive.get()) break
                     statusText = "Vgate bekleniyor..."
                     if (pendingDiagCmd.get() != null) {
                         pendingDiagCmd.set(null)
                         finishDiagError("Vgate Pro 2S bağlantısı kurulamadı")
                     }
                     stop()
-                    Thread.sleep(4000)
+                    try { Thread.sleep(4000) } catch (_: InterruptedException) { break }
                 }
+            }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                stop()
             }
         }
     }
