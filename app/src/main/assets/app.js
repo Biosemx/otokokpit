@@ -460,21 +460,21 @@ function updateSyncPillUi(s) {
     dotEl.classList.toggle('online', meta.cls === 'online');
     dotEl.classList.toggle('paused', meta.cls === 'paused');
   }
-  const dotAa = document.getElementById('dotAa');
-  if (dotAa) {
-    dotAa.classList.toggle('on', meta.cls === 'online');
-    dotAa.classList.toggle('warn', meta.cls === 'paused');
-    dotAa.classList.remove('demo');
-  }
-  const dotObd = document.getElementById('dotObd');
-  if (dotObd) {
+  const connDot = document.getElementById('connDot');
+  if (connDot) {
     const obdTxt = String(cur.obdStatus || '').toLowerCase();
     const isDemo = obdTxt.includes('demo');
-    const isOn = !isDemo && (obdTxt.includes('bağlı') || obdTxt.includes('bagli') || Number(cur.rpm || 0) >= 250);
-    const isWait = !isDemo && !isOn && (obdTxt.includes('bağlanılıyor') || obdTxt.includes('baglaniliyor'));
-    dotObd.classList.toggle('on', isOn);
-    dotObd.classList.toggle('demo', isDemo);
-    dotObd.classList.toggle('warn', isWait);
+    const isObdOn = !isDemo && (obdTxt.includes('bağlı') || obdTxt.includes('bagli') || Number(cur.rpm || 0) >= 250);
+    const isObdWait = !isDemo && !isObdOn && (obdTxt.includes('bağlanılıyor') || obdTxt.includes('baglaniliyor'));
+    const isAaOn = meta.cls === 'online';
+    const isAaWarn = meta.cls === 'paused';
+    const warn = isObdWait || isAaWarn;
+    const on = !warn && (isObdOn || isAaOn);
+    const demo = !warn && !on && isDemo;
+    connDot.classList.toggle('warn', warn);
+    connDot.classList.toggle('on', on);
+    connDot.classList.toggle('demo', demo);
+    connDot.title = warn ? 'Bağlanılıyor...' : on ? 'Bağlı' : demo ? 'Demo Modu' : 'Bekleniyor';
   }
 }
 

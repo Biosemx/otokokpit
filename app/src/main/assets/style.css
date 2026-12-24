@@ -178,8 +178,8 @@ body.in-tv-view #leftDock { display:none !important; }
 .w-chip b { color:var(--text); font-weight:800; }
 
 .hdr-right { display:flex; align-items:center; gap:7px; flex-shrink:0; }
-.hdr-conn-dots { display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; margin-right:2px; flex-shrink:0; }
-.conn-dot { width:7px; height:7px; border-radius:50%; background:rgba(148,163,184,0.34); box-shadow:none; transition:background 0.25s ease,box-shadow 0.25s ease; }
+.hdr-conn-dots { display:inline-flex; align-items:center; justify-content:center; margin-right:2px; flex-shrink:0; }
+.conn-dot { width:8px; height:8px; border-radius:50%; background:rgba(148,163,184,0.34); box-shadow:none; transition:background 0.25s ease,box-shadow 0.25s ease; }
 .conn-dot.on { background:#10B981; box-shadow:0 0 7px rgba(16,185,129,0.75); }
 .conn-dot.demo { background:#38BDF8; box-shadow:0 0 7px rgba(56,189,248,0.75); }
 .conn-dot.warn { background:#F59E0B; box-shadow:0 0 7px rgba(245,158,11,0.70); animation:pulseMic 1.2s infinite; }
