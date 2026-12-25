@@ -548,26 +548,32 @@ class ObdEngine(
     }
 
     private fun probeAndLockEcu(out: OutputStream, inp: InputStream, alive: AtomicBoolean): Pair<Boolean, String> {
-        // 2006 Hyundai Getz 1.5 CRDi VGT (D4FA / Bosch EDC16C39): once KWP2000 Fast/5-baud ve ISO 9141-2
-        val attempts = listOf(
-            Triple("ATSP5", 4500L, "SP5"), // ISO 14230-4 KWP2000 Fast Init (10.4 kbaud)
-            Triple("ATSP4", 6500L, "SP4"), // ISO 14230-4 KWP2000 5-baud Init (10.4 kbaud)
+        // 2006 Hyundai Getz 1.5 CRDi VGT: Car Scanner ile dogrulanan protokol ISO 9141-2 (5 baud init, 10.4 kbaud) -> ATSP3
+        val baseAttempts = listOf(
             Triple("ATSP3", 6500L, "SP3"), // ISO 9141-2 5-baud Init (10.4 kbaud)
+            Triple("ATSP4", 6500L, "SP4"), // ISO 14230-4 KWP2000 5-baud Init (10.4 kbaud)
+            Triple("ATSP5", 4500L, "SP5"), // ISO 14230-4 KWP2000 Fast Init (10.4 kbaud)
             Triple("ATSP0", 9000L, "SP0"), // Otomatik arama
             Triple("ATSP6", 3500L, "SP6")  // ISO 15765-4 CAN 11-bit 500 kbaud
         )
+        val savedProto = prefs.getString("obd_last_proto", "")?.uppercase(Locale.US) ?: ""
+        val attempts = if (savedProto.isNotEmpty()) {
+            val saved = baseAttempts.firstOrNull { it.first == savedProto }
+            if (saved != null) listOf(saved) + baseAttempts.filter { it.first != savedProto } else baseAttempts
+        } else baseAttempts
         val notes = ArrayList<String>(attempts.size + 2)
 
         for ((proto, t0100, label) in attempts) {
             if (demoMode || !alive.get()) return false to ""
             sendAt(out, inp, "ATPC", 500)
-            // ISO 14230-2 KWP2000 Fast Init icin en az 300ms bosluk (Tidle)
-            try { Thread.sleep(350) } catch (e: InterruptedException) { throw e }
+            // ISO 9141-2 / ISO 14230-2 icin Tidle bekleme suresi
+            try { Thread.sleep(if (proto == "ATSP3" || proto == "ATSP4") 450 else 350) } catch (e: InterruptedException) { throw e }
             sendAt(out, inp, proto, 700)
 
             val r00 = sendAtRawTimed(out, inp, "0100", t0100)
             val c00 = r00.raw.replace("\\s+".toRegex(), "").uppercase(Locale.US)
             if (c00.contains("4100")) {
+                if (proto != "ATSP0") prefs.edit().putString("obd_last_proto", proto).apply()
                 return true to "$label:OK"
             }
             val note00 = compactProbeReply(r00)
@@ -584,6 +590,7 @@ class ObdEngine(
                 val r0c = sendAtRawTimed(out, inp, "010C", 2500L)
                 val c0c = r0c.raw.replace("\\s+".toRegex(), "").uppercase(Locale.US)
                 if (c0c.contains("410C")) {
+                    if (proto != "ATSP0") prefs.edit().putString("obd_last_proto", proto).apply()
                     return true to "$label:010C_OK"
                 }
                 if (r0c.timedOut) abortPendingSearch(out, inp)
