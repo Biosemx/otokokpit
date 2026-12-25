@@ -529,7 +529,8 @@ class BridgeService : Service() {
             onDiagComplete = { type, summary ->
                 diagLogger.write("OBD_SONUÇ", "$type: $summary")
                 syncStats(); mwv.onObdDiagComplete(type, summary); notifyCarUiChanged()
-            }
+            },
+            onLog = { msg -> diagLogger.write("OBD_PROBE", msg) }
         )
         mwv = MediaWeatherVoice(
             context = this, mainHandler = mainHandler, pool = pool,

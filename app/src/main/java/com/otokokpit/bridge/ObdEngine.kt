@@ -22,7 +22,8 @@ class ObdEngine(
     private val context: Context,
     private val prefs: SharedPreferences,
     private val onAlertCheck: () -> Unit,
-    private val onDiagComplete: (String, String) -> Unit
+    private val onDiagComplete: (String, String) -> Unit,
+    private val onLog: (String) -> Unit = {}
 ) {
     data class DtcItem(val code: String, val desc: String, val pending: Boolean, val permanent: Boolean = false)
     data class DiagRequest(val cmd: String, val fromVoice: Boolean, val codes: List<String> = emptyList())
@@ -276,24 +277,22 @@ class ObdEngine(
                     val inp = sock.inputStream
                     val devLabel = device.name ?: "Vgate Pro 2S"
 
-                    // Vgate iCar Pro 2S / ELM327 v2.3 + Hyundai Getz 1.5 CRDi (KWP2000 Fast Init) hızlı başlatma dizisi
-                    val ati = sendAtRaw(out, inp, "ATZ", 1400).replace("\r", " ").replace("\n", " ").trim()
-                    sendAt(out, inp, "ATE0", 500)
-                    sendAt(out, inp, "ATL0", 500)
-                    sendAt(out, inp, "ATS0", 500)
-                    sendAt(out, inp, "ATH0", 500)
-                    sendAt(out, inp, "ATAL", 500)
-                    sendAt(out, inp, "ATAT2", 500)
-                    sendAt(out, inp, "ATST32", 500)
-                    val idStr = sendAtRaw(out, inp, "ATI", 600).replace("\r", " ").replace("\n", " ").trim()
+                    // Vgate iCar Pro 2S / ELM327 v2.3 — once guvenli (agresif olmayan) baslatma dizisi
+                    // NOT: ATAT2 ve dar ATST yalnizca ECU kilitlendikten sonra (ve CAN ise) acilir.
+                    val ati = sendAtRaw(out, inp, "ATZ", 1800).replace("\r", " ").replace("\n", " ").trim()
+                    try { Thread.sleep(150) } catch (e: InterruptedException) { throw e }
+                    applySafeInitConfig(out, inp)
+                    val idStr = sendAtRaw(out, inp, "ATI", 700).replace("\r", " ").replace("\n", " ").trim()
                     adapterId = idStr.ifBlank { ati.ifBlank { devLabel } }
 
                     // Voltaj doğrudan adaptörden gelir (kontak kapalıyken bile okunabilir)
-                    Regex("(\\d+\\.\\d+|\\d+)").find(sendAt(out, inp, "ATRV", 500))?.value?.toDoubleOrNull()?.let { voltage = it }
+                    Regex("(\\d+\\.\\d+|\\d+)").find(sendAt(out, inp, "ATRV", 550))?.value?.toDoubleOrNull()?.let { voltage = it }
+                    onLog("Adapter=$adapterId V=$voltage")
 
                     var locked = false
                     var fastSuffix = ""
                     var atstTight = false
+                    var lastProbeSummary = ""
                     var supportedPids: Set<Int> = emptySet()
                     val pidMissCounts = HashMap<Int, Int>()
                     val disabledPids = HashSet<Int>()
@@ -321,23 +320,33 @@ class ObdEngine(
                     fun lockAndTune(): Boolean {
                         ecuLive = false
                         statusText = "Vgate bağlı • ECU bekleniyor..."
-                        val ok = probeAndLockEcu(out, inp)
+                        applySafeInitConfig(out, inp)
+                        val (ok, summary) = probeAndLockEcu(out, inp, alive)
+                        lastProbeSummary = summary
                         if (!ok) {
-                            Regex("(\\d+\\.\\d+|\\d+)").find(sendAt(out, inp, "ATRV", 450))?.value?.toDoubleOrNull()?.let { voltage = it }
+                            Regex("(\\d+\\.\\d+|\\d+)").find(sendAt(out, inp, "ATRV", 500))?.value?.toDoubleOrNull()?.let { voltage = it }
+                            if (summary.isNotEmpty() && !diagBusy) {
+                                diagMessage = "ECU yanıt vermedi: $summary"
+                            }
                             return false
                         }
-                        val dp = sendAtRaw(out, inp, "ATDP", 650).replace("\r", " ").replace("\n", " ").trim()
+                        val dp = sendAtRaw(out, inp, "ATDP", 700).replace("\r", " ").replace("\n", " ").trim()
                         if (dp.isNotEmpty() && !dp.contains("ERROR", true)) protocolName = dp
+                        val isCan = protocolName.contains("CAN", true) || protocolName.contains("15765", true)
+                        onLog("LOCKED proto=$protocolName ($summary) isCan=$isCan")
+                        if (!diagBusy && diagMessage.startsWith("ECU ")) {
+                            diagMessage = "Hazır"
+                        }
 
                         // Desteklenen PID bit maskesi (0100 + gerekiyorsa 0120): desteklenmeyen PID'leri hiç sorgulamayarak zaman aşımını sıfırla
                         supportedPids = readSupportedPids(out, inp)
                         pidMissCounts.clear()
                         disabledPids.clear()
 
-                        // ELM327/Vgate tek-satır hız eki ('1'): destekliyorsa 010C1 ile ~2x daha hızlı yanıt
-                        val probeFast = sendAt(out, inp, "010C1", 550)
+                        // ELM327/Vgate tek-satır hız eki ('1'): destekliyorsa 010C1 ile daha hızlı yanıt
+                        val probeFast = sendAt(out, inp, "010C1", 650)
                         val parsedFast = parseHexBytes(probeFast, "410C", 2)
-                        if (parsedFast != null && !probeFast.contains("?")) {
+                        if (parsedFast != null && !probeFast.contains("?") && !probeFast.contains("ERROR")) {
                             fastSuffix = "1"
                             rpm = ((parsedFast[0] * 256) + parsedFast[1]) / 4
                             ecuLive = true
@@ -348,8 +357,14 @@ class ObdEngine(
                             fastSuffix = ""
                         }
 
-                        // Hızlı yanıt için ST zaman aşımını daralt (ATAT2 aktif)
-                        sendAt(out, inp, "ATST19", 400)
+                        // CAN hattında agresif hız; KWP2000/ISO9141 (10.4 kbaud K-Line) hattında kararlı zamanlama
+                        if (isCan) {
+                            sendAt(out, inp, "ATAT2", 450)
+                            sendAt(out, inp, "ATST19", 450)
+                        } else {
+                            sendAt(out, inp, "ATAT1", 450)
+                            sendAt(out, inp, "ATST32", 450)
+                        }
                         atstTight = true
                         return true
                     }
@@ -366,6 +381,10 @@ class ObdEngine(
                             if (!locked) {
                                 locked = lockAndTune()
                             }
+                            if (!locked) {
+                                finishDiagError("ECU bağlantısı kurulamadı ($lastProbeSummary)")
+                                continue
+                            }
                             runRealDiag(out, inp, req)
                             consecutiveMiss = 0
                             continue
@@ -375,15 +394,15 @@ class ObdEngine(
                             lockAttempt++
                             locked = lockAndTune()
                             if (!locked) {
-                                try { Thread.sleep(if (lockAttempt < 3) 400 else 1000) } catch (_: InterruptedException) { break }
+                                try { Thread.sleep(if (lockAttempt < 2) 1200 else 2000) } catch (_: InterruptedException) { break }
                                 continue
                             }
                             lockAttempt = 0
                             consecutiveMiss = 0
                         }
 
-                        val rpmTimeout = if (fastSuffix.isNotEmpty()) 420L else 650L
-                        val fastTimeout = if (fastSuffix.isNotEmpty()) 380L else 550L
+                        val rpmTimeout = if (fastSuffix.isNotEmpty()) 500L else 750L
+                        val fastTimeout = if (fastSuffix.isNotEmpty()) 450L else 650L
 
                         // 1) Her döngüde öncelikli RPM (010C)
                         val rRpm = sendAt(out, inp, "010C$fastSuffix", rpmTimeout)
@@ -400,8 +419,12 @@ class ObdEngine(
                         } else {
                             consecutiveMiss++
                             if (consecutiveMiss == 6 && (atstTight || fastSuffix.isNotEmpty())) {
-                                // Bazı KWP2000 ECU'ları sıkı ATST19 veya '1' ekinde yanıt kaçırabilir; otomatik gevşet
-                                if (atstTight) { sendAt(out, inp, "ATST32", 400); atstTight = false }
+                                // KWP2000/ISO9141 ECU'larında sıkı zamanlama veya '1' eki yanıt kaçırırsa gevşet
+                                if (atstTight) {
+                                    sendAt(out, inp, "ATAT1", 450)
+                                    sendAt(out, inp, "ATST64", 450)
+                                    atstTight = false
+                                }
                                 fastSuffix = ""
                             } else if (consecutiveMiss >= 14) {
                                 ecuLive = false
@@ -432,7 +455,7 @@ class ObdEngine(
                                 slowIdx++
                                 tries++
                                 if (pid == -1) {
-                                    Regex("(\\d+\\.\\d+|\\d+)").find(sendAt(out, inp, "ATRV", 350))?.value?.toDoubleOrNull()?.let { voltage = it }
+                                    Regex("(\\d+\\.\\d+|\\d+)").find(sendAt(out, inp, "ATRV", 400))?.value?.toDoubleOrNull()?.let { voltage = it }
                                     break
                                 }
                                 if (!isPidAllowed(pid)) continue
@@ -480,18 +503,117 @@ class ObdEngine(
         }
     }
 
-    private fun probeAndLockEcu(out: OutputStream, inp: InputStream): Boolean {
-        val protocols = arrayOf("ATSP0", "ATSP5", "ATSP4", "ATSP3", "ATSP6")
-        for (proto in protocols) {
-            if (demoMode) return false
+    private fun applySafeInitConfig(out: OutputStream, inp: InputStream) {
+        sendAt(out, inp, "ATE0", 500)
+        sendAt(out, inp, "ATL0", 500)
+        sendAt(out, inp, "ATS0", 500)
+        sendAt(out, inp, "ATH0", 500)
+        sendAt(out, inp, "ATAL", 500)
+        sendAt(out, inp, "ATAT1", 500)
+        sendAt(out, inp, "ATST64", 500)
+    }
+
+    private fun compactProbeReply(resp: AtResp): String {
+        if (resp.timedOut) return "TIMEOUT"
+        val clean = resp.raw.replace("\\s+".toRegex(), "").uppercase(Locale.US)
+            .replace("SEARCHING...", "")
+            .replace("SEARCHING", "")
+        return if (clean.isBlank()) "EMPTY" else clean.take(24)
+    }
+
+    private fun abortPendingSearch(out: OutputStream, inp: InputStream) {
+        // ELM327'de devam eden SEARCHING/BUS INIT sirasinda tek bir bosluk gonderilmesi aramayi guvenle durdurur
+        try {
+            out.write(" ".toByteArray(Charsets.US_ASCII))
+            out.flush()
+            val buf = ByteArray(64)
+            val deadline = System.currentTimeMillis() + 500L
+            while (System.currentTimeMillis() < deadline) {
+                val avail = inp.available()
+                if (avail > 0) {
+                    val n = inp.read(buf, 0, avail.coerceAtMost(buf.size))
+                    if (n <= 0) break
+                    var gotPrompt = false
+                    for (i in 0 until n) {
+                        if ((buf[i].toInt() and 0xFF).toChar() == '>') { gotPrompt = true; break }
+                    }
+                    if (gotPrompt) break
+                } else {
+                    Thread.sleep(5)
+                }
+            }
+        } catch (e: InterruptedException) {
+            throw e
+        } catch (_: Exception) {}
+    }
+
+    private fun probeAndLockEcu(out: OutputStream, inp: InputStream, alive: AtomicBoolean): Pair<Boolean, String> {
+        // 2006 Hyundai Getz 1.5 CRDi VGT (D4FA / Bosch EDC16C39): once KWP2000 Fast/5-baud ve ISO 9141-2
+        val attempts = listOf(
+            Triple("ATSP5", 4500L, "SP5"), // ISO 14230-4 KWP2000 Fast Init (10.4 kbaud)
+            Triple("ATSP4", 6500L, "SP4"), // ISO 14230-4 KWP2000 5-baud Init (10.4 kbaud)
+            Triple("ATSP3", 6500L, "SP3"), // ISO 9141-2 5-baud Init (10.4 kbaud)
+            Triple("ATSP0", 9000L, "SP0"), // Otomatik arama
+            Triple("ATSP6", 3500L, "SP6")  // ISO 15765-4 CAN 11-bit 500 kbaud
+        )
+        val notes = ArrayList<String>(attempts.size + 2)
+
+        for ((proto, t0100, label) in attempts) {
+            if (demoMode || !alive.get()) return false to ""
+            sendAt(out, inp, "ATPC", 500)
+            // ISO 14230-2 KWP2000 Fast Init icin en az 300ms bosluk (Tidle)
+            try { Thread.sleep(350) } catch (e: InterruptedException) { throw e }
             sendAt(out, inp, proto, 700)
-            val t0100 = if (proto == "ATSP0") 2600L else 1800L
-            val r00 = sendAt(out, inp, "0100", t0100)
-            if (r00.contains("4100")) return true
-            val r0c = sendAt(out, inp, "010C", 1400L)
-            if (r0c.contains("410C")) return true
+
+            val r00 = sendAtRawTimed(out, inp, "0100", t0100)
+            val c00 = r00.raw.replace("\\s+".toRegex(), "").uppercase(Locale.US)
+            if (c00.contains("4100")) {
+                return true to "$label:OK"
+            }
+            val note00 = compactProbeReply(r00)
+            notes.add("$label:$note00")
+            if (r00.timedOut) {
+                abortPendingSearch(out, inp)
+                continue
+            }
+
+            // Bus baglandi ama 0100 desteklenmiyor/bos donduyse bir de 010C dene
+            val busFailed = c00.contains("UNABLE") || c00.contains("BUSINIT") || c00.contains("CANERROR") || c00.contains("STOPPED")
+            if (!busFailed) {
+                try { Thread.sleep(150) } catch (e: InterruptedException) { throw e }
+                val r0c = sendAtRawTimed(out, inp, "010C", 2500L)
+                val c0c = r0c.raw.replace("\\s+".toRegex(), "").uppercase(Locale.US)
+                if (c0c.contains("410C")) {
+                    return true to "$label:010C_OK"
+                }
+                if (r0c.timedOut) abortPendingSearch(out, inp)
+            }
         }
-        return false
+
+        // Yedek: bazi Hyundai Bosch EDC16/EDC15 ECU'lari fiziksel KWP2000 hedef adresi (0x10 / 0x11) kullanir
+        for (hdr in arrayOf("8110F1", "8111F1")) {
+            if (demoMode || !alive.get()) return false to ""
+            sendAt(out, inp, "ATPC", 500)
+            try { Thread.sleep(350) } catch (e: InterruptedException) { throw e }
+            sendAt(out, inp, "ATSP5", 700)
+            sendAt(out, inp, "ATSH$hdr", 500)
+            val r00 = sendAtRawTimed(out, inp, "0100", 4500L)
+            val c00 = r00.raw.replace("\\s+".toRegex(), "").uppercase(Locale.US)
+            if (c00.contains("4100")) {
+                return true to "SP5($hdr):OK"
+            }
+            notes.add("H${hdr.substring(2, 4)}:${compactProbeReply(r00)}")
+            if (r00.timedOut) abortPendingSearch(out, inp)
+        }
+
+        // Ozel basliklari temizle ve standart yapilandirmayi geri yukle
+        sendAt(out, inp, "ATPC", 500)
+        sendAt(out, inp, "ATD", 600)
+        applySafeInitConfig(out, inp)
+
+        val summary = notes.joinToString(" | ")
+        onLog("PROBE_FAIL $summary")
+        return false to summary
     }
 
     private fun readSupportedPids(out: OutputStream, inp: InputStream): Set<Int> {
@@ -799,10 +921,15 @@ class ObdEngine(
         obdSocket = null
     }
 
+    private data class AtResp(val raw: String, val timedOut: Boolean)
+
     private fun sendAt(out: OutputStream, inp: InputStream, cmd: String, timeoutMs: Long): String =
         sendAtRaw(out, inp, cmd, timeoutMs).replace("\\s+".toRegex(), "").uppercase(Locale.US)
 
-    private fun sendAtRaw(out: OutputStream, inp: InputStream, cmd: String, timeoutMs: Long): String {
+    private fun sendAtRaw(out: OutputStream, inp: InputStream, cmd: String, timeoutMs: Long): String =
+        sendAtRawTimed(out, inp, cmd, timeoutMs).raw
+
+    private fun sendAtRawTimed(out: OutputStream, inp: InputStream, cmd: String, timeoutMs: Long): AtResp {
         val drainBuf = ByteArray(128)
         while (inp.available() > 0) {
             val n = inp.read(drainBuf, 0, inp.available().coerceAtMost(drainBuf.size))
@@ -836,7 +963,7 @@ class ObdEngine(
                 if (n <= 0) break
             }
         }
-        return sb.toString()
+        return AtResp(sb.toString(), timedOut)
     }
 
     private fun parseHexBytes(raw: String, prefix: String, count: Int): List<Int>? {
