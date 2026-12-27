@@ -311,6 +311,9 @@ class BridgeService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pool = Executors.newCachedThreadPool()
     private val alive = AtomicBoolean(false)
+    private val obdStreamLock = Object()
+    @Volatile private var obdStreamSeq = 0L
+    private val obdStreamClients = java.util.concurrent.atomic.AtomicInteger(0)
 
     private var serverSocket: ServerSocket? = null
     private lateinit var diagLogger: DiagLogger
@@ -530,7 +533,13 @@ class BridgeService : Service() {
                 diagLogger.write("OBD_SONUÇ", "$type: $summary")
                 syncStats(); mwv.onObdDiagComplete(type, summary); notifyCarUiChanged()
             },
-            onLog = { msg -> diagLogger.write("OBD_PROBE", msg) }
+            onLog = { msg -> diagLogger.write("OBD_PROBE", msg) },
+            onFastUpdate = {
+                synchronized(obdStreamLock) {
+                    obdStreamSeq++
+                    obdStreamLock.notifyAll()
+                }
+            }
         )
         mwv = MediaWeatherVoice(
             context = this, mainHandler = mainHandler, pool = pool,
@@ -982,6 +991,7 @@ class BridgeService : Service() {
         if (prefs.getBoolean("farewell_notif", false)) sendFarewellNotification()
         uiForeground = false; phoneExtBgActive = false; aaCarConnected = false; kralHostActive = false; lastCockpitBeatMs = 0L
         activeInstance = null; alive.set(false); isRunning = false
+        synchronized(obdStreamLock) { obdStreamLock.notifyAll() }
         try { serverSocket?.close() } catch (_: Exception) {}
         drivingCoach.stop(); eqManager.release(); obd.stop(); mwv.destroy(); pool.shutdownNow()
         super.onDestroy()
@@ -1124,25 +1134,41 @@ class BridgeService : Service() {
                     "/settings.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("settings.js").readBytes())
                     "/app.js" -> writeResponse(out, "200 OK", "application/javascript; charset=utf-8", assets.open("app.js").readBytes())
                     "/tod-logo.png" -> writeResponse(out, "200 OK", "image/png", assets.open("tod-logo.png").readBytes())
-                    "/api/obd/fast" -> {
-                        val fast = JSONObject().apply {
-                            put("obdSeq", obd.obdSeq)
-                            put("ecuLive", obd.ecuLive)
-                            put("demoMode", obd.demoMode)
-                            put("obdStatus", obd.statusText)
-                            put("rpm", obd.rpm)
-                            put("speed", obd.speed)
-                            put("throttle", obd.throttle)
-                            put("coolantTemp", obd.coolantTemp)
-                            put("voltage", "%.1f".format(Locale.US, obd.voltage))
-                            put("mapKpa", obd.mapKpa)
-                            put("mafGs", "%.1f".format(Locale.US, obd.mafGs))
-                            put("railBar", obd.railBar)
-                            put("iatTemp", obd.iatTemp)
-                            put("milOn", obd.milOn)
-                            put("ts", obd.lastEcuOkMs)
+                    "/api/obd/fast" -> writeJson(out, buildFastObdJson())
+                    "/api/obd/stream" -> {
+                        if (obdStreamClients.incrementAndGet() > 10) {
+                            obdStreamClients.decrementAndGet()
+                            writeResponse(out, "503 Service Unavailable", "text/plain", "Too many streams".toByteArray())
+                        } else {
+                            try {
+                                s.soTimeout = 0
+                                val headersStr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache, no-store\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
+                                out.write(headersStr.toByteArray(Charsets.US_ASCII))
+                                out.flush()
+                                var lastSent = -1L
+                                while (alive.get()) {
+                                    val curSeq = obdStreamSeq
+                                    if (curSeq != lastSent) {
+                                        lastSent = curSeq
+                                        val payload = "data: ${buildFastObdJson()}\n\n"
+                                        out.write(payload.toByteArray(Charsets.UTF_8))
+                                        out.flush()
+                                    }
+                                    synchronized(obdStreamLock) {
+                                        if (obdStreamSeq == lastSent && alive.get()) {
+                                            try { obdStreamLock.wait(2000L) } catch (_: InterruptedException) { return }
+                                        }
+                                    }
+                                    if (obdStreamSeq == lastSent && alive.get()) {
+                                        out.write(": ping\n\n".toByteArray(Charsets.US_ASCII))
+                                        out.flush()
+                                    }
+                                }
+                            } catch (_: Exception) {
+                            } finally {
+                                obdStreamClients.decrementAndGet()
+                            }
                         }
-                        writeJson(out, fast)
                     }
                     "/api/state" -> {
                         val client = query["client"] ?: "aa"
@@ -1596,6 +1622,26 @@ class BridgeService : Service() {
         out.write(headers.toByteArray(Charsets.US_ASCII)); out.write(body); out.flush()
     }
 
+    private fun buildFastObdJson(): JSONObject = JSONObject().apply {
+        put("obdSeq", obd.obdSeq)
+        put("ecuLive", obd.ecuLive)
+        put("demoMode", obd.demoMode)
+        put("obdStatus", obd.statusText)
+        put("rpm", obd.rpm)
+        put("speed", obd.speed)
+        put("throttle", obd.throttle)
+        put("coolantTemp", obd.coolantTemp)
+        put("voltage", "%.1f".format(Locale.US, obd.voltage))
+        put("mapKpa", obd.mapKpa)
+        put("mafGs", "%.1f".format(Locale.US, obd.mafGs))
+        put("railBar", obd.railBar)
+        put("iatTemp", obd.iatTemp)
+        put("milOn", obd.milOn)
+        put("rttMs", obd.ecuRttMs)
+        put("hz", "%.1f".format(Locale.US, obd.ecuHz))
+        put("ts", obd.lastEcuOkMs)
+    }
+
     private fun buildStateJson(client: String = "aa", sinceSeq: Long = -1L): JSONObject {
         val alerts = JSONArray()
         if (obd.coolantTemp >= maxTemp && obd.coolantTemp > 0) alerts.put("HARARET UYARISI: ${obd.coolantTemp} °C!")
@@ -1613,7 +1659,7 @@ class BridgeService : Service() {
         }
 
         return JSONObject().apply {
-            put("obdStatus", obd.statusText); put("obdSeq", obd.obdSeq); put("ecuLive", obd.ecuLive); put("demoMode", obd.demoMode); put("speed", obd.speed); put("rpm", obd.rpm)
+            put("obdStatus", obd.statusText); put("obdSeq", obd.obdSeq); put("ecuLive", obd.ecuLive); put("obdRttMs", obd.ecuRttMs); put("obdHz", "%.1f".format(Locale.US, obd.ecuHz)); put("demoMode", obd.demoMode); put("speed", obd.speed); put("rpm", obd.rpm)
             put("coolantTemp", obd.coolantTemp); put("throttle", obd.throttle); put("voltage", "%.1f".format(Locale.US, obd.voltage))
             put("mapKpa", obd.mapKpa); put("mafGs", "%.1f".format(Locale.US, obd.mafGs)); put("railBar", obd.railBar); put("iatTemp", obd.iatTemp)
             put("milOn", obd.milOn); put("protocolName", obd.protocolName); put("adapterId", obd.adapterId); put("diagBusy", obd.diagBusy); put("diagMessage", obd.diagMessage); put("dtcs", dtcsArr)

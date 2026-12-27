@@ -1173,6 +1173,9 @@ async function applyLiveState(s) {
     if (mb) { mb.textContent = '🔊 Tel Sesi Açık'; mb.classList.remove('aa-live'); }
     toast('Android Auto ayrıldı — telefon sesi açıldı');
   }
+  if (_isPhoneClient && !aaNow && _prevAaConnected && engCfg && engCfg.enabled && typeof reviveEngineAudio === 'function') {
+    reviveEngineAudio('aa_disconnect');
+  }
   _prevAaConnected = aaNow;
 
   if (s.prefsVersion) {
@@ -1556,7 +1559,9 @@ function updateGetzLive(s) {
     if (!demoNow && !(s.dtcs || []).length) window._getzDtcScanned = false;
   }
   window._prevDemoMode = demoNow;
-  setTxt('getzStat', `${s.obdStatus || 'Bekleniyor'}${s.protocolName ? ' (' + s.protocolName + ')' : ''}`); setTxt('getzDiagMsg', s.diagMessage || 'Hazır');
+  const _hz = parseFloat(s.obdHz || '0'), _rtt = Number(s.obdRttMs || 0);
+  const _telem = (s.ecuLive && !demoNow && _hz > 0.2) ? ` • ${_hz.toFixed(1)} Hz / ${_rtt} ms` : '';
+  setTxt('getzStat', `${s.obdStatus || 'Bekleniyor'}${s.protocolName ? ' (' + s.protocolName + ')' : ''}${_telem}`); setTxt('getzDiagMsg', s.diagMessage || 'Hazır');
   setTxt('gzSpd', `${s.speed || 0} km/s`); setTxt('gzRpm', `${s.rpm || 0} RPM`); setTxt('gzTemp', `${s.coolantTemp || 0} °C`); setTxt('gzVolt', `${s.voltage || '0.0'} V`);
   setTxt('gzMap', `${s.mapKpa || 0} kPa${s.mapKpa > 101 ? ` (+${((s.mapKpa - 101) / 100).toFixed(2)} bar)` : ''}`);
   setTxt('gzRail', `${s.railBar || 0} bar`); setTxt('gzMaf', `${s.mafGs || '0.0'} g/s`); setTxt('gzMil', s.milOn ? 'YANIK ⚠️' : 'Sönük ✓');
@@ -3457,8 +3462,9 @@ function setSpeedoMode(m) {
   if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'speedo_mode', mode: spMode });
 }
 
-/* ============ 20 Hz GERÇEK OBD OKUMA + 60 FPS İBRE İNTERPOLASYONU ============ */
-var _fastObdTimer = null, _fastObdBusy = false, _lastFastObdSeq = -1;
+/* ============ SSE PUSH (/api/obd/stream) + FALLBACK + 60 FPS SIFIR GECİKMELİ İBRE ============ */
+var _fastObdTimer = null, _fastObdBusy = false, _lastFastObdSeq = -1, _obdEventSrc = null, _obdSseRetryTimer = null;
+var _prevEcuLive = false, _obdSseHealthy = false;
 var _liveGaugeRaf = null, _liveGaugeLastMs = 0, _liveGaugeDirty = false;
 var _liveGaugeTarget = { rpm: 0, speed: 0, throttle: 0, mapKpa: 100, railBar: 0 };
 var _liveGaugeCur = { rpm: 0, speed: 0, throttle: 0, mapKpa: 100, railBar: 0 };
@@ -3498,7 +3504,12 @@ function syncLiveObdTarget(s, snap) {
 
 function updateGetzFastNumbers(d) {
   if (curView !== 'getz' || !d) return;
-  if (d.obdStatus) setTxt('getzStat', `${d.obdStatus}${st.protocolName ? ' (' + st.protocolName + ')' : ''}`);
+  if (d.obdStatus) {
+    const hzNum = parseFloat(d.hz || '0');
+    const rttNum = Number(d.rttMs || 0);
+    const telem = (d.ecuLive && !d.demoMode && hzNum > 0.2) ? ` • ${hzNum.toFixed(1)} Hz / ${rttNum} ms` : '';
+    setTxt('getzStat', `${d.obdStatus}${st.protocolName ? ' (' + st.protocolName + ')' : ''}${telem}`);
+  }
   setTxt('gzSpd', `${d.speed || 0} km/s`);
   setTxt('gzRpm', `${d.rpm || 0} RPM`);
   setTxt('gzTemp', `${d.coolantTemp || 0} °C`);
@@ -3508,6 +3519,47 @@ function updateGetzFastNumbers(d) {
   setTxt('gzRail', `${d.railBar || 0} bar`);
   setTxt('gzMaf', `${d.mafGs || '0.0'} g/s`);
   setTxt('gzMil', d.milOn ? 'YANIK ⚠️' : 'Sönük ✓');
+}
+
+function applyFastObdPacket(d) {
+  if (!d || typeof d !== 'object') return;
+  const wasEcuLive = _prevEcuLive;
+  const nowEcuLive = !!d.ecuLive;
+  _prevEcuLive = nowEcuLive;
+
+  st.obdSeq = d.obdSeq;
+  st.ecuLive = nowEcuLive;
+  st.demoMode = !!d.demoMode;
+  if (d.obdStatus) st.obdStatus = d.obdStatus;
+  if (d.rttMs != null) st.obdRttMs = Number(d.rttMs || 0);
+  if (d.hz != null) st.obdHz = d.hz;
+  st.rpm = Number(d.rpm || 0);
+  st.speed = Number(d.speed || 0);
+  st.throttle = Number(d.throttle || 0);
+  st.coolantTemp = Number(d.coolantTemp || 0);
+  st.voltage = d.voltage != null ? d.voltage : st.voltage;
+  st.mapKpa = Number(d.mapKpa || 0);
+  st.mafGs = d.mafGs != null ? d.mafGs : st.mafGs;
+  st.railBar = Number(d.railBar || 0);
+  st.iatTemp = Number(d.iatTemp || 0);
+  st.milOn = !!d.milOn;
+
+  // Araç kapatılıp tekrar çalıştırıldığında motor sesini otomatik uyandır / yenile
+  if (nowEcuLive && !wasEcuLive && engCfg && engCfg.enabled) {
+    if (typeof reviveEngineAudio === 'function') reviveEngineAudio('ecu_online');
+  }
+
+  syncLiveObdTarget(st, false);
+  if (typeof d.obdSeq === 'number' && d.obdSeq !== _lastFastObdSeq) {
+    _lastFastObdSeq = d.obdSeq;
+    _liveGaugeDirty = true;
+  }
+  if (engCfg && engCfg.enabled && !spDemoRunning && !engRevActive) {
+    if (st.rpm >= 250) feedEngineSample(st);
+    else if (!nowEcuLive) { engTargetRpm = 850; engTargetThr = 0; engTargetBoost = 0; }
+  }
+  if (curView === 'getz') updateGetzFastNumbers(d);
+  if (spOpen && !spDemoRunning && !engRevActive) ensureLiveGaugeRaf();
 }
 
 function stopLiveGaugeRaf() {
@@ -3536,9 +3588,10 @@ function liveGaugeRafStep(now) {
     return;
   }
 
-  const kRpm = 1 - Math.exp(-dt * 26);
-  const kSpd = 1 - Math.exp(-dt * 18);
-  const kAux = 1 - Math.exp(-dt * 18);
+  // Maksimum senkron tepki: RPM ~90ms içinde %98, hız ~110ms içinde %96 hedefe oturur
+  const kRpm = 1 - Math.exp(-dt * 42);
+  const kSpd = 1 - Math.exp(-dt * 30);
+  const kAux = 1 - Math.exp(-dt * 24);
 
   const stepVal = (cur, tgt, k, eps) => (Math.abs(tgt - cur) <= eps ? tgt : cur + (tgt - cur) * k);
   _liveGaugeCur.rpm = stepVal(_liveGaugeCur.rpm, _liveGaugeTarget.rpm, kRpm, 1.0);
@@ -3573,55 +3626,77 @@ function liveGaugeRafStep(now) {
   _liveGaugeRaf = requestAnimationFrame(liveGaugeRafStep);
 }
 
+function stopObdSse() {
+  clearTimeout(_obdSseRetryTimer);
+  _obdSseRetryTimer = null;
+  if (_obdEventSrc) {
+    try { _obdEventSrc.close(); } catch (e) {}
+    _obdEventSrc = null;
+  }
+  _obdSseHealthy = false;
+}
+
+function ensureObdSse() {
+  if (!_shouldFastPollObd()) { stopObdSse(); return; }
+  if (_obdEventSrc || typeof EventSource !== 'function') return;
+  try {
+    const es = new EventSource('/api/obd/stream');
+    _obdEventSrc = es;
+    es.onopen = () => {
+      _obdSseHealthy = true;
+      if (_fastObdTimer) { clearTimeout(_fastObdTimer); _fastObdTimer = null; }
+    };
+    es.onmessage = (ev) => {
+      if (!_shouldFastPollObd()) return;
+      _obdSseHealthy = true;
+      try {
+        applyFastObdPacket(JSON.parse(ev.data));
+      } catch (e) {}
+    };
+    es.onerror = () => {
+      _obdSseHealthy = false;
+      try { es.close(); } catch (e) {}
+      if (_obdEventSrc === es) _obdEventSrc = null;
+      // SSE düşerse anında polling yedeğine geç ve 2.5 sn sonra SSE tekrar dene
+      if (_shouldFastPollObd()) {
+        if (!_fastObdTimer && !_fastObdBusy) fastObdTick();
+        if (!_obdSseRetryTimer) {
+          _obdSseRetryTimer = setTimeout(() => { _obdSseRetryTimer = null; ensureObdSse(); }, 2500);
+        }
+      }
+    };
+  } catch (e) {
+    _obdEventSrc = null;
+    _obdSseHealthy = false;
+  }
+}
+
 function ensureFastObdLoop() {
-  if (_fastObdTimer || _fastObdBusy) return;
-  if (!_shouldFastPollObd()) return;
+  if (!_shouldFastPollObd()) {
+    if (_fastObdTimer) { clearTimeout(_fastObdTimer); _fastObdTimer = null; }
+    return;
+  }
+  ensureObdSse();
+  if (_obdSseHealthy || _fastObdTimer || _fastObdBusy) return;
   fastObdTick();
 }
 
 async function fastObdTick() {
   _fastObdTimer = null;
-  if (!_shouldFastPollObd()) return;
+  if (!_shouldFastPollObd() || _obdSseHealthy) return;
   if (_fastObdBusy) return;
   _fastObdBusy = true;
   let nextDelay = 45;
   try {
     const res = await fetch('/api/obd/fast', { cache: 'no-store' });
     if (res.ok) {
-      const d = await res.json();
-      if (d && typeof d === 'object') {
-        st.obdSeq = d.obdSeq;
-        st.ecuLive = !!d.ecuLive;
-        st.demoMode = !!d.demoMode;
-        if (d.obdStatus) st.obdStatus = d.obdStatus;
-        st.rpm = Number(d.rpm || 0);
-        st.speed = Number(d.speed || 0);
-        st.throttle = Number(d.throttle || 0);
-        st.coolantTemp = Number(d.coolantTemp || 0);
-        st.voltage = d.voltage != null ? d.voltage : st.voltage;
-        st.mapKpa = Number(d.mapKpa || 0);
-        st.mafGs = d.mafGs != null ? d.mafGs : st.mafGs;
-        st.railBar = Number(d.railBar || 0);
-        st.iatTemp = Number(d.iatTemp || 0);
-        st.milOn = !!d.milOn;
-
-        syncLiveObdTarget(st, false);
-        if (typeof d.obdSeq === 'number' && d.obdSeq !== _lastFastObdSeq) {
-          _lastFastObdSeq = d.obdSeq;
-          _liveGaugeDirty = true;
-        }
-        if (engCfg && engCfg.enabled && !spDemoRunning && !engRevActive && st.rpm >= 250) {
-          feedEngineSample(st);
-        }
-        if (curView === 'getz') updateGetzFastNumbers(d);
-        if (spOpen && !spDemoRunning && !engRevActive) ensureLiveGaugeRaf();
-      }
+      applyFastObdPacket(await res.json());
     }
   } catch (e) {
-    nextDelay = 250;
+    nextDelay = 220;
   } finally {
     _fastObdBusy = false;
-    if (_shouldFastPollObd()) {
+    if (_shouldFastPollObd() && !_obdSseHealthy) {
       _fastObdTimer = setTimeout(fastObdTick, nextDelay);
     }
   }
@@ -3631,7 +3706,16 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     ensureFastObdLoop();
     if (spOpen && !spDemoRunning && !engRevActive) ensureLiveGaugeRaf();
+    if (engCfg && engCfg.enabled && typeof reviveEngineAudio === 'function') reviveEngineAudio('visibility');
   }
+});
+window.addEventListener('focus', () => {
+  ensureFastObdLoop();
+  if (engCfg && engCfg.enabled && typeof reviveEngineAudio === 'function') reviveEngineAudio('focus');
+});
+window.addEventListener('pageshow', () => {
+  ensureFastObdLoop();
+  if (engCfg && engCfg.enabled && typeof reviveEngineAudio === 'function') reviveEngineAudio('pageshow');
 });
 
 function updateSpeedoLive(s) {
@@ -3811,26 +3895,36 @@ function drawTicks(cx, cy, R, maxVal, steps, majStep, startAng, sweep, redFrom, 
   return out;
 }
 
-function gaugeNeedleSvg(cx, cy, len, tail, ang, color, filterId) {
-  // Gerçekçi konik spor ibre (sıfır genişlikli SVG filtre kırpma hatası olmadan tam renkli)
+function gaugeNeedleSvg(cx, cy, len, tail, ang, color, filterId, idPrefix) {
+  // Gerçekçi konik spor ibre: hareketli katmanda ağır GaussianBlur yerine çift katmanlı hafif parlaklık (60 FPS sıfır takılma)
   const tipY = cy - len, baseY = cy + tail;
   const pts = `${cx},${tipY} ${(cx + 3.4).toFixed(1)},${cy} ${(cx + 2.1).toFixed(1)},${baseY} ${(cx - 2.1).toFixed(1)},${baseY} ${(cx - 3.4).toFixed(1)},${cy}`;
   const hiPts = `${cx},${tipY + 4} ${(cx + 1.0).toFixed(1)},${cy - 2} ${(cx - 1.0).toFixed(1)},${cy - 2}`;
-  return `<g transform="rotate(${ang.toFixed(1)} ${cx} ${cy})">` +
-    `<polygon class="g-needle" points="${pts}" fill="${color}" stroke="${color}" stroke-width="0.8" stroke-linejoin="round"${filterId ? ` filter="url(#${filterId})"` : ''}/>` +
-    `<polygon points="${hiPts}" fill="#FFFFFF" opacity="0.26"/>` +
+  const gid = idPrefix ? ` id="${idPrefix}NdlG"` : '';
+  const pid = idPrefix ? ` id="${idPrefix}NdlP"` : '';
+  const glid = idPrefix ? ` id="${idPrefix}NdlGlow"` : '';
+  const capRingId = idPrefix ? ` id="${idPrefix}CapRing"` : '';
+  const capDotId = idPrefix ? ` id="${idPrefix}CapDot"` : '';
+  return `<g${gid} transform="rotate(${ang.toFixed(1)} ${cx} ${cy})" style="will-change:transform">` +
+    `<polygon${glid} points="${pts}" fill="none" stroke="${color}" stroke-width="5.2" stroke-opacity="0.24" stroke-linejoin="round"/>` +
+    `<polygon${pid} class="g-needle" points="${pts}" fill="${color}" stroke="${color}" stroke-width="0.8" stroke-linejoin="round"/>` +
+    `<polygon points="${hiPts}" fill="#FFFFFF" opacity="0.28"/>` +
   `</g>` +
   `<circle cx="${cx}" cy="${cy}" r="12" fill="#0A0F1A" stroke="#334155" stroke-width="2.2"/>` +
-  `<circle cx="${cx}" cy="${cy}" r="6" fill="#161E2E" stroke="${color}" stroke-width="1.6"/>` +
-  `<circle cx="${cx}" cy="${cy}" r="2.4" fill="${color}"/>`;
+  `<circle${capRingId} cx="${cx}" cy="${cy}" r="6" fill="#161E2E" stroke="${color}" stroke-width="1.6"/>` +
+  `<circle${capDotId} cx="${cx}" cy="${cy}" r="2.4" fill="${color}"/>`;
 }
 
-function gaugeArcPointerSvg(cx, cy, rOut, rIn, ang, color, filterId) {
-  // Yaylı kadranlarda 0 km/s'de dahi ibre rengini anında net gösteren parlak göstergeli ibre ucu
+function gaugeArcPointerSvg(cx, cy, rOut, rIn, ang, color, filterId, idPrefix) {
+  // Yaylı kadranlarda 0 km/s'de dahi ibre rengini anında net gösteren sıfır gecikmeli ibre ucu
   const tipY = cy - rOut, inY = cy - rIn;
   const pts = `${cx},${tipY} ${(cx + 3.8).toFixed(1)},${inY} ${(cx - 3.8).toFixed(1)},${inY}`;
-  return `<g transform="rotate(${ang.toFixed(1)} ${cx} ${cy})">` +
-    `<polygon class="g-needle" points="${pts}" fill="${color}" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="0.7"${filterId ? ` filter="url(#${filterId})"` : ''}/>` +
+  const gid = idPrefix ? ` id="${idPrefix}NdlG"` : '';
+  const pid = idPrefix ? ` id="${idPrefix}NdlP"` : '';
+  const glid = idPrefix ? ` id="${idPrefix}NdlGlow"` : '';
+  return `<g${gid} transform="rotate(${ang.toFixed(1)} ${cx} ${cy})" style="will-change:transform">` +
+    `<polygon${glid} points="${pts}" fill="none" stroke="${color}" stroke-width="4.4" stroke-opacity="0.26" stroke-linejoin="round"/>` +
+    `<polygon${pid} class="g-needle" points="${pts}" fill="${color}" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="0.7"/>` +
   `</g>`;
 }
 
@@ -3916,9 +4010,207 @@ function shiftStripSvg(rpm, motorOn, lowVolt, milOn, highTemp, acc) {
   const leds = [2600, 3100, 3550, 3900, 4200, 4550].map((thr, idx) => {
     const on = rpm >= thr;
     const col = idx >= 3 ? '#EF4444' : idx >= 2 ? '#F59E0B' : acc;
-    return `<rect x="${386 + idx * 19}" y="12" width="14" height="5" rx="2.5" fill="${on ? col : 'rgba(255,255,255,0.12)'}"/>`;
+    return `<rect id="dgLed${idx}" x="${386 + idx * 19}" y="12" width="14" height="5" rx="2.5" fill="${on ? col : 'rgba(255,255,255,0.12)'}"/>`;
   }).join('');
-  return `${leds}<g font-size="13" text-anchor="middle"><text x="330" y="34" fill="#22C55E">◀</text><text x="372" y="34" fill="${motorOn ? acc : '#1E293B'}">💡</text><text x="414" y="34" fill="${lowVolt ? '#EF4444' : '#334155'}">🔋</text><text x="466" y="34" fill="${milOn ? '#FACC15' : '#334155'}">⚠️</text><text x="508" y="34" fill="${highTemp ? '#EF4444' : '#334155'}">🌡️</text><text x="550" y="34" fill="#22C55E">▶</text></g>`;
+  return `${leds}<g font-size="13" text-anchor="middle"><text x="330" y="34" fill="#22C55E">◀</text><text id="dgIcoMotor" x="372" y="34" fill="${motorOn ? acc : '#1E293B'}">💡</text><text id="dgIcoVolt" x="414" y="34" fill="${lowVolt ? '#EF4444' : '#334155'}">🔋</text><text id="dgIcoMil" x="466" y="34" fill="${milOn ? '#FACC15' : '#334155'}">⚠️</text><text id="dgIcoTemp" x="508" y="34" fill="${highTemp ? '#EF4444' : '#334155'}">🌡️</text><text x="550" y="34" fill="#22C55E">▶</text></g>`;
+}
+
+var _dgLayoutKey = '', _dgRefs = {};
+var _dgLPts = [[135, 288], [48, 214], [54, 128], [138, 56], [305, 38]];
+var _dgRPts = [[745, 288], [832, 214], [826, 128], [742, 56], [575, 38]];
+
+function _cacheGaugeRefs(stage) {
+  const g = (id) => stage.querySelector('#' + id);
+  _dgRefs = {
+    svg: stage.querySelector('svg'),
+    spdNdlG: g('dgSpdNdlG'), spdNdlP: g('dgSpdNdlP'), spdNdlGlow: g('dgSpdNdlGlow'),
+    rpmNdlG: g('dgRpmNdlG'), rpmNdlP: g('dgRpmNdlP'), rpmNdlGlow: g('dgRpmNdlGlow'),
+    rpmCapRing: g('dgRpmCapRing'), rpmCapDot: g('dgRpmCapDot'),
+    spdArc: g('dgSpdArc'), rpmArc: g('dgRpmArc'),
+    spdWdg: g('dgSpdWdg'), rpmWdg: g('dgRpmWdg'),
+    spdDash: g('dgSpdDash'), rpmDash: g('dgRpmDash'),
+    spdDot: g('dgSpdDot'), rpmDot: g('dgRpmDot'),
+    railArc: g('dgRailArc'), railNdlG: g('dgRailNdlG'),
+    tempArc: g('dgTempArc'), tempNdlG: g('dgTempNdlG'),
+    spdTxt: g('dgSpdTxt'), rpmTxt: g('dgRpmTxt'), rpmSubTxt: g('dgRpmSubTxt'),
+    gearTxt: g('dgGearTxt'), gearLineTxt: g('dgGearLineTxt'),
+    railTxt: g('dgRailTxt'), tempTxt: g('dgTempTxt'),
+    voltTxt: g('dgVoltTxt'), boostTxt: g('dgBoostTxt'),
+    tripTxt: g('dgTripTxt'), consTxt: g('dgConsTxt'),
+    voltBoostTxt: g('dgVoltBoostTxt'), consVoltTxt: g('dgConsVoltTxt'),
+    totTxt: g('dgTotTxt'), sportGearTxt: g('dgSportGearTxt'),
+    clockTxt: g('dgClockTxt'), outTempTxt: g('dgOutTempTxt'),
+    clockOutTxt: g('dgClockOutTxt'), iatTxt: g('dgIatTxt'),
+    railClockTxt: g('dgRailClockTxt'), gearTempOutTxt: g('dgGearTempOutTxt'),
+    consRpmTxt: g('dgConsRpmTxt'), boostMafTxt: g('dgBoostMafTxt'),
+    icoMotor: g('dgIcoMotor'), icoVolt: g('dgIcoVolt'), icoMil: g('dgIcoMil'), icoTemp: g('dgIcoTemp'),
+    leds: [0, 1, 2, 3, 4, 5].map(i => g('dgLed' + i)),
+    railSegs: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => g('dgRS' + i)),
+    tempSegs: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => g('dgTS' + i)),
+    lastRpmRed: null, lastSpd: null, lastRpm: null
+  };
+}
+
+function _setAttr(el, k, v) { if (el && el.getAttribute(k) !== v) el.setAttribute(k, v); }
+function _setTxtEl(el, v) { if (el && el.textContent !== v) el.textContent = v; }
+
+function _updateGaugeDynamic(s, cfg, acc, ndl, maxSpd) {
+  const r = _dgRefs;
+  if (!r || !r.svg) return;
+  const spd = Math.max(0, Number(s.speed || 0)), rpm = Math.max(0, Number(s.rpm || 0)), temp = Number(s.coolantTemp || 0);
+  const mapKpa = Number(s.mapKpa || 100), railBar = Number(s.railBar || 0), iatTemp = Number(s.iatTemp || 0);
+  const volt = parseFloat(s.voltage || '0') || 0, milOn = !!s.milOn;
+  const outTemp = s.weatherTemp && s.weatherTemp !== '--' ? s.weatherTemp : '--';
+  const boostBar = Math.max(0, (mapKpa - 101) / 100), boostPsi = Math.max(0, (mapKpa - 101) * 0.145038);
+  const instCons = calcInstantConsumption(s);
+  const avgCons = tripStats.distKm > 0.05 ? Number(((tripStats.fuelL / tripStats.distKm) * 100).toFixed(1)) : (instCons || 4.9);
+  const gear = s.demoGear || (spd === 0 ? 'N' : spd < 34 ? '1' : spd < 68 ? '2' : spd < 106 ? '3' : spd < 146 ? '4' : '5');
+  const hm = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  const distStr = tripStats.distKm.toFixed(1), totStr = String(Math.round(123456 + tripStats.distKm));
+  const highTemp = temp >= (s.maxTemp || 102), lowVolt = volt > 0.5 && volt < 11.7, motorOn = rpm > 300 || spd > 0;
+  const railR = Math.min(1, Math.max(0, railBar / 1600)), tempR = Math.min(1, Math.max(0, (temp - 40) / 90));
+  const isRed = rpm >= 4000;
+  const rpmNdl = isRed ? '#EF4444' : ndl;
+  const sa = -135 + Math.min(1, spd / maxSpd) * 270;
+  const ra = -135 + Math.min(1, rpm / 6000) * 270;
+
+  const mp = document.getElementById('spMotorPill');
+  if (mp) {
+    const mpTxt = motorOn ? `${rpm} RPM` : 'Motor Kapalı';
+    if (mp.textContent !== mpTxt) mp.textContent = mpTxt;
+    mp.classList.toggle('on', motorOn);
+  }
+  setTxt('spGps', s.hasRealGps ? (s.city || 'GPS AKTİF').toUpperCase() : 'KONUM BEKLENİYOR');
+
+  // Shift LEDs & warning icons
+  const thrs = [2600, 3100, 3550, 3900, 4200, 4550];
+  for (let i = 0; i < 6; i++) {
+    if (r.leds[i]) _setAttr(r.leds[i], 'fill', rpm >= thrs[i] ? (i >= 3 ? '#EF4444' : i >= 2 ? '#F59E0B' : acc) : 'rgba(255,255,255,0.12)');
+  }
+  _setAttr(r.icoMotor, 'fill', motorOn ? acc : '#1E293B');
+  _setAttr(r.icoVolt, 'fill', lowVolt ? '#EF4444' : '#334155');
+  _setAttr(r.icoMil, 'fill', milOn ? '#FACC15' : '#334155');
+  _setAttr(r.icoTemp, 'fill', highTemp ? '#EF4444' : '#334155');
+
+  if (r.lastRpmRed !== isRed) {
+    r.lastRpmRed = isRed;
+    if (r.rpmNdlP) { _setAttr(r.rpmNdlP, 'fill', rpmNdl); _setAttr(r.rpmNdlP, 'stroke', rpmNdl); }
+    if (r.rpmNdlGlow) _setAttr(r.rpmNdlGlow, 'stroke', rpmNdl);
+    if (r.rpmCapRing) _setAttr(r.rpmCapRing, 'stroke', rpmNdl);
+    if (r.rpmCapDot) _setAttr(r.rpmCapDot, 'fill', rpmNdl);
+    if (r.rpmArc) _setAttr(r.rpmArc, 'stroke', rpmNdl);
+    if (r.rpmDash) _setAttr(r.rpmDash, 'stroke', rpmNdl);
+    if (r.rpmDot) _setAttr(r.rpmDot, 'fill', rpmNdl);
+  }
+
+  if (spMode === 0) {
+    _setAttr(r.spdNdlG, 'transform', `rotate(${sa.toFixed(2)} 228 188)`);
+    _setAttr(r.rpmNdlG, 'transform', `rotate(${ra.toFixed(2)} 652 188)`);
+    const railA = -145 + railR * 110, tempA = 145 - tempR * 110;
+    _setAttr(r.railArc, 'd', arcPath(88, 224, 62, -145, railA));
+    _setAttr(r.railNdlG, 'transform', `rotate(${railA.toFixed(1)} 88 224)`);
+    _setAttr(r.tempArc, 'd', arcPath(792, 224, 62, tempA, 145));
+    _setAttr(r.tempArc, 'stroke', highTemp ? '#EF4444' : acc);
+    _setAttr(r.tempNdlG, 'transform', `rotate(${tempA.toFixed(1)} 792 224)`);
+    _setTxtEl(r.spdTxt, String(spd));
+    _setTxtEl(r.gearTxt, String(gear));
+    _setTxtEl(r.railTxt, `RAY ${railBar} b`);
+    _setTxtEl(r.tempTxt, `${temp}°C`); _setAttr(r.tempTxt, 'fill', highTemp ? '#EF4444' : acc);
+    _setTxtEl(r.tripTxt, distStr);
+    _setTxtEl(r.consTxt, String(avgCons));
+    _setTxtEl(r.voltBoostTxt, `${volt.toFixed(1)}V • ${boostBar.toFixed(2)}b`);
+    _setTxtEl(r.outTempTxt, outTemp !== '--' ? '+' + outTemp + '.0 °C' : '-- °C');
+    return;
+  }
+
+  if (spMode === 1) {
+    _setAttr(r.spdNdlG, 'transform', `rotate(${sa.toFixed(2)} 228 186)`);
+    _setAttr(r.rpmNdlG, 'transform', `rotate(${ra.toFixed(2)} 652 186)`);
+    _setAttr(r.spdArc, 'd', arcPath(228, 186, 134, -135, sa));
+    _setAttr(r.rpmArc, 'd', arcPath(652, 186, 134, -135, ra));
+    _setAttr(r.railArc, 'd', arcPath(74, 250, 52, -145, -145 + railR * 105));
+    _setAttr(r.tempArc, 'd', arcPath(806, 250, 52, 145 - tempR * 105, 145));
+    _setAttr(r.tempArc, 'stroke', highTemp ? '#EF4444' : acc);
+    _setTxtEl(r.spdTxt, String(spd));
+    _setTxtEl(r.gearTxt, String(gear));
+    _setTxtEl(r.rpmSubTxt, motorOn ? `${rpm} RPM` : 'READY');
+    _setTxtEl(r.railTxt, `RAY ${railBar}`);
+    _setTxtEl(r.tempTxt, `${temp}°C`);
+    _setTxtEl(r.totTxt, totStr);
+    _setTxtEl(r.tripTxt, distStr);
+    _setTxtEl(r.sportGearTxt, `SPORT ${gear}`);
+    _setTxtEl(r.outTempTxt, outTemp !== '--' ? '+' + outTemp + '.0 °C' : '-- °C');
+    return;
+  }
+
+  if (spMode === 2) {
+    _setAttr(r.spdNdlG, 'transform', `rotate(${sa.toFixed(2)} 175 182)`);
+    _setAttr(r.rpmNdlG, 'transform', `rotate(${ra.toFixed(2)} 705 182)`);
+    _setAttr(r.spdWdg, 'd', wedgePath(175, 182, 118, 56, -135, sa));
+    _setAttr(r.rpmWdg, 'd', wedgePath(705, 182, 118, 56, -135, ra));
+    for (let i = 0; i < 10; i++) {
+      if (r.railSegs[i]) _setAttr(r.railSegs[i], 'fill', railR * 10 > i ? acc : 'rgba(255,255,255,0.12)');
+      if (r.tempSegs[i]) _setAttr(r.tempSegs[i], 'fill', tempR * 10 > i ? (i >= 8 ? '#EF4444' : acc) : 'rgba(255,255,255,0.12)');
+    }
+    _setTxtEl(r.spdTxt, String(spd));
+    _setTxtEl(r.rpmTxt, String(rpm));
+    _setTxtEl(r.gearTxt, String(gear));
+    _setTxtEl(r.railTxt, `RAY ${railBar} bar`);
+    _setTxtEl(r.tempTxt, `SU ${temp}°C`);
+    _setTxtEl(r.tripTxt, `${distStr} km`);
+    _setTxtEl(r.clockTxt, hm);
+    _setTxtEl(r.outTempTxt, `${outTemp}°C`);
+    return;
+  }
+
+  if (spMode === 3) {
+    _setAttr(r.spdNdlG, 'transform', `rotate(${sa.toFixed(2)} 212 190)`);
+    _setAttr(r.rpmNdlG, 'transform', `rotate(${ra.toFixed(2)} 668 190)`);
+    _setTxtEl(r.spdTxt, String(spd));
+    _setTxtEl(r.tripTxt, `km/h • ${distStr} km`);
+    _setTxtEl(r.consVoltTxt, `${avgCons} L/100 • ${volt.toFixed(1)}V`);
+    _setTxtEl(r.gearLineTxt, `N  [${gear}]  D`);
+    _setTxtEl(r.railTxt, `RAY ${railBar} bar`);
+    _setTxtEl(r.boostTxt, `TURBO ${boostBar.toFixed(2)} b`);
+    _setTxtEl(r.tempTxt, `50 • ${temp}°C • 130`); _setAttr(r.tempTxt, 'fill', highTemp ? '#EF4444' : '#94A3B8');
+    _setTxtEl(r.outTempTxt, outTemp !== '--' ? outTemp + '.0 °C' : '--');
+    _setTxtEl(r.clockTxt, hm);
+    return;
+  }
+
+  if (spMode === 4) {
+    const spR = Math.min(1, spd / maxSpd), rpR = Math.min(1, rpm / 6000);
+    const [spDotX, spDotY] = samplePolyline(_dgLPts, spR);
+    const [rpDotX, rpDotY] = samplePolyline(_dgRPts, rpR);
+    _setAttr(r.spdDash, 'stroke-dasharray', `${Math.round(spR * 390)} 440`);
+    _setAttr(r.rpmDash, 'stroke-dasharray', `${Math.round(rpR * 390)} 440`);
+    _setAttr(r.spdDot, 'cx', spDotX.toFixed(1)); _setAttr(r.spdDot, 'cy', spDotY.toFixed(1));
+    _setAttr(r.rpmDot, 'cx', rpDotX.toFixed(1)); _setAttr(r.rpmDot, 'cy', rpDotY.toFixed(1));
+    _setTxtEl(r.spdTxt, String(spd));
+    _setTxtEl(r.tripTxt, `${distStr} km`);
+    _setTxtEl(r.consRpmTxt, `${avgCons} L/100 • ${rpm} RPM`);
+    _setTxtEl(r.boostMafTxt, `TURBO ${boostBar.toFixed(2)} b • MAF ${s.mafGs || '0.0'}`);
+    _setTxtEl(r.railClockTxt, `RAY ${railBar} bar  •  ${hm}`);
+    _setTxtEl(r.gearTempOutTxt, `${cfg.showGear ? 'D' + gear + '  •  ' : ''}${temp}°C  •  ${outTemp}°C`);
+    _setAttr(r.gearTempOutTxt, 'fill', highTemp ? '#EF4444' : '#E2E8F0');
+    return;
+  }
+
+  // spMode === 5 (Classic dual arc)
+  _setAttr(r.rpmNdlG, 'transform', `rotate(${ra.toFixed(2)} 198 186)`);
+  _setAttr(r.spdNdlG, 'transform', `rotate(${sa.toFixed(2)} 682 186)`);
+  _setAttr(r.rpmArc, 'd', arcPath(198, 186, 122, -135, ra));
+  _setAttr(r.spdArc, 'd', arcPath(682, 186, 122, -135, sa));
+  _setTxtEl(r.gearTxt, String(gear));
+  _setTxtEl(r.rpmTxt, `${rpm} RPM`);
+  _setTxtEl(r.spdTxt, String(spd));
+  _setTxtEl(r.boostTxt, `${boostPsi.toFixed(1)} psi`);
+  _setTxtEl(r.railTxt, `${railBar} bar`);
+  _setTxtEl(r.iatTxt, `${iatTemp} °C`);
+  _setTxtEl(r.voltTxt, `${volt.toFixed(1)} V`); _setAttr(r.voltTxt, 'fill', lowVolt ? '#EF4444' : '#34D399');
+  _setTxtEl(r.clockOutTxt, `${hm}  •  ${outTemp}°C`);
+  _setTxtEl(r.tempTxt, `${temp}°C`); _setAttr(r.tempTxt, 'fill', highTemp ? '#EF4444' : acc);
+  _setTxtEl(r.tripTxt, `TRIP ${distStr} km`);
 }
 
 function renderGaugeFrame(s) {
@@ -3929,14 +4221,22 @@ function renderGaugeFrame(s) {
   const ndl = cfg.needle || def.needle;
   const dialCol = cfg.dialColor || def.dialColor || '#F8FAFC';
   const face = cfg.face || def.face || 'glass';
+  const maxSpd = Math.max(180, Math.round((Number(cfg.maxSpd || 240)) / 20) * 20);
+  const radioShort = (st.activeRadioName && st.activeRadioName !== 'Seçilmedi') ? st.activeRadioName.slice(0, 14) : 'RADYO';
+  const layoutKey = `${spMode}|${acc}|${ndl}|${dialCol}|${face}|${maxSpd}|${cfg.font}|${cfg.showGear ? 1 : 0}|${cfg.showShift ? 1 : 0}|${cfg.showBars ? 1 : 0}|${radioShort}`;
+
+  if (_dgLayoutKey === layoutKey && _dgRefs.svg && stage.firstElementChild === _dgRefs.svg) {
+    _updateGaugeDynamic(s, cfg, acc, ndl, maxSpd);
+    return;
+  }
+
   const faceFill = gaugeFaceFill(face);
   const faceDefs = gaugeFaceDefs(face, acc);
   const spd = Math.max(0, Number(s.speed || 0)), rpm = Math.max(0, Number(s.rpm || 0)), temp = Number(s.coolantTemp || 0);
   const mapKpa = Number(s.mapKpa || 100), railBar = Number(s.railBar || 0), iatTemp = Number(s.iatTemp || 0);
   const volt = parseFloat(s.voltage || '0') || 0, milOn = !!s.milOn;
   const outTemp = s.weatherTemp && s.weatherTemp !== '--' ? s.weatherTemp : '--';
-  const maxSpd = Math.max(180, Math.round((Number(cfg.maxSpd || 240)) / 20) * 20);
-  const spdSteps = Math.max(2, Math.round(maxSpd / 10)); // Her 20 km/s büyük rakam, her 10 km/s ara çizgi
+  const spdSteps = Math.max(2, Math.round(maxSpd / 10));
   const spdFontSz = maxSpd >= 260 ? 10.5 : maxSpd >= 240 ? 11.2 : 12;
   const boostBar = Math.max(0, (mapKpa - 101) / 100), boostPsi = Math.max(0, (mapKpa - 101) * 0.145038), instCons = calcInstantConsumption(s);
   const avgCons = tripStats.distKm > 0.05 ? Number(((tripStats.fuelL / tripStats.distKm) * 100).toFixed(1)) : (instCons || 4.9);
@@ -3946,10 +4246,6 @@ function renderGaugeFrame(s) {
   const fnt = cfg.font === 'italic' ? 'font-style:italic;font-weight:900;' : cfg.font === 'tech' ? 'letter-spacing:1.2px;font-weight:900;' : 'font-weight:900;';
   const highTemp = temp >= (s.maxTemp || 102), lowVolt = volt > 0.5 && volt < 11.7, motorOn = rpm > 300 || spd > 0;
   const railR = Math.min(1, Math.max(0, railBar / 1600)), tempR = Math.min(1, Math.max(0, (temp - 40) / 90));
-  const radioShort = (st.activeRadioName && st.activeRadioName !== 'Seçilmedi') ? st.activeRadioName.slice(0, 14) : 'RADYO';
-  const mp = document.getElementById('spMotorPill'); if (mp) { mp.textContent = motorOn ? `${rpm} RPM` : 'Motor Kapalı'; mp.classList.toggle('on', motorOn); }
-  setTxt('spGps', s.hasRealGps ? (s.city || 'GPS AKTİF').toUpperCase() : 'KONUM BEKLENİYOR');
-  // 4.000 RPM ve sonrası kırmızı yay açısı: -135 + (4/6)*270 = +45° -> +135°
   const redAngStart = 45, redAngEnd = 135;
   const rpmNdl = rpm >= 4000 ? '#EF4444' : ndl;
 
@@ -3968,16 +4264,16 @@ function renderGaugeFrame(s) {
     <line x1="350" y1="295" x2="530" y2="295" stroke="${acc}" stroke-width="1" opacity="0.4"/>
     ${cfg.showShift ? shiftStripSvg(rpm, motorOn, lowVolt, milOn, highTemp, acc) : ''}
     ${miniClockSvg(440, 102, 34, acc)}
-    <text x="440" y="156" fill="#E0F2FE" font-size="13" font-weight="800" text-anchor="middle">${outTemp !== '--' ? '+' + outTemp + '.0 °C' : '-- °C'}</text>
+    <text id="dgOutTempTxt" x="440" y="156" fill="#E0F2FE" font-size="13" font-weight="800" text-anchor="middle">${outTemp !== '--' ? '+' + outTemp + '.0 °C' : '-- °C'}</text>
     ${cfg.showBars ? `
       <path d="${arcPath(88, 224, 62, -145, -35)}" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="5" stroke-linecap="round"/>
-      <path d="${arcPath(88, 224, 62, -145, railA)}" fill="none" stroke="${acc}" stroke-width="5" stroke-linecap="round" filter="url(#bGl)"/>
-      <g transform="rotate(${railA.toFixed(1)} 88 224)"><line x1="88" y1="228" x2="88" y2="170" stroke="${ndl}" stroke-width="3" stroke-linecap="round"/></g>
-      <text x="64" y="302" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">RAY ${railBar} b</text>
+      <path id="dgRailArc" d="${arcPath(88, 224, 62, -145, railA)}" fill="none" stroke="${acc}" stroke-width="5" stroke-linecap="round"/>
+      <g id="dgRailNdlG" transform="rotate(${railA.toFixed(1)} 88 224)"><line x1="88" y1="228" x2="88" y2="170" stroke="${ndl}" stroke-width="3" stroke-linecap="round"/></g>
+      <text id="dgRailTxt" x="64" y="302" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">RAY ${railBar} b</text>
       <path d="${arcPath(792, 224, 62, 35, 145)}" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="5" stroke-linecap="round"/>
-      <path d="${arcPath(792, 224, 62, tempA, 145)}" fill="none" stroke="${highTemp ? '#EF4444' : acc}" stroke-width="5" stroke-linecap="round" filter="url(#bGl)"/>
-      <g transform="rotate(${tempA.toFixed(1)} 792 224)"><line x1="792" y1="228" x2="792" y2="170" stroke="${ndl}" stroke-width="3" stroke-linecap="round"/></g>
-      <text x="816" y="302" fill="${highTemp ? '#EF4444' : acc}" font-size="11" font-weight="800" text-anchor="middle">${temp}°C</text>
+      <path id="dgTempArc" d="${arcPath(792, 224, 62, tempA, 145)}" fill="none" stroke="${highTemp ? '#EF4444' : acc}" stroke-width="5" stroke-linecap="round"/>
+      <g id="dgTempNdlG" transform="rotate(${tempA.toFixed(1)} 792 224)"><line x1="792" y1="228" x2="792" y2="170" stroke="${ndl}" stroke-width="3" stroke-linecap="round"/></g>
+      <text id="dgTempTxt" x="816" y="302" fill="${highTemp ? '#EF4444' : acc}" font-size="11" font-weight="800" text-anchor="middle">${temp}°C</text>
     ` : ''}
     <circle cx="${lx}" cy="${ly}" r="${R + 9}" fill="none" stroke="${acc}" stroke-width="7" opacity="0.62" filter="url(#bGl)"/>
     <circle cx="${lx}" cy="${ly}" r="${R + 3}" fill="${faceFill}" stroke="#E0F2FE" stroke-width="2.2"/>
@@ -3985,8 +4281,8 @@ function renderGaugeFrame(s) {
     <circle cx="${lx}" cy="${ly}" r="48" fill="#030A18" stroke="${acc}" stroke-width="2" opacity="0.88"/>
     ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0, dialCol)}
     <text x="${lx}" y="${ly + 32}" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">km/h</text>
-    <text x="${lx}" y="${ly + 82}" fill="${dialCol}" font-size="30" text-anchor="middle" style="${fnt}">${spd}</text>
-    ${gaugeNeedleSvg(lx, ly, 114, 18, sa, ndl, 'bGl')}
+    <text id="dgSpdTxt" x="${lx}" y="${ly + 82}" fill="${dialCol}" font-size="30" text-anchor="middle" style="${fnt}">${spd}</text>
+    ${gaugeNeedleSvg(lx, ly, 114, 18, sa, ndl, 'bGl', 'dgSpd')}
     <circle cx="${rx}" cy="${ry}" r="${R + 9}" fill="none" stroke="${acc}" stroke-width="7" opacity="0.62" filter="url(#bGl)"/>
     <circle cx="${rx}" cy="${ry}" r="${R + 3}" fill="${faceFill}" stroke="#E0F2FE" stroke-width="2.2"/>
     ${gaugeDialOverlay(rx, ry, R + 1, face)}
@@ -3994,16 +4290,13 @@ function renderGaugeFrame(s) {
     <circle cx="${rx}" cy="${ry}" r="48" fill="#030A18" stroke="${acc}" stroke-width="2" opacity="0.88"/>
     ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 15, 0, dialCol)}
     <text x="${rx}" y="${ry + 32}" fill="${acc}" font-size="10.5" font-weight="800" text-anchor="middle">1/min x 1000</text>
-    ${cfg.showGear ? `<text x="${rx}" y="${ry + 84}" fill="${dialCol}" font-size="32" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
-    ${gaugeNeedleSvg(rx, ry, 114, 18, ra, rpmNdl, 'bGl')}
+    ${cfg.showGear ? `<text id="dgGearTxt" x="${rx}" y="${ry + 84}" fill="${dialCol}" font-size="32" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
+    ${gaugeNeedleSvg(rx, ry, 114, 18, ra, rpmNdl, 'bGl', 'dgRpm')}
     ${cfg.showBars ? `<rect x="276" y="328" width="328" height="30" rx="8" fill="rgba(2,10,28,0.88)" stroke="${acc}" stroke-opacity="0.55"/>
-    <text x="342" y="348" fill="${acc}" font-size="11.5" font-weight="800" text-anchor="middle">TRIP <tspan fill="#fff">${distStr}</tspan> km</text>
-    <text x="442" y="348" fill="${acc}" font-size="11.5" font-weight="800" text-anchor="middle">${avgCons} <tspan fill="#94A3B8">L/100</tspan></text>
-    <text x="542" y="348" fill="${acc}" font-size="11.5" font-weight="800" text-anchor="middle">${volt.toFixed(1)}V • ${boostBar.toFixed(2)}b</text>` : ''}</svg>`;
-    return;
-  }
-
-  if (spMode === 1) {
+    <text x="342" y="348" fill="${acc}" font-size="11.5" font-weight="800" text-anchor="middle">TRIP <tspan id="dgTripTxt" fill="#fff">${distStr}</tspan> km</text>
+    <text x="442" y="348" fill="${acc}" font-size="11.5" font-weight="800" text-anchor="middle"><tspan id="dgConsTxt">${avgCons}</tspan> <tspan fill="#94A3B8">L/100</tspan></text>
+    <text id="dgVoltBoostTxt" x="542" y="348" fill="${acc}" font-size="11.5" font-weight="800" text-anchor="middle">${volt.toFixed(1)}V • ${boostBar.toFixed(2)}b</text>` : ''}</svg>`;
+  } else if (spMode === 1) {
     const lx = 228, ly = 186, rx = 652, ry = 186, R = 126;
     const sa = -135 + Math.min(1, spd / maxSpd) * 270, ra = -135 + Math.min(1, rpm / 6000) * 270;
     stage.innerHTML = `<svg viewBox="0 0 880 370"><defs>${faceDefs}
@@ -4013,46 +4306,43 @@ function renderGaugeFrame(s) {
     <path d="M 190 368 L 410 245 L 470 245 L 690 368" fill="${acc}" fill-opacity="0.08" stroke="${acc}" stroke-width="2.2" filter="url(#rGl)"/>
     ${cfg.showShift ? shiftStripSvg(rpm, motorOn, lowVolt, milOn, highTemp, acc) : ''}
     ${miniClockSvg(440, 118, 34, acc)}
-    <text x="440" y="172" fill="#E2E8F0" font-size="13" font-weight="800" text-anchor="middle">${outTemp !== '--' ? '+' + outTemp + '.0 °C' : '-- °C'}</text>
+    <text id="dgOutTempTxt" x="440" y="172" fill="#E2E8F0" font-size="13" font-weight="800" text-anchor="middle">${outTemp !== '--' ? '+' + outTemp + '.0 °C' : '-- °C'}</text>
     <circle cx="${lx}" cy="${ly}" r="${R + 8}" fill="${face === 'stealth' ? 'url(#rIn)' : faceFill}" stroke="${acc}" stroke-width="2.6" filter="url(#rGl)"/>
     ${gaugeDialOverlay(lx, ly, R + 6, face)}
     <circle cx="${lx}" cy="${ly}" r="64" fill="#060203" stroke="${acc}" stroke-opacity="0.55" stroke-width="1.5"/>
     ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0, dialCol)}
-    <text x="${lx}" y="${ly + 16}" fill="${dialCol}" font-size="50" text-anchor="middle" style="${fnt}">${spd}</text>
+    <text id="dgSpdTxt" x="${lx}" y="${ly + 16}" fill="${dialCol}" font-size="50" text-anchor="middle" style="${fnt}">${spd}</text>
     <text x="${lx}" y="${ly + 36}" fill="${acc}" font-size="12" font-weight="800" text-anchor="middle">km/h</text>
-    <path d="${arcPath(lx, ly, R + 8, -135, sa)}" fill="none" stroke="${ndl}" stroke-width="6" stroke-linecap="round" filter="url(#rGl)"/>
-    ${gaugeArcPointerSvg(lx, ly, R + 6, R - 20, sa, ndl, 'rGl')}
+    <path id="dgSpdArc" d="${arcPath(lx, ly, R + 8, -135, sa)}" fill="none" stroke="${ndl}" stroke-width="6" stroke-linecap="round"/>
+    ${gaugeArcPointerSvg(lx, ly, R + 6, R - 20, sa, ndl, 'rGl', 'dgSpd')}
     <circle cx="${rx}" cy="${ry}" r="${R + 8}" fill="${face === 'stealth' ? 'url(#rIn)' : faceFill}" stroke="${acc}" stroke-width="2.6" filter="url(#rGl)"/>
     ${gaugeDialOverlay(rx, ry, R + 6, face)}
     <path d="${arcPath(rx, ry, R + 1, redAngStart, redAngEnd)}" fill="none" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
     <circle cx="${rx}" cy="${ry}" r="64" fill="#060203" stroke="${acc}" stroke-opacity="0.55" stroke-width="1.5"/>
     ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 16, 0, dialCol)}
-    ${cfg.showGear ? `<text x="${rx}" y="${ry + 22}" fill="${dialCol}" font-size="58" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
-    <text x="${rx}" y="${ry + 44}" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">${motorOn ? rpm + ' RPM' : 'READY'}</text>
-    <path d="${arcPath(rx, ry, R + 8, -135, ra)}" fill="none" stroke="${rpmNdl}" stroke-width="6" stroke-linecap="round" filter="url(#rGl)"/>
-    ${gaugeArcPointerSvg(rx, ry, R + 6, R - 20, ra, rpmNdl, 'rGl')}
+    ${cfg.showGear ? `<text id="dgGearTxt" x="${rx}" y="${ry + 22}" fill="${dialCol}" font-size="58" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
+    <text id="dgRpmSubTxt" x="${rx}" y="${ry + 44}" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">${motorOn ? rpm + ' RPM' : 'READY'}</text>
+    <path id="dgRpmArc" d="${arcPath(rx, ry, R + 8, -135, ra)}" fill="none" stroke="${rpmNdl}" stroke-width="6" stroke-linecap="round"/>
+    ${gaugeArcPointerSvg(rx, ry, R + 6, R - 20, ra, rpmNdl, 'rGl', 'dgRpm')}
     ${cfg.showBars ? `
       <path d="${arcPath(74, 250, 52, -145, -40)}" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="6"/>
-      <path d="${arcPath(74, 250, 52, -145, -145 + railR * 105)}" fill="none" stroke="${acc}" stroke-width="6"/>
-      <text x="64" y="325" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">RAY ${railBar}</text>
+      <path id="dgRailArc" d="${arcPath(74, 250, 52, -145, -145 + railR * 105)}" fill="none" stroke="${acc}" stroke-width="6"/>
+      <text id="dgRailTxt" x="64" y="325" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">RAY ${railBar}</text>
       <path d="${arcPath(806, 250, 52, 40, 145)}" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="6"/>
-      <path d="${arcPath(806, 250, 52, 145 - tempR * 105, 145)}" fill="none" stroke="${highTemp ? '#EF4444' : acc}" stroke-width="6"/>
-      <text x="816" y="325" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">${temp}°C</text>
+      <path id="dgTempArc" d="${arcPath(806, 250, 52, 145 - tempR * 105, 145)}" fill="none" stroke="${highTemp ? '#EF4444' : acc}" stroke-width="6"/>
+      <text id="dgTempTxt" x="816" y="325" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">${temp}°C</text>
       <rect x="260" y="324" width="360" height="28" rx="99" fill="rgba(18,4,4,0.9)" stroke="${acc}" stroke-width="1.2"/>
-      <text x="340" y="343" fill="#CBD5E1" font-size="11.5" font-weight="800" text-anchor="middle">TOTAL <tspan fill="#fff">${totStr}</tspan> km</text>
-      <text x="465" y="343" fill="#CBD5E1" font-size="11.5" font-weight="800" text-anchor="middle">TRIP <tspan fill="#fff">${distStr}</tspan></text>
-      <text x="562" y="343" fill="${ndl}" font-size="11.5" font-weight="900" text-anchor="middle">SPORT ${gear}</text>
+      <text x="340" y="343" fill="#CBD5E1" font-size="11.5" font-weight="800" text-anchor="middle">TOTAL <tspan id="dgTotTxt" fill="#fff">${totStr}</tspan> km</text>
+      <text x="465" y="343" fill="#CBD5E1" font-size="11.5" font-weight="800" text-anchor="middle">TRIP <tspan id="dgTripTxt" fill="#fff">${distStr}</tspan></text>
+      <text id="dgSportGearTxt" x="562" y="343" fill="${ndl}" font-size="11.5" font-weight="900" text-anchor="middle">SPORT ${gear}</text>
     ` : ''}</svg>`;
-    return;
-  }
-
-  if (spMode === 2) {
+  } else if (spMode === 2) {
     const lx = 175, ly = 182, rx = 705, ry = 182, R = 122;
     const sa = -135 + Math.min(1, spd / maxSpd) * 270, ra = -135 + Math.min(1, rpm / 6000) * 270;
-    const segs = (x0, y0, ratio, isRedEnd) => {
+    const segs = (idPre, x0, y0, ratio, isRedEnd) => {
       let out = ''; for (let i = 0; i < 10; i++) {
         const on = ratio * 10 > i, col = on ? (isRedEnd && i >= 8 ? '#EF4444' : acc) : 'rgba(255,255,255,0.12)';
-        out += `<rect x="${x0 + i * 16}" y="${y0}" width="12" height="10" rx="2" fill="${col}"/>`;
+        out += `<rect id="${idPre}${i}" x="${x0 + i * 16}" y="${y0}" width="12" height="10" rx="2" fill="${col}"/>`;
       } return out;
     };
     stage.innerHTML = `<svg viewBox="0 0 880 370"><defs>${faceDefs}
@@ -4064,7 +4354,7 @@ function renderGaugeFrame(s) {
     <rect x="296" y="64" width="288" height="44" rx="10" fill="rgba(15,23,42,0.88)" stroke="${acc}" stroke-opacity="0.6"/>
     <text x="352" y="83" fill="#94A3B8" font-size="9" font-weight="800" text-anchor="middle">DRIVE MODE</text>
     <text x="352" y="99" fill="#E0F2FE" font-size="11.5" font-weight="900" text-anchor="middle">SPORT</text>
-    ${cfg.showGear ? `<text x="440" y="97" fill="${acc}" font-size="30" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
+    ${cfg.showGear ? `<text id="dgGearTxt" x="440" y="97" fill="${acc}" font-size="30" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
     <text x="528" y="83" fill="#94A3B8" font-size="9" font-weight="800" text-anchor="middle">RADIO</text>
     <text x="528" y="99" fill="#E0F2FE" font-size="10.5" font-weight="800" text-anchor="middle">${esc(radioShort)}</text>
     <polygon points="310,270 365,152 515,152 570,270" fill="${acc}" fill-opacity="0.14" stroke="${acc}" stroke-width="1.5"/>
@@ -4078,32 +4368,29 @@ function renderGaugeFrame(s) {
     </g>
     <circle cx="${lx}" cy="${ly}" r="${R}" fill="${faceFill}" stroke="${acc}" stroke-width="3.5" filter="url(#mGl)"/>
     ${gaugeDialOverlay(lx, ly, R - 1, face)}
-    <path d="${wedgePath(lx, ly, R - 4, 56, -135, sa)}" fill="url(#mWdg)"/>
+    <path id="dgSpdWdg" d="${wedgePath(lx, ly, R - 4, 56, -135, sa)}" fill="url(#mWdg)"/>
     <circle cx="${lx}" cy="${ly}" r="52" fill="#0C1024" stroke="${acc}" stroke-width="2.2"/>
     ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz - 0.5, 0, dialCol)}
-    ${gaugeArcPointerSvg(lx, ly, R - 3, 55, sa, ndl, 'mGl')}
-    <text x="${lx}" y="${ly + 14}" fill="${dialCol}" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
+    ${gaugeArcPointerSvg(lx, ly, R - 3, 55, sa, ndl, 'mGl', 'dgSpd')}
+    <text id="dgSpdTxt" x="${lx}" y="${ly + 14}" fill="${dialCol}" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
     <text x="${lx}" y="${ly + 82}" fill="#94A3B8" font-size="11" font-weight="800" text-anchor="middle">km/h</text>
     <circle cx="${rx}" cy="${ry}" r="${R}" fill="${faceFill}" stroke="${acc}" stroke-width="3.5" filter="url(#mGl)"/>
     ${gaugeDialOverlay(rx, ry, R - 1, face)}
-    <path d="${wedgePath(rx, ry, R - 4, 56, -135, ra)}" fill="url(#mWdg)"/>
+    <path id="dgRpmWdg" d="${wedgePath(rx, ry, R - 4, 56, -135, ra)}" fill="url(#mWdg)"/>
     <path d="${arcPath(rx, ry, R - 1, redAngStart, redAngEnd)}" fill="none" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
     <circle cx="${rx}" cy="${ry}" r="52" fill="#0C1024" stroke="${acc}" stroke-width="2.2"/>
     ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 14, 0, dialCol)}
-    ${gaugeArcPointerSvg(rx, ry, R - 3, 55, ra, rpmNdl, 'mGl')}
-    <text x="${rx}" y="${ry + 12}" fill="${dialCol}" font-size="28" text-anchor="middle" style="${fnt}">${rpm}</text>
+    ${gaugeArcPointerSvg(rx, ry, R - 3, 55, ra, rpmNdl, 'mGl', 'dgRpm')}
+    <text id="dgRpmTxt" x="${rx}" y="${ry + 12}" fill="${dialCol}" font-size="28" text-anchor="middle" style="${fnt}">${rpm}</text>
     <text x="${rx}" y="${ry + 82}" fill="#94A3B8" font-size="11" font-weight="800" text-anchor="middle">RPM</text>
     ${cfg.showBars ? `
-      <text x="275" y="294" fill="#94A3B8" font-size="10.5" font-weight="800">RAY ${railBar} bar</text>${segs(275, 300, railR, false)}
-      <text x="458" y="294" fill="#94A3B8" font-size="10.5" font-weight="800">SU ${temp}°C</text>${segs(458, 300, tempR, true)}
-      <text x="295" y="344" fill="#E2E8F0" font-size="13" font-weight="800">${distStr} km</text>
-      <text x="440" y="344" fill="${acc}" font-size="13" font-weight="800" text-anchor="middle">${hm}</text>
-      <text x="585" y="344" fill="#E2E8F0" font-size="13" font-weight="800" text-anchor="end">${outTemp}°C</text>
+      <text id="dgRailTxt" x="275" y="294" fill="#94A3B8" font-size="10.5" font-weight="800">RAY ${railBar} bar</text>${segs('dgRS', 275, 300, railR, false)}
+      <text id="dgTempTxt" x="458" y="294" fill="#94A3B8" font-size="10.5" font-weight="800">SU ${temp}°C</text>${segs('dgTS', 458, 300, tempR, true)}
+      <text id="dgTripTxt" x="295" y="344" fill="#E2E8F0" font-size="13" font-weight="800">${distStr} km</text>
+      <text id="dgClockTxt" x="440" y="344" fill="${acc}" font-size="13" font-weight="800" text-anchor="middle">${hm}</text>
+      <text id="dgOutTempTxt" x="585" y="344" fill="#E2E8F0" font-size="13" font-weight="800" text-anchor="end">${outTemp}°C</text>
     ` : ''}</svg>`;
-    return;
-  }
-
-  if (spMode === 3) {
+  } else if (spMode === 3) {
     const lx = 212, ly = 190, rx = 668, ry = 190, R = 132;
     const sa = -135 + Math.min(1, spd / maxSpd) * 270, ra = -135 + Math.min(1, rpm / 6000) * 270;
     stage.innerHTML = `<svg viewBox="0 0 880 370"><defs>${faceDefs}
@@ -4112,34 +4399,30 @@ function renderGaugeFrame(s) {
     </defs><rect width="880" height="370" fill="#020307"/>
     <polygon points="275,370 390,235 490,235 605,370" fill="url(#cbFl)"/>
     ${cfg.showShift ? shiftStripSvg(rpm, motorOn, lowVolt, milOn, highTemp, acc) : ''}
-    <text x="348" y="54" fill="#E2E8F0" font-size="12" font-weight="800">${outTemp !== '--' ? outTemp + '.0 °C' : '--'}</text>
-    <text x="532" y="54" fill="#E2E8F0" font-size="12" font-weight="800" text-anchor="end">${hm}</text>
+    <text id="dgOutTempTxt" x="348" y="54" fill="#E2E8F0" font-size="12" font-weight="800">${outTemp !== '--' ? outTemp + '.0 °C' : '--'}</text>
+    <text id="dgClockTxt" x="532" y="54" fill="#E2E8F0" font-size="12" font-weight="800" text-anchor="end">${hm}</text>
     <rect x="380" y="106" width="120" height="106" rx="16" fill="rgba(8,14,24,0.92)" stroke="${acc}" stroke-width="2" filter="url(#cbGl)"/>
-    <text x="440" y="154" fill="${dialCol}" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
-    <text x="440" y="175" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">km/h • ${distStr} km</text>
-    ${cfg.showBars ? `<text x="440" y="198" fill="#94A3B8" font-size="10.5" font-weight="700" text-anchor="middle">${avgCons} L/100 • ${volt.toFixed(1)}V</text>` : ''}
+    <text id="dgSpdTxt" x="440" y="154" fill="${dialCol}" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
+    <text id="dgTripTxt" x="440" y="175" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">km/h • ${distStr} km</text>
+    ${cfg.showBars ? `<text id="dgConsVoltTxt" x="440" y="198" fill="#94A3B8" font-size="10.5" font-weight="700" text-anchor="middle">${avgCons} L/100 • ${volt.toFixed(1)}V</text>` : ''}
     <circle cx="${lx}" cy="${ly}" r="${R + 10}" fill="${faceFill}" stroke="${acc}" stroke-width="8" filter="url(#cbGl)"/>
     ${gaugeDialOverlay(lx, ly, R + 2, face)}
     <circle cx="${lx}" cy="${ly}" r="${R + 2}" fill="none" stroke="#E2E8F0" stroke-width="1.6"/>
     ${drawTicks(lx, ly, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0, dialCol)}
-    ${gaugeNeedleSvg(lx, ly, 118, 18, sa, ndl, 'cbGl')}
-    ${cfg.showGear ? `<text x="${lx}" y="${ly + 76}" fill="${dialCol}" font-size="18" font-weight="900" text-anchor="middle">N  [${gear}]  D</text>` : ''}
-    ${cfg.showBars ? `<text x="${lx}" y="${ly + 102}" fill="#94A3B8" font-size="10.5" font-weight="800" text-anchor="middle">RAY ${railBar} bar</text>` : ''}
+    ${gaugeNeedleSvg(lx, ly, 118, 18, sa, ndl, 'cbGl', 'dgSpd')}
+    ${cfg.showGear ? `<text id="dgGearLineTxt" x="${lx}" y="${ly + 76}" fill="${dialCol}" font-size="18" font-weight="900" text-anchor="middle">N  [${gear}]  D</text>` : ''}
+    ${cfg.showBars ? `<text id="dgRailTxt" x="${lx}" y="${ly + 102}" fill="#94A3B8" font-size="10.5" font-weight="800" text-anchor="middle">RAY ${railBar} bar</text>` : ''}
     <circle cx="${rx}" cy="${ry}" r="${R + 10}" fill="${faceFill}" stroke="${acc}" stroke-width="8" filter="url(#cbGl)"/>
     ${gaugeDialOverlay(rx, ry, R + 2, face)}
     <circle cx="${rx}" cy="${ry}" r="${R + 2}" fill="none" stroke="#E2E8F0" stroke-width="1.6"/>
     <path d="${arcPath(rx, ry, R + 1, redAngStart, redAngEnd)}" fill="none" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
     ${drawTicks(rx, ry, R, 6, 30, 5, -135, 270, 4, fnt, 15, 0, dialCol)}
-    ${gaugeNeedleSvg(rx, ry, 118, 18, ra, rpmNdl, 'cbGl')}
-    ${cfg.showBars ? `<text x="${rx}" y="${ry + 80}" fill="#E2E8F0" font-size="13" font-weight="800" text-anchor="middle">TURBO ${boostBar.toFixed(2)} b</text>
-    <text x="${rx}" y="${ry + 102}" fill="${highTemp ? '#EF4444' : '#94A3B8'}" font-size="10.5" font-weight="800" text-anchor="middle">50 • ${temp}°C • 130</text>` : ''}</svg>`;
-    return;
-  }
-
-  if (spMode === 4) {
+    ${gaugeNeedleSvg(rx, ry, 118, 18, ra, rpmNdl, 'cbGl', 'dgRpm')}
+    ${cfg.showBars ? `<text id="dgBoostTxt" x="${rx}" y="${ry + 80}" fill="#E2E8F0" font-size="13" font-weight="800" text-anchor="middle">TURBO ${boostBar.toFixed(2)} b</text>
+    <text id="dgTempTxt" x="${rx}" y="${ry + 102}" fill="${highTemp ? '#EF4444' : '#94A3B8'}" font-size="10.5" font-weight="800" text-anchor="middle">50 • ${temp}°C • 130</text>` : ''}</svg>`;
+  } else if (spMode === 4) {
     const spR = Math.min(1, spd / maxSpd), rpR = Math.min(1, rpm / 6000);
-    const lPts = [[135, 288], [48, 214], [54, 128], [138, 56], [305, 38]];
-    const rPts = [[745, 288], [832, 214], [826, 128], [742, 56], [575, 38]];
+    const lPts = _dgLPts, rPts = _dgRPts;
     const lCurve = 'M ' + lPts.map(p => p.join(' ')).join(' L ');
     const rCurve = 'M ' + rPts.map(p => p.join(' ')).join(' L ');
     let spdLabels = '';
@@ -4176,61 +4459,64 @@ function renderGaugeFrame(s) {
       <rect x="60" y="34" width="14" height="5" rx="2" fill="#E0F2FE" filter="url(#mkGl)"/>
     </g>
     <path d="${lCurve}" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="8" stroke-linejoin="round"/>
-    <path d="${lCurve}" fill="none" stroke="${ndl}" stroke-width="5.5" stroke-dasharray="${Math.round(spR * 390)} 440" stroke-linejoin="round" filter="url(#mkGl)"/>
+    <path id="dgSpdDash" d="${lCurve}" fill="none" stroke="${ndl}" stroke-width="5.5" stroke-dasharray="${Math.round(spR * 390)} 440" stroke-linejoin="round"/>
     <path d="${lCurve}" fill="none" stroke="${dialCol}" stroke-opacity="0.65" stroke-width="1.3" stroke-linejoin="round"/>
-    <circle class="g-needle" cx="${spDotX.toFixed(1)}" cy="${spDotY.toFixed(1)}" r="6" fill="${ndl}" stroke="#FFFFFF" stroke-width="1.5" filter="url(#mkGl)"/>
+    <circle id="dgSpdDot" class="g-needle" cx="${spDotX.toFixed(1)}" cy="${spDotY.toFixed(1)}" r="6" fill="${ndl}" stroke="#FFFFFF" stroke-width="1.5"/>
     ${spdLabels}
     <rect x="150" y="156" width="128" height="46" rx="8" fill="rgba(5,12,27,0.88)" stroke="${acc}" stroke-opacity="0.55"/>
-    <text x="202" y="191" fill="${dialCol}" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
+    <text id="dgSpdTxt" x="202" y="191" fill="${dialCol}" font-size="38" text-anchor="middle" style="${fnt}">${spd}</text>
     <text x="254" y="188" fill="#94A3B8" font-size="11" font-weight="700">km/h</text>
     <path d="${rCurve}" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="8" stroke-linejoin="round"/>
     <path d="${redCurve}" fill="none" stroke="rgba(239,68,68,0.55)" stroke-width="8" stroke-linejoin="round"/>
-    <path d="${rCurve}" fill="none" stroke="${rpmNdl}" stroke-width="5.5" stroke-dasharray="${Math.round(rpR * 390)} 440" stroke-linejoin="round" filter="url(#mkGl)"/>
+    <path id="dgRpmDash" d="${rCurve}" fill="none" stroke="${rpmNdl}" stroke-width="5.5" stroke-dasharray="${Math.round(rpR * 390)} 440" stroke-linejoin="round"/>
     <path d="${rCurve}" fill="none" stroke="${dialCol}" stroke-opacity="0.65" stroke-width="1.3" stroke-linejoin="round"/>
-    <circle class="g-needle" cx="${rpDotX.toFixed(1)}" cy="${rpDotY.toFixed(1)}" r="6" fill="${rpmNdl}" stroke="#FFFFFF" stroke-width="1.5" filter="url(#mkGl)"/>
+    <circle id="dgRpmDot" class="g-needle" cx="${rpDotX.toFixed(1)}" cy="${rpDotY.toFixed(1)}" r="6" fill="${rpmNdl}" stroke="#FFFFFF" stroke-width="1.5"/>
     ${rpmLabels}
     ${cfg.showBars ? `
-      <text x="660" y="148" fill="#E2E8F0" font-size="12" font-weight="800" text-anchor="middle">TRIP <tspan fill="#fff">${distStr} km</tspan></text>
-      <text x="660" y="176" fill="#94A3B8" font-size="12" font-weight="800" text-anchor="middle">${avgCons} L/100 • ${rpm} RPM</text>
-      <text x="660" y="204" fill="${acc}" font-size="12" font-weight="800" text-anchor="middle">TURBO ${boostBar.toFixed(2)} b • MAF ${s.mafGs || '0.0'}</text>
-      <text x="150" y="340" fill="#94A3B8" font-size="12.5" font-weight="800">RAY ${railBar} bar  •  ${hm}</text>
+      <text x="660" y="148" fill="#E2E8F0" font-size="12" font-weight="800" text-anchor="middle">TRIP <tspan id="dgTripTxt" fill="#fff">${distStr} km</tspan></text>
+      <text id="dgConsRpmTxt" x="660" y="176" fill="#94A3B8" font-size="12" font-weight="800" text-anchor="middle">${avgCons} L/100 • ${rpm} RPM</text>
+      <text id="dgBoostMafTxt" x="660" y="204" fill="${acc}" font-size="12" font-weight="800" text-anchor="middle">TURBO ${boostBar.toFixed(2)} b • MAF ${s.mafGs || '0.0'}</text>
+      <text id="dgRailClockTxt" x="150" y="340" fill="#94A3B8" font-size="12.5" font-weight="800">RAY ${railBar} bar  •  ${hm}</text>
     ` : ''}
-    <text x="730" y="340" fill="${highTemp ? '#EF4444' : '#E2E8F0'}" font-size="12.5" font-weight="800" text-anchor="end">${cfg.showGear ? 'D' + gear + '  •  ' : ''}${temp}°C  •  ${outTemp}°C</text></svg>`;
-    return;
+    <text id="dgGearTempOutTxt" x="730" y="340" fill="${highTemp ? '#EF4444' : '#E2E8F0'}" font-size="12.5" font-weight="800" text-anchor="end">${cfg.showGear ? 'D' + gear + '  •  ' : ''}${temp}°C  •  ${outTemp}°C</text></svg>`;
+  } else {
+    const lx = 198, ly = 186, rx = 682, ry = 186, R = 124;
+    const ra = -135 + Math.min(1, rpm / 6000) * 270, sa = -135 + Math.min(1, spd / maxSpd) * 270;
+    stage.innerHTML = `<svg viewBox="0 0 880 370"><defs>${faceDefs}
+      <radialGradient id="cBg" cx="50%" cy="50%" r="70%"><stop offset="0%" stop-color="${acc}" stop-opacity="0.22"/><stop offset="100%" stop-color="#030712"/></radialGradient>
+      <filter id="cGl" filterUnits="userSpaceOnUse" x="-40" y="-40" width="960" height="450"><feGaussianBlur stdDeviation="4.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs><rect width="880" height="370" fill="url(#cBg)"/>
+    ${cfg.showShift ? shiftStripSvg(rpm, motorOn, lowVolt, milOn, highTemp, acc) : ''}
+    ${cfg.showBars ? `<rect x="336" y="74" width="208" height="218" rx="14" fill="rgba(4,12,28,0.9)" stroke="${acc}" stroke-width="1.6"/>
+    <text x="440" y="106" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">🎵 ${esc(radioShort)}</text>
+    <line x1="354" y1="118" x2="526" y2="118" stroke="${acc}" stroke-opacity="0.32"/>
+    <text x="360" y="148" fill="#94A3B8" font-size="11" font-weight="700">TURBO</text><text id="dgBoostTxt" x="520" y="148" fill="#fff" font-size="14" font-weight="900" text-anchor="end">${boostPsi.toFixed(1)} psi</text>
+    <text x="360" y="180" fill="#94A3B8" font-size="11" font-weight="700">YAKIT RAY</text><text id="dgRailTxt" x="520" y="180" fill="#fff" font-size="14" font-weight="900" text-anchor="end">${railBar} bar</text>
+    <text x="360" y="212" fill="#94A3B8" font-size="11" font-weight="700">EMME</text><text id="dgIatTxt" x="520" y="212" fill="#fff" font-size="14" font-weight="900" text-anchor="end">${iatTemp} °C</text>
+    <text x="360" y="244" fill="#94A3B8" font-size="11" font-weight="700">AKÜ</text><text id="dgVoltTxt" x="520" y="244" fill="${lowVolt ? '#EF4444' : '#34D399'}" font-size="14" font-weight="900" text-anchor="end">${volt.toFixed(1)} V</text>
+    <text id="dgClockOutTxt" x="440" y="274" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">${hm}  •  ${outTemp}°C</text>` : ''}
+    <circle cx="${lx}" cy="${ly}" r="${R + 7}" fill="${faceFill}" stroke="${acc}" stroke-width="5" opacity="0.88" filter="url(#cGl)"/>
+    ${gaugeDialOverlay(lx, ly, R + 4, face)}
+    <path d="${arcPath(lx, ly, R + 1, redAngStart, redAngEnd)}" fill="none" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
+    <path id="dgRpmArc" d="${arcPath(lx, ly, R - 2, -135, ra)}" fill="none" stroke="${rpmNdl}" stroke-width="8" stroke-linecap="round"/>
+    ${drawTicks(lx, ly, R, 6, 30, 5, -135, 270, 4, fnt, 14, 0, dialCol)}
+    ${gaugeArcPointerSvg(lx, ly, R + 4, R - 22, ra, rpmNdl, 'cGl', 'dgRpm')}
+    ${cfg.showGear ? `<text id="dgGearTxt" x="${lx}" y="${ly + 14}" fill="${dialCol}" font-size="48" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
+    <text id="dgRpmTxt" x="${lx}" y="${ly + 38}" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">${rpm} RPM</text>
+    <circle cx="${rx}" cy="${ry}" r="${R + 7}" fill="${faceFill}" stroke="${acc}" stroke-width="5" opacity="0.88" filter="url(#cGl)"/>
+    ${gaugeDialOverlay(rx, ry, R + 4, face)}
+    <path id="dgSpdArc" d="${arcPath(rx, ry, R - 2, -135, sa)}" fill="none" stroke="${ndl}" stroke-width="8" stroke-linecap="round"/>
+    ${drawTicks(rx, ry, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0, dialCol)}
+    ${gaugeArcPointerSvg(rx, ry, R + 4, R - 22, sa, ndl, 'cGl', 'dgSpd')}
+    <text id="dgSpdTxt" x="${rx}" y="${ry + 16}" fill="${dialCol}" font-size="48" text-anchor="middle" style="${fnt}">${spd}</text>
+    <text x="${rx}" y="${ry + 38}" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">km/h</text>
+    ${cfg.showBars ? `<text id="dgTempTxt" x="64" y="340" fill="${highTemp ? '#EF4444' : acc}" font-size="12" font-weight="800">${temp}°C</text>
+    <text id="dgTripTxt" x="816" y="340" fill="${acc}" font-size="12" font-weight="800" text-anchor="end">TRIP ${distStr} km</text>` : ''}</svg>`;
   }
 
-  const lx = 198, ly = 186, rx = 682, ry = 186, R = 124;
-  const ra = -135 + Math.min(1, rpm / 6000) * 270, sa = -135 + Math.min(1, spd / maxSpd) * 270;
-  stage.innerHTML = `<svg viewBox="0 0 880 370"><defs>${faceDefs}
-    <radialGradient id="cBg" cx="50%" cy="50%" r="70%"><stop offset="0%" stop-color="${acc}" stop-opacity="0.22"/><stop offset="100%" stop-color="#030712"/></radialGradient>
-    <filter id="cGl" filterUnits="userSpaceOnUse" x="-40" y="-40" width="960" height="450"><feGaussianBlur stdDeviation="4.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-  </defs><rect width="880" height="370" fill="url(#cBg)"/>
-  ${cfg.showShift ? shiftStripSvg(rpm, motorOn, lowVolt, milOn, highTemp, acc) : ''}
-  ${cfg.showBars ? `<rect x="336" y="74" width="208" height="218" rx="14" fill="rgba(4,12,28,0.9)" stroke="${acc}" stroke-width="1.6"/>
-  <text x="440" y="106" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">🎵 ${esc(radioShort)}</text>
-  <line x1="354" y1="118" x2="526" y2="118" stroke="${acc}" stroke-opacity="0.32"/>
-  <text x="360" y="148" fill="#94A3B8" font-size="11" font-weight="700">TURBO</text><text x="520" y="148" fill="#fff" font-size="14" font-weight="900" text-anchor="end">${boostPsi.toFixed(1)} psi</text>
-  <text x="360" y="180" fill="#94A3B8" font-size="11" font-weight="700">YAKIT RAY</text><text x="520" y="180" fill="#fff" font-size="14" font-weight="900" text-anchor="end">${railBar} bar</text>
-  <text x="360" y="212" fill="#94A3B8" font-size="11" font-weight="700">EMME</text><text x="520" y="212" fill="#fff" font-size="14" font-weight="900" text-anchor="end">${iatTemp} °C</text>
-  <text x="360" y="244" fill="#94A3B8" font-size="11" font-weight="700">AKÜ</text><text x="520" y="244" fill="${lowVolt ? '#EF4444' : '#34D399'}" font-size="14" font-weight="900" text-anchor="end">${volt.toFixed(1)} V</text>
-  <text x="440" y="274" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">${hm}  •  ${outTemp}°C</text>` : ''}
-  <circle cx="${lx}" cy="${ly}" r="${R + 7}" fill="${faceFill}" stroke="${acc}" stroke-width="5" opacity="0.88" filter="url(#cGl)"/>
-  ${gaugeDialOverlay(lx, ly, R + 4, face)}
-  <path d="${arcPath(lx, ly, R + 1, redAngStart, redAngEnd)}" fill="none" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
-  <path d="${arcPath(lx, ly, R - 2, -135, ra)}" fill="none" stroke="${rpmNdl}" stroke-width="8" stroke-linecap="round"/>
-  ${drawTicks(lx, ly, R, 6, 30, 5, -135, 270, 4, fnt, 14, 0, dialCol)}
-  ${gaugeArcPointerSvg(lx, ly, R + 4, R - 22, ra, rpmNdl, 'cGl')}
-  ${cfg.showGear ? `<text x="${lx}" y="${ly + 14}" fill="${dialCol}" font-size="48" text-anchor="middle" style="${fnt}">${gear}</text>` : ''}
-  <text x="${lx}" y="${ly + 38}" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">${rpm} RPM</text>
-  <circle cx="${rx}" cy="${ry}" r="${R + 7}" fill="${faceFill}" stroke="${acc}" stroke-width="5" opacity="0.88" filter="url(#cGl)"/>
-  ${gaugeDialOverlay(rx, ry, R + 4, face)}
-  <path d="${arcPath(rx, ry, R - 2, -135, sa)}" fill="none" stroke="${ndl}" stroke-width="8" stroke-linecap="round"/>
-  ${drawTicks(rx, ry, R, maxSpd, spdSteps, 2, -135, 270, null, fnt, spdFontSz, 0, dialCol)}
-  ${gaugeArcPointerSvg(rx, ry, R + 4, R - 22, sa, ndl, 'cGl')}
-  <text x="${rx}" y="${ry + 16}" fill="${dialCol}" font-size="48" text-anchor="middle" style="${fnt}">${spd}</text>
-  <text x="${rx}" y="${ry + 38}" fill="${acc}" font-size="11" font-weight="800" text-anchor="middle">km/h</text>
-  ${cfg.showBars ? `<text x="64" y="340" fill="${highTemp ? '#EF4444' : acc}" font-size="12" font-weight="800">${temp}°C</text>
-  <text x="816" y="340" fill="${acc}" font-size="12" font-weight="800" text-anchor="end">TRIP ${distStr} km</text>` : ''}</svg>`;
+  _dgLayoutKey = layoutKey;
+  _cacheGaugeRefs(stage);
+  _updateGaugeDynamic(s, cfg, acc, ndl, maxSpd);
 }
 
 const ACCENT_PALETTE = ['#22D3EE', '#38BDF8', '#3B82F6', '#6366F1', '#A855F7', '#EC4899', '#F43F5E', '#EF4444', '#F97316', '#F59E0B', '#D9B45B', '#FACC15', '#22C55E', '#10B981'];
@@ -4260,62 +4546,117 @@ function toggleGaugeOpt(k) { gaugeCfgs[spMode][k] = !gaugeCfgs[spMode][k]; saveG
 function saveGaugeAsDefault() { saveGaugeConfigs(true); toast(`${MODE_NAMES[spMode]} varsayılan kaydedildi ⭐`); }
 function resetCurrentGaugeCfg() { gaugeCfgs[spMode] = Object.assign({}, GAUGE_DEFAULTS[spMode]); saveGaugeConfigs(true); renderGaugeCustomControls(); setSpeedoMode(spMode); toast('Kadran sıfırlandı'); }
 
-/* ============ GERÇEK KAYIT + V2 FİZİKSEL SPOR MOTOR SESİ ============ */
+/* ============ FİZİKSEL MODELLEMELİ STÜDYO MOTOR SESİ (AudioWorklet • Sıfır Döngü / Sıfır Takılma) ============ */
 const ENGINE_PROFILES = [
-  { id: 'amg', name: 'AMG V8 Biturbo', desc: 'Cross-plane derin V8 gürleme', tag: 'V8',
-    angles: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875], amps: [1.0, 0.56, 0.96, 0.52, 0.58, 1.0, 0.54, 0.94],
-    pulseMs: 11.5, pulseHz: 95, lpIdle: 210, lpMax: 680, peakHz: 140, peakDb: 9, bassDb: 11, drive: 2.2, roar: 0.34, turboMul: 0.55 },
-  { id: 'sti', name: 'Subaru WRX STI', desc: 'Eşit olmayan manifold Boxer-4', tag: 'B4',
-    angles: [0.0, 0.22, 0.53, 0.72], amps: [1.0, 0.78, 0.95, 0.74],
-    pulseMs: 14.0, pulseHz: 78, lpIdle: 190, lpMax: 620, peakHz: 120, peakDb: 10, bassDb: 11, drive: 2.4, roar: 0.30, turboMul: 0.85 },
-  { id: 'gtr', name: 'Nissan GT-R R35', desc: 'VR38 Twin-Turbo kalın V6', tag: 'V6T',
-    angles: [0.0, 0.16, 0.33, 0.50, 0.67, 0.84], amps: [1.0, 0.82, 0.96, 0.80, 0.98, 0.84],
-    pulseMs: 9.8, pulseHz: 118, lpIdle: 240, lpMax: 840, peakHz: 210, peakDb: 8, bassDb: 9, drive: 2.0, roar: 0.40, turboMul: 1.0 },
-  { id: 'm3', name: 'BMW M3 E46 (S54)', desc: 'Metalik sıralı-6 egzoz tınısı', tag: 'I6',
-    angles: [0, 1/6, 2/6, 3/6, 4/6, 5/6], amps: [1.0, 0.92, 0.98, 0.90, 0.96, 0.93],
-    pulseMs: 7.4, pulseHz: 165, lpIdle: 310, lpMax: 1150, peakHz: 560, peakDb: 10, bassDb: 5, drive: 2.8, roar: 0.32, turboMul: 0.0 },
-  { id: 'gt3', name: 'Porsche 911 GT3', desc: 'Sıkı atmosferik Flat-6', tag: 'F6',
-    angles: [0, 1/6, 2/6, 3/6, 4/6, 5/6], amps: [1.0, 0.78, 1.0, 0.78, 1.0, 0.78],
-    pulseMs: 6.5, pulseHz: 182, lpIdle: 340, lpMax: 1280, peakHz: 440, peakDb: 9, bassDb: 6, drive: 2.3, roar: 0.38, turboMul: 0.0 },
-  { id: 'v10', name: 'Lamborghini V10', desc: 'Odd-fire 54°/90° egzotik V10', tag: 'V10',
-    angles: [0, 0.075, 0.20, 0.275, 0.40, 0.475, 0.60, 0.675, 0.80, 0.875], amps: [1.0, 0.72, 0.96, 0.70, 0.98, 0.74, 0.95, 0.72, 0.97, 0.70],
-    pulseMs: 6.0, pulseHz: 205, lpIdle: 360, lpMax: 1320, peakHz: 390, peakDb: 11, bassDb: 6, drive: 2.5, roar: 0.36, turboMul: 0.0 },
-  { id: 'i20n', name: 'Hyundai i20N', desc: 'WRC Turbo-4 + sert patlama', tag: 'T4',
-    angles: [0, 0.25, 0.50, 0.75], amps: [1.0, 0.88, 0.97, 0.86],
-    pulseMs: 10.5, pulseHz: 112, lpIdle: 230, lpMax: 780, peakHz: 195, peakDb: 9, bassDb: 9, drive: 2.6, roar: 0.38, turboMul: 0.95 }
+  { id: 'amg', name: 'Mercedes-AMG C63 V8', desc: '4.0L Cross-plane V8 Biturbo gürleme', tag: 'V8T',
+    angles: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875],
+    amps: [1.0, 0.58, 0.96, 0.54, 0.60, 1.0, 0.56, 0.94],
+    banks: [0, 1, 1, 0, 0, 1, 1, 0],
+    subMix: 0.42, cylFreq: 76, pulseMs: 11.8, harmonicMix: 0.46, bright: 0.38,
+    delayLMs: 4.1, delayRMs: 5.9, combFb: 0.36, combMix: 0.34,
+    lpIdle: 260, lpMax: 1650, drive: 2.35, bias: 0.11,
+    intake: 0.16, mech: 0.08, diesel: 0,
+    turboMul: 0.55, turboBaseHz: 1150, flutter: 0, popMul: 1.05, idleRpm: 720, redRpm: 6200 },
+  { id: 'sti', name: 'Subaru WRX STI', desc: '2.5L Eşitsiz manifold Boxer-4 + flutter', tag: 'B4T',
+    angles: [0.0, 0.23, 0.55, 0.74],
+    amps: [1.0, 0.78, 0.96, 0.74],
+    banks: [0, 1, 0, 1],
+    subMix: 0.48, cylFreq: 68, pulseMs: 13.6, harmonicMix: 0.36, bright: 0.34,
+    delayLMs: 2.6, delayRMs: 9.4, combFb: 0.38, combMix: 0.40,
+    lpIdle: 240, lpMax: 1480, drive: 2.5, bias: 0.13,
+    intake: 0.20, mech: 0.09, diesel: 0,
+    turboMul: 0.90, turboBaseHz: 1280, flutter: 1, popMul: 0.95, idleRpm: 780, redRpm: 6200 },
+  { id: 'gtr', name: 'Nissan GT-R R35', desc: 'VR38DETT Twin-Turbo V6 + ıslık & flutter', tag: 'V6T',
+    angles: [0.0, 0.166, 0.333, 0.50, 0.666, 0.833],
+    amps: [1.0, 0.86, 0.97, 0.84, 0.98, 0.88],
+    banks: [0, 1, 0, 1, 0, 1],
+    subMix: 0.32, cylFreq: 96, pulseMs: 9.2, harmonicMix: 0.56, bright: 0.54,
+    delayLMs: 3.1, delayRMs: 4.3, combFb: 0.44, combMix: 0.38,
+    lpIdle: 290, lpMax: 2100, drive: 2.15, bias: 0.08,
+    intake: 0.22, mech: 0.10, diesel: 0,
+    turboMul: 1.05, turboBaseHz: 1450, flutter: 1, popMul: 0.85, idleRpm: 800, redRpm: 6600 },
+  { id: 'm3', name: 'BMW M3 E46 (S54)', desc: '3.2L Metalik sıralı-6 atmosferik çığlık', tag: 'I6',
+    angles: [0, 1/6, 2/6, 3/6, 4/6, 5/6],
+    amps: [1.0, 0.94, 0.98, 0.92, 0.97, 0.95],
+    banks: [0, 1, 0, 1, 0, 1],
+    subMix: 0.18, cylFreq: 132, pulseMs: 6.8, harmonicMix: 0.72, bright: 0.76,
+    delayLMs: 2.85, delayRMs: 3.18, combFb: 0.52, combMix: 0.46,
+    lpIdle: 360, lpMax: 2900, drive: 2.85, bias: 0.10,
+    intake: 0.24, mech: 0.12, diesel: 0,
+    turboMul: 0.0, turboBaseHz: 1400, flutter: 0, popMul: 0.55, idleRpm: 820, redRpm: 7200 },
+  { id: 'gt3', name: 'Porsche 911 GT3', desc: '4.0L Atmosferik Flat-6 keskin yarış sesi', tag: 'F6',
+    angles: [0, 1/6, 2/6, 3/6, 4/6, 5/6],
+    amps: [1.0, 0.82, 0.99, 0.82, 0.99, 0.84],
+    banks: [0, 1, 0, 1, 0, 1],
+    subMix: 0.22, cylFreq: 148, pulseMs: 6.0, harmonicMix: 0.78, bright: 0.84,
+    delayLMs: 2.25, delayRMs: 2.58, combFb: 0.48, combMix: 0.44,
+    lpIdle: 390, lpMax: 3400, drive: 2.45, bias: 0.07,
+    intake: 0.22, mech: 0.14, diesel: 0,
+    turboMul: 0.0, turboBaseHz: 1500, flutter: 0, popMul: 0.65, idleRpm: 850, redRpm: 7500 },
+  { id: 'v10', name: 'Lamborghini Huracán V10', desc: '5.2L Odd-fire 54°/90° egzotik çığlık', tag: 'V10',
+    angles: [0, 0.075, 0.20, 0.275, 0.40, 0.475, 0.60, 0.675, 0.80, 0.875],
+    amps: [1.0, 0.74, 0.97, 0.72, 0.99, 0.75, 0.96, 0.74, 0.98, 0.73],
+    banks: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+    subMix: 0.16, cylFreq: 172, pulseMs: 5.4, harmonicMix: 0.82, bright: 0.88,
+    delayLMs: 1.95, delayRMs: 2.32, combFb: 0.45, combMix: 0.42,
+    lpIdle: 410, lpMax: 3700, drive: 2.55, bias: 0.06,
+    intake: 0.26, mech: 0.13, diesel: 0,
+    turboMul: 0.0, turboBaseHz: 1600, flutter: 0, popMul: 0.95, idleRpm: 860, redRpm: 7600 },
+  { id: 'm5v10', name: 'BMW M5 E60 (S85 V10)', desc: '5.0L F1 ilhamlı yüksek devir V10', tag: 'S85',
+    angles: [0, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90],
+    amps: [1.0, 0.90, 0.97, 0.92, 0.98, 0.91, 0.96, 0.92, 0.99, 0.91],
+    banks: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+    subMix: 0.14, cylFreq: 186, pulseMs: 5.1, harmonicMix: 0.84, bright: 0.92,
+    delayLMs: 1.72, delayRMs: 1.98, combFb: 0.50, combMix: 0.45,
+    lpIdle: 430, lpMax: 3900, drive: 2.75, bias: 0.08,
+    intake: 0.24, mech: 0.14, diesel: 0,
+    turboMul: 0.0, turboBaseHz: 1600, flutter: 0, popMul: 0.70, idleRpm: 840, redRpm: 7600 },
+  { id: 'i20n', name: 'Hyundai i20 N', desc: '1.6 T-GDi WRC Turbo-4 + sert patlama', tag: 'T4',
+    angles: [0, 0.25, 0.50, 0.75],
+    amps: [1.0, 0.88, 0.97, 0.86],
+    banks: [0, 0, 1, 1],
+    subMix: 0.30, cylFreq: 90, pulseMs: 9.8, harmonicMix: 0.48, bright: 0.52,
+    delayLMs: 3.3, delayRMs: 3.85, combFb: 0.38, combMix: 0.34,
+    lpIdle: 280, lpMax: 1950, drive: 2.65, bias: 0.11,
+    intake: 0.20, mech: 0.09, diesel: 0,
+    turboMul: 0.92, turboBaseHz: 1380, flutter: 1, popMul: 1.25, idleRpm: 820, redRpm: 6300 },
+  { id: 'getz', name: 'Hyundai Getz 1.5 CRDi', desc: 'Gerçek D4FA Turbo-Dizel + VGT ıslığı', tag: 'CRDi',
+    angles: [0, 0.25, 0.50, 0.75],
+    amps: [1.0, 0.92, 0.98, 0.90],
+    banks: [0, 0, 1, 1],
+    subMix: 0.40, cylFreq: 72, pulseMs: 10.6, harmonicMix: 0.32, bright: 0.30,
+    delayLMs: 4.8, delayRMs: 5.2, combFb: 0.26, combMix: 0.22,
+    lpIdle: 250, lpMax: 1350, drive: 2.1, bias: 0.09,
+    intake: 0.16, mech: 0.18, diesel: 1,
+    turboMul: 0.88, turboBaseHz: 1650, flutter: 0, popMul: 0.0, idleRpm: 800, redRpm: 4900 }
 ];
 
-var realEnginePacks = [], realBufCache = {};
 var engCfg = { enabled: false, profile: 'amg', vol: 80, pops: true, turbo: true };
 var engCtx = null, engNodes = null, engRaf = null, engRevActive = false;
 var engTargetRpm = 850, engCurRpm = 850, engTargetThr = 0, engCurThr = 0, engTargetBoost = 0, engPrevThr = 0, engLastPopMs = 0;
-var engNoiseWhite = null, engNoiseBrown = null;
+var engLastFrameMs = 0, engLastGaugeDrawMs = 0, engLimiterPhase = 0;
+var _engWorkletBlobUrl = null, _engWorkletReadyCtx = null, _engWatchdogTimer = null;
+var _engLastAudioTime = -1, _engStuckChecks = 0, _engReviveLock = false;
 
-async function loadRealEnginePacks() {
-  try {
-    const res = await fetch('/sounds/index.json', { cache: 'no-store' });
-    if (!res.ok) return;
-    const j = await res.json();
-    realEnginePacks = (j && Array.isArray(j.packs)) ? j.packs.filter(p => p.files && p.files.length) : [];
-    if (realEnginePacks.length) {
-      const saved = jParse(localStorage.getItem('kral_eng_sound_cfg') || '{}', {});
-      if (!saved.profile) {
-        engCfg.profile = 'real:' + realEnginePacks[0].id;
-        saveEngineSoundCfg();
-      }
-      if (document.getElementById('spSoundDrawer')?.classList.contains('show')) renderEngineSoundUI();
-    }
-  } catch (e) {}
+function _resolveEngineProfile(id) {
+  const clean = (id && typeof id === 'string' && !id.startsWith('real:')) ? id : 'amg';
+  return ENGINE_PROFILES.find(x => x.id === clean) || ENGINE_PROFILES[0];
 }
+
+function loadRealEnginePacks() { /* Eski video-tabanlı ses paketleri kaldırıldı; tüm sesler gerçek zamanlı fiziksel sentez */ }
 
 function loadEngineSoundCfg(preferRemote = false) {
   const remoteRaw = cfgGet('engSoundCfg', '');
-  const saved = jParse((preferRemote ? (remoteRaw || localStorage.getItem('kral_eng_sound_cfg')) : (remoteRaw || localStorage.getItem('kral_eng_sound_cfg'))) || '{}', {});
+  const saved = jParse((remoteRaw || localStorage.getItem('kral_eng_sound_cfg')) || '{}', {});
   engCfg = Object.assign({ enabled: false, profile: 'amg', vol: 80, pops: true, turbo: true }, saved);
+  // Eski real:* profili kayıtlıysa yeni fiziksel sentezleyiciye sorunsuz geçir
+  if (!engCfg.profile || String(engCfg.profile).startsWith('real:') || !ENGINE_PROFILES.some(x => x.id === engCfg.profile)) {
+    engCfg.profile = 'amg';
+    saveEngineSoundCfg(false);
+  }
   if (remoteRaw) { try { localStorage.setItem('kral_eng_sound_cfg', remoteRaw); } catch (e) {} }
   document.getElementById('spSoundBtn')?.classList.toggle('active', !!engCfg.enabled);
-  if (!preferRemote) loadRealEnginePacks();
-  else if (document.getElementById('spSoundDrawer')?.classList.contains('show')) renderEngineSoundUI();
+  if (preferRemote && document.getElementById('spSoundDrawer')?.classList.contains('show')) renderEngineSoundUI();
 }
 function saveEngineSoundCfg(persistRemote = true) {
   const str = JSON.stringify(engCfg);
@@ -4328,6 +4669,8 @@ function openEngineSound() {
   clearTimeout(spHudTimer);
   document.getElementById('spSoundDrawer')?.classList.add('show');
   renderEngineSoundUI();
+  // Çekmece açıldığında motor sesi açıksa ve ses bağlamı uyku/kopuk kaldıysa hemen canlandır
+  if (engCfg.enabled) reviveEngineAudio('drawer_open');
 }
 function closeEngineSound() {
   stopRevTest();
@@ -4343,41 +4686,40 @@ function renderEngineSoundUI() {
   setTxt('engVolVal', engCfg.vol);
   const grid = document.getElementById('engProfileGrid');
   if (!grid) return;
-
-  const realHtml = realEnginePacks.map(p => {
-    const pid = 'real:' + p.id;
-    return `<button class="eng-card${engCfg.profile === pid ? ' on' : ''}" onclick="selectEngineProfile('${esc(pid)}')"><div><b>${esc(p.name)}</b><small>${p.files.length} gerçek kayıt döngüsü</small></div><span class="eng-badge" style="background:rgba(16,185,129,0.22);color:#6EE7B7">GERÇEK</span></button>`;
-  }).join('');
-  const synthHtml = ENGINE_PROFILES.map(p => `<button class="eng-card${engCfg.profile === p.id ? ' on' : ''}" onclick="selectEngineProfile('${p.id}')"><div><b>${esc(p.name)}</b><small>${esc(p.desc)}</small></div><span class="eng-badge">${p.tag}</span></button>`).join('');
-  grid.innerHTML = realHtml + synthHtml;
+  grid.innerHTML = ENGINE_PROFILES.map(p =>
+    `<button class="eng-card${engCfg.profile === p.id ? ' on' : ''}" onclick="selectEngineProfile('${p.id}')"><div><b>${esc(p.name)}</b><small>${esc(p.desc)}</small></div><span class="eng-badge">${p.tag}</span></button>`
+  ).join('');
 }
 function toggleEngOpt(k) {
   engCfg[k] = !engCfg[k];
   saveEngineSoundCfg();
   renderEngineSoundUI();
-  if (k === 'enabled') { if (engCfg.enabled) startEngineAudio(true); else stopEngineAudio(); }
+  if (k === 'enabled') {
+    if (engCfg.enabled) startEngineAudio(true, true);
+    else stopEngineAudio(false);
+  } else if (engNodes && engNodes.sendParams) {
+    engNodes.sendParams();
+  }
 }
 function setEngVol(v) {
   engCfg.vol = Math.max(0, Math.min(100, Number(v) || 0));
   setTxt('engVolVal', engCfg.vol);
   saveEngineSoundCfg();
-  if (engNodes && engCtx && !activeVideoSource && st.activeMediaType !== 'tv') {
-    const muteForAa = _isPhoneClient && !!st.aaConnected && cfgGet('aaAutoSync', true);
-    engNodes.master.gain.setTargetAtTime(muteForAa ? 0 : (engCfg.vol / 100), engCtx.currentTime, 0.04);
-  }
+  if (engNodes && engNodes.sendParams) engNodes.sendParams();
 }
 function selectEngineProfile(id) {
-  engCfg.profile = id;
+  engCfg.profile = _resolveEngineProfile(id).id;
   engCfg.enabled = true;
   saveEngineSoundCfg();
   renderEngineSoundUI();
-  startEngineAudio(true);
+  startEngineAudio(true, false);
 }
 function startRevTest() {
   engRevActive = true;
   document.getElementById('engRevBtn')?.classList.add('revving');
   if (!engCfg.enabled) { engCfg.enabled = true; saveEngineSoundCfg(); renderEngineSoundUI(); }
-  startEngineAudio(false);
+  startEngineAudio(false, false);
+  reviveEngineAudio('rev_tap');
   if (_isPhoneClient && !_inSyncApply) emitSync('obd_cmd', { action: 'eng_rev', active: true });
 }
 function stopRevTest() {
@@ -4391,321 +4733,584 @@ function stopRevTest() {
   }
 }
 
-function makeDriveCurve(k) {
-  const n = 256, curve = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const x = (i * 2) / n - 1; curve[i] = Math.tanh(x * k) / Math.tanh(k); }
-  return curve;
-}
-function ensureNoiseBuffers(ctx) {
-  if (!engNoiseWhite) {
-    const len = Math.floor(ctx.sampleRate * 1.5);
-    engNoiseWhite = ctx.createBuffer(1, len, ctx.sampleRate);
-    const dw = engNoiseWhite.getChannelData(0);
-    for (let i = 0; i < len; i++) dw[i] = Math.random() * 2 - 1;
+/* ---------- Paylaşılan Fiziksel DSP Çekirdeği (AudioWorklet + ScriptProcessor Yedek) ---------- */
+const ENGINE_WORKLET_CODE = `
+class KralEngineDSP {
+  constructor(sr) {
+    this.sr = sr || 48000;
+    this.invSr = 1 / this.sr;
+    this.p = {
+      angles: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875],
+      amps: [1, 0.58, 0.96, 0.54, 0.6, 1, 0.56, 0.94],
+      banks: [0, 1, 1, 0, 0, 1, 1, 0],
+      subMix: 0.42, cylFreq: 76, pulseMs: 11.8, harmonicMix: 0.46, bright: 0.38,
+      delayLMs: 4.1, delayRMs: 5.9, combFb: 0.36, combMix: 0.34,
+      lpIdle: 260, lpMax: 1650, drive: 2.35, bias: 0.11,
+      intake: 0.16, mech: 0.08, diesel: 0,
+      turboMul: 0.55, turboBaseHz: 1150, flutter: 0, popMul: 1.05
+    };
+    this.tRpm = 850; this.cRpm = 850;
+    this.tThr = 0; this.cThr = 0;
+    this.tBoost = 0; this.cBoost = 0;
+    this.tGain = 0; this.cGain = 0;
+    this.popsOn = true; this.turboOn = true;
+    this.crankPhase = 0;
+    this.harmPhase = 0;
+    this.turboPhase = 0;
+    this.prevThr = 0;
+    this.prevAngle = 0;
+    this.lp1 = 0; this.lp2 = 0;
+    this.intakeLp = 0; this.noiseLp = 0; this.brown = 0;
+    this.dcX = 0; this.dcY = 0;
+    this.rng = 0x12345678;
+    // Silindir yanma darbeleri (maks 16 eşzamanlı örtüşen ateşleme)
+    this.grains = [];
+    for (let i = 0; i < 16; i++) {
+      this.grains.push({ active: false, age: 0, len: 1, atk: 1, dec: 1, freq: 80, amp: 0, bank: 0, clatter: 0, grit: 0 });
+    }
+    this.gCursor = 0;
+    // Çift egzoz manifoldu dalga kılavuzu (sol/sağ bank rezonatörü)
+    this.maxDelay = Math.ceil(this.sr * 0.025);
+    this.bufL = new Float32Array(this.maxDelay);
+    this.bufR = new Float32Array(this.maxDelay);
+    this.idxL = 0; this.idxR = 0;
+    this.combLpL = 0; this.combLpR = 0;
+    // Overrun patlama (pops & bangs) ve BOV / flutter
+    this.popEnv = 0; this.popFreq = 180; this.popPhase = 0; this.popCooldown = 0;
+    this.bovEnv = 0; this.bovTime = 0; this.bovFlutter = 0; this.bovCooldown = 0;
+    this.nextJit = [];
+    this.reseedJitters();
   }
-  if (!engNoiseBrown) {
-    const len = Math.floor(ctx.sampleRate * 2.0);
-    engNoiseBrown = ctx.createBuffer(1, len, ctx.sampleRate);
-    const db = engNoiseBrown.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.045 * w) / 1.045; db[i] = last * 3.2; }
+  rand() {
+    let x = this.rng;
+    x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+    this.rng = x >>> 0;
+    return (this.rng / 4294967296);
   }
-}
+  reseedJitters() {
+    const n = this.p.angles.length;
+    this.nextJit = new Float32Array(n);
+    for (let i = 0; i < n; i++) this.nextJit[i] = (this.rand() - 0.5) * 0.007;
+  }
+  setProfile(p) {
+    if (!p || !Array.isArray(p.angles)) return;
+    this.p = Object.assign({}, this.p, p);
+    this.reseedJitters();
+  }
+  setState(s) {
+    if (s.rpm != null) this.tRpm = Math.max(450, Math.min(8200, s.rpm));
+    if (s.thr != null) this.tThr = Math.max(0, Math.min(100, s.thr));
+    if (s.boost != null) this.tBoost = Math.max(0, Math.min(1.6, s.boost));
+    if (s.gain != null) this.tGain = Math.max(0, Math.min(1.2, s.gain));
+    if (s.pops != null) this.popsOn = !!s.pops;
+    if (s.turbo != null) this.turboOn = !!s.turbo;
+  }
+  spawnGrain(amp, bank) {
+    const g = this.grains[this.gCursor];
+    this.gCursor = (this.gCursor + 1) & 15;
+    const rpmNorm = Math.min(1, Math.max(0, (this.cRpm - 700) / 4800));
+    const thrNorm = this.cThr * 0.01;
+    const msScale = Math.max(0.55, 1.0 - rpmNorm * 0.36);
+    const len = Math.max(96, Math.round(this.p.pulseMs * msScale * 0.001 * this.sr * (0.94 + this.rand() * 0.12)));
+    g.active = true;
+    g.age = 0;
+    g.len = len;
+    g.atk = Math.max(6, len * (0.08 + (1 - thrNorm) * 0.05));
+    g.dec = Math.max(20, len * 0.32);
+    g.freq = this.p.cylFreq * (0.86 + rpmNorm * 0.56) * (0.95 + this.rand() * 0.10);
+    g.amp = amp * (0.88 + this.rand() * 0.24) * (0.68 + thrNorm * 0.52);
+    g.bank = bank ? 1 : 0;
+    g.clatter = this.p.diesel ? (1.0 - rpmNorm * 0.72) : 0;
+    g.grit = 0.25 + thrNorm * 0.55 + this.p.bright * 0.25;
+  }
+  processBlock(outL, outR) {
+    const p = this.p;
+    const angles = p.angles;
+    const nCyl = angles.length;
+    const invSr = this.invSr;
+    const rpmSlew = 1 - Math.exp(-invSr * 26);
+    const thrSlew = 1 - Math.exp(-invSr * 28);
+    const boostSlew = 1 - Math.exp(-invSr * 16);
+    const gainSlew = 1 - Math.exp(-invSr * 22);
+    const dL = Math.max(8, Math.min(this.maxDelay - 2, Math.round(p.delayLMs * 0.001 * this.sr)));
+    const dR = Math.max(8, Math.min(this.maxDelay - 2, Math.round(p.delayRMs * 0.001 * this.sr)));
+    const twoPi = 6.28318530718;
 
-function buildEngineCycleBuffer(ctx, p) {
-  const sr = ctx.sampleRate, cycles = 4, refRpm = 1200;
-  const cycleLen = Math.round(sr * (120 / refRpm)), totalLen = cycleLen * cycles;
-  const buf = ctx.createBuffer(1, totalLen, sr), data = buf.getChannelData(0);
-  const pulseSamples = Math.max(120, Math.round((p.pulseMs / 1000) * sr));
-  const atk = Math.max(8, pulseSamples * 0.10), dec = Math.max(24, pulseSamples * 0.34);
-  for (let c = 0; c < cycles; c++) {
-    const cStart = c * cycleLen;
-    for (let j = 0; j < p.angles.length; j++) {
-      const jitter = (Math.random() - 0.5) * 0.008;
-      const amp = (p.amps[j] || 1) * (0.90 + Math.random() * 0.18);
-      const firePos = cStart + Math.floor(((p.angles[j] + jitter + 1) % 1) * cycleLen);
-      for (let d = 0; d < pulseSamples; d++) {
-        const idx = (firePos + d) % totalLen;
-        const env = (1 - Math.exp(-d / atk)) * Math.exp(-d / dec);
-        const phase = (2 * Math.PI * d * p.pulseHz) / sr;
-        data[idx] += (Math.sin(phase) + 0.38 * Math.sin(phase * 1.97 + 0.4) + 0.12 * (Math.random() * 2 - 1) * env) * env * amp;
+    for (let i = 0; i < outL.length; i++) {
+      // 1) Pürüzsüz örnek-başı parametre takibi (sıfır takılma / sıfır basamak sesi)
+      this.cRpm += (this.tRpm - this.cRpm) * rpmSlew;
+      this.cThr += (this.tThr - this.cThr) * thrSlew;
+      this.cBoost += (this.tBoost - this.cBoost) * boostSlew;
+      this.cGain += (this.tGain - this.cGain) * gainSlew;
+
+      if (this.cGain < 0.0005) {
+        outL[i] = 0; if (outR) outR[i] = 0;
+        continue;
       }
+
+      const rpmN = Math.min(1, Math.max(0, (this.cRpm - 720) / 4800));
+      const thrN = this.cThr * 0.01;
+      const white = this.rand() * 2 - 1;
+      this.brown = (this.brown + 0.032 * white) / 1.032;
+
+      // 2) Gazdan çekme algılama -> BOV / Flutter & Overrun patlama
+      if (this.bovCooldown > 0) this.bovCooldown--;
+      if (this.popCooldown > 0) this.popCooldown--;
+      if (this.prevThr - this.cThr > 14 && this.cBoost > 0.22 && this.turboOn && p.turboMul > 0 && this.bovCooldown === 0) {
+        this.bovEnv = Math.min(1.0, this.cBoost * 0.95);
+        this.bovTime = 0;
+        this.bovFlutter = p.flutter ? 1 : 0;
+        this.bovCooldown = Math.round(this.sr * 0.42);
+      }
+      if (this.popsOn && p.popMul > 0 && this.cRpm > 2050 && this.cThr < 14 && this.popCooldown === 0) {
+        if (this.rand() < (0.00018 * p.popMul * (0.4 + rpmN))) {
+          this.popEnv = (0.45 + this.rand() * 0.55) * Math.min(1.15, p.popMul);
+          this.popFreq = 110 + this.rand() * 140;
+          this.popCooldown = Math.round(this.sr * (0.09 + this.rand() * 0.24));
+        }
+      }
+      this.prevThr += (this.cThr - this.prevThr) * (1 - Math.exp(-invSr * 4.5));
+
+      // 3) Gerçek 720° krank açısı biriktirici + silindir ateşlemeleri
+      const prev = this.crankPhase;
+      let cur = prev + (this.cRpm / 120) * invSr;
+      const wrapped = cur >= 1;
+      if (wrapped) cur -= Math.floor(cur);
+      this.crankPhase = cur;
+
+      for (let c = 0; c < nCyl; c++) {
+        let a = angles[c] + this.nextJit[c];
+        if (a < 0) a += 1; else if (a >= 1) a -= 1;
+        const fired = wrapped ? (a >= prev || a < cur) : (a >= prev && a < cur);
+        if (fired) {
+          this.spawnGrain(p.amps[c] || 1, p.banks[c] || 0);
+          this.nextJit[c] = (this.rand() - 0.5) * (0.006 + (1 - rpmN) * 0.004);
+        }
+      }
+
+      // 4) Aktif silindir yanma darbelerini topla (sol/sağ bank ayrı!)
+      let bL = 0, bR = 0;
+      for (let k = 0; k < 16; k++) {
+        const g = this.grains[k];
+        if (!g.active) continue;
+        const d = g.age++;
+        if (d >= g.len) { g.active = false; continue; }
+        const env = (1 - Math.exp(-d / g.atk)) * Math.exp(-d / g.dec);
+        const ph = twoPi * g.freq * d * invSr;
+        let val = Math.sin(ph) + 0.48 * p.bright * Math.sin(ph * 1.98 + 0.35) + 0.22 * g.grit * Math.sin(ph * 3.03);
+        val += 0.14 * white * env;
+        // 1.5 CRDi dizel enjeksiyon tıkırtısı (yüksek devirde otomatik yumuşar)
+        if (g.clatter > 0.02) {
+          const clk = Math.exp(-d / (this.sr * 0.0014)) * Math.sin(twoPi * 1280 * d * invSr);
+          val += clk * g.clatter * 0.52;
+        }
+        val *= env * g.amp;
+        if (g.bank === 0) bL += val; else bR += val;
+      }
+
+      // 5) Sürekli faz kilitli egzoz harmonik gövdesi (rölanti homurtusu + üst devir çığlığı)
+      const fireHz = (this.cRpm / 120) * nCyl;
+      this.harmPhase += fireHz * invSr;
+      if (this.harmPhase >= 1) this.harmPhase -= 1;
+      const hp = twoPi * this.harmPhase;
+      const crankSub = Math.sin(twoPi * this.crankPhase * 2) * p.subMix * (0.42 + (1 - rpmN) * 0.30);
+      const h1 = Math.sin(hp) * 0.52;
+      const h2 = Math.sin(hp * 2 + 0.2) * (0.34 + thrN * 0.22) * p.harmonicMix;
+      const h3 = Math.sin(hp * 3 + 0.5) * (0.18 + rpmN * 0.28) * p.bright * p.harmonicMix;
+      const body = (crankSub + h1 + h2 + h3) * (0.28 + thrN * 0.34 + rpmN * 0.18);
+
+      // 6) Çift bank egzoz manifoldu dalga kılavuzu (gerçek metalik boru/boxer rezonansı)
+      const readIdxL = (this.idxL - dL + this.maxDelay) % this.maxDelay;
+      const readIdxR = (this.idxR - dR + this.maxDelay) % this.maxDelay;
+      this.combLpL += (this.bufL[readIdxL] - this.combLpL) * (0.22 + p.bright * 0.32);
+      this.combLpR += (this.bufR[readIdxR] - this.combLpR) * (0.22 + p.bright * 0.32);
+      const sigL = bL * 0.62 + body * 0.50;
+      const sigR = bR * 0.62 + body * 0.50;
+      this.bufL[this.idxL] = sigL + this.combLpL * p.combFb;
+      this.bufR[this.idxR] = sigR + this.combLpR * p.combFb;
+      this.idxL = (this.idxL + 1) % this.maxDelay;
+      this.idxR = (this.idxR + 1) % this.maxDelay;
+      const exL = sigL * (1 - p.combMix) + this.combLpL * p.combMix;
+      const exR = sigR * (1 - p.combMix) + this.combLpR * p.combMix;
+      let ex = (exL + exR) * 0.62;
+      let stereoDiff = (exL - exR) * 0.26;
+
+      // 7) Emme havası & mekanik valf dokusu (döngüsüz doğal gürültü)
+      const intakeCut = 0.04 + thrN * 0.16 + rpmN * 0.12;
+      this.intakeLp += (white - this.intakeLp) * intakeCut;
+      const valvetrain = this.intakeLp * p.intake * (0.25 + thrN * 0.85) * (0.65 + 0.35 * Math.sin(hp));
+      const rumble = this.brown * (0.28 + thrN * 0.55) * (0.45 + rpmN * 0.55);
+      ex += valvetrain + rumble;
+
+      // 8) Turbo ıslığı + BOV / Compressor flutter
+      let turboSig = 0;
+      if (this.turboOn && p.turboMul > 0) {
+        const boostN = Math.min(1, Math.max(0, (this.cBoost - 0.14) / 1.05));
+        if (boostN > 0.01) {
+          const tHz = p.turboBaseHz + boostN * 1850 + rpmN * 420;
+          this.turboPhase += tHz * invSr;
+          if (this.turboPhase >= 1) this.turboPhase -= 1;
+          turboSig += (Math.sin(twoPi * this.turboPhase) * 0.045 + white * 0.018) * boostN * p.turboMul;
+        }
+        if (this.bovEnv > 0.002) {
+          this.bovTime += invSr;
+          this.bovEnv *= Math.exp(-invSr * (this.bovFlutter ? 3.8 : 6.2));
+          let mod = 1.0;
+          if (this.bovFlutter) {
+            mod = 0.45 + 0.55 * Math.max(0, Math.sin(twoPi * 15.5 * this.bovTime));
+          }
+          this.noiseLp += (white - this.noiseLp) * 0.28;
+          turboSig += (white - this.noiseLp) * this.bovEnv * mod * 0.18 * p.turboMul;
+        }
+      }
+
+      // 9) Overrun egzoz patlamaları (pops & bangs)
+      let popSig = 0;
+      if (this.popEnv > 0.002) {
+        this.popPhase += this.popFreq * invSr;
+        this.popEnv *= Math.exp(-invSr * 26);
+        popSig = (Math.sin(twoPi * this.popPhase) * 0.65 + white * 0.55) * this.popEnv * 0.58;
+      }
+
+      // 10) Sıcak asimetrik doygunluk (egzoz tüpü karakteri) + dinamik LP filtre + DC blocker
+      const driven = Math.tanh((ex + p.bias * thrN) * (p.drive * (0.72 + thrN * 0.45))) - Math.tanh(p.bias * thrN);
+      const cutHz = p.lpIdle + (p.lpMax - p.lpIdle) * (rpmN * 0.62 + thrN * 0.38);
+      const alpha = Math.min(0.85, (twoPi * cutHz) / (this.sr + twoPi * cutHz));
+      this.lp1 += (driven - this.lp1) * alpha;
+      this.lp2 += (this.lp1 - this.lp2) * (alpha * 0.92);
+
+      const mix = (this.lp2 * 0.78 + turboSig + popSig) * this.cGain;
+      // DC blocker
+      const clean = mix - this.dcX + 0.995 * this.dcY;
+      this.dcX = mix; this.dcY = clean;
+
+      const sL = Math.tanh((clean + stereoDiff * 0.35 * this.cGain) * 1.15) * 0.88;
+      const sR = Math.tanh((clean - stereoDiff * 0.35 * this.cGain) * 1.15) * 0.88;
+      outL[i] = sL;
+      if (outR) outR[i] = sR;
     }
   }
-  let peak = 0.001; for (let i = 0; i < totalLen; i++) peak = Math.max(peak, Math.abs(data[i]));
-  const norm = 0.88 / peak; for (let i = 0; i < totalLen; i++) data[i] *= norm;
-  return buf;
 }
 
-async function startRealEnginePack(pack) {
+class KralEngineProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.dsp = new KralEngineDSP(sampleRate);
+    this.port.onmessage = (e) => {
+      const m = e.data;
+      if (!m) return;
+      if (m.type === 'profile') this.dsp.setProfile(m.profile);
+      else if (m.type === 'state') this.dsp.setState(m);
+    };
+  }
+  process(inputs, outputs) {
+    const out = outputs[0];
+    if (!out || !out.length) return true;
+    const outL = out[0];
+    const outR = out.length > 1 ? out[1] : null;
+    this.dsp.processBlock(outL, outR);
+    return true;
+  }
+}
+registerProcessor('kral-engine-synth', KralEngineProcessor);
+`;
+
+function _getEngineWorkletUrl() {
+  if (!_engWorkletBlobUrl) {
+    const blob = new Blob([ENGINE_WORKLET_CODE], { type: 'application/javascript' });
+    _engWorkletBlobUrl = URL.createObjectURL(blob);
+  }
+  return _engWorkletBlobUrl;
+}
+
+function _createFallbackDspInstance(sr) {
   try {
-    setTxt('engStatSub', `${pack.name} yükleniyor...`);
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!engCtx) engCtx = new AC();
-    if (engCtx.state === 'suspended') await engCtx.resume().catch(() => {});
-    ensureNoiseBuffers(engCtx);
+    const fn = new Function('sampleRate', ENGINE_WORKLET_CODE.replace(/class KralEngineProcessor[\s\S]*$/, 'return new KralEngineDSP(sampleRate);'));
+    return fn(sr);
+  } catch (e) { return null; }
+}
 
-    const decoded = [];
-    for (const f of pack.files) {
-      let ab = realBufCache[f.path];
-      if (!ab) {
-        const resp = await fetch('/sounds/' + f.path.split('/').map(encodeURIComponent).join('/'));
-        if (!resp.ok) continue;
-        const raw = await resp.arrayBuffer();
-        ab = await engCtx.decodeAudioData(raw.slice(0));
-        realBufCache[f.path] = ab;
-      }
-      decoded.push({ rpm: f.rpm || 3000, buffer: ab, name: f.name });
-    }
-    if (!decoded.length) {
-      toast('Gerçek kayıt yüklenemedi, sentetik moda geçildi');
-      startSynthEngine(ENGINE_PROFILES[0]);
+function _isEngineMutedNow() {
+  const tvBusy = !!(activeVideoSource || st.activeMediaType === 'tv');
+  const muteForAa = _isPhoneClient && !!st.aaConnected && cfgGet('aaAutoSync', true);
+  return tvBusy || muteForAa;
+}
+
+function _desiredEngGain() {
+  if (!engCfg.enabled || _isEngineMutedNow()) return 0;
+  return Math.max(0, Math.min(1.0, (Number(engCfg.vol) || 0) / 100));
+}
+
+function _ensureEngineWatchdog() {
+  if (_engWatchdogTimer) return;
+  _engWatchdogTimer = setInterval(() => {
+    if (!engCfg.enabled || _isEngineMutedNow() || !engCtx) {
+      _engStuckChecks = 0;
+      _engLastAudioTime = -1;
       return;
     }
-
-    stopEngineAudioNodesOnly();
-    decoded.sort((a, b) => a.rpm - b.rpm);
-
-    const master = engCtx.createGain(); master.gain.value = (activeVideoSource || st.activeMediaType === 'tv') ? 0 : (engCfg.vol / 100);
-    const lpFilt = engCtx.createBiquadFilter(); lpFilt.type = 'lowpass'; lpFilt.frequency.value = 3200; lpFilt.Q.value = 0.7;
-    const comp = engCtx.createDynamicsCompressor(); comp.threshold.value = -8; comp.ratio.value = 3.5;
-
-    const layers = decoded.map(d => {
-      const src = engCtx.createBufferSource();
-      src.buffer = d.buffer;
-      src.loop = true;
-      src.playbackRate.value = Math.max(0.55, Math.min(2.2, engCurRpm / d.rpm));
-      const g = engCtx.createGain(); g.gain.value = 0;
-      src.connect(g); g.connect(lpFilt);
-      src.start();
-      return { src, gain: g, rpm: d.rpm };
-    });
-
-    lpFilt.connect(master); master.connect(comp); comp.connect(engCtx.destination);
-    engNodes = { mode: 'real', pack, layers, lpFilt, master, comp, turboMul: 0.7 };
-    setTxt('engStatSub', `GERÇEK: ${pack.name}`);
-    if (!engRaf) engineLoop();
-  } catch (e) {
-    toast('Ses yükleme hatası, sentetik yedek açıldı');
-    startSynthEngine(ENGINE_PROFILES[0]);
-  }
+    const ct = engCtx.currentTime;
+    if (engCtx.state !== 'running') {
+      reviveEngineAudio('watchdog_state_' + engCtx.state);
+      return;
+    }
+    if (_engLastAudioTime >= 0 && Math.abs(ct - _engLastAudioTime) < 0.002) {
+      _engStuckChecks++;
+      if (_engStuckChecks >= 2) {
+        _engStuckChecks = 0;
+        _engLastAudioTime = -1;
+        reviveEngineAudio('watchdog_clock_frozen');
+      }
+    } else {
+      _engStuckChecks = 0;
+      _engLastAudioTime = ct;
+    }
+  }, 1000);
 }
 
-function startSynthEngine(p) {
+function _attachCtxLifecycle(ctx) {
+  try {
+    ctx.addEventListener('statechange', () => {
+      if (ctx !== engCtx) return;
+      if (engCfg.enabled && !_isEngineMutedNow() && (ctx.state === 'suspended' || ctx.state === 'interrupted' || ctx.state === 'closed')) {
+        setTimeout(() => { if (engCfg.enabled && ctx === engCtx) reviveEngineAudio('statechange_' + ctx.state); }, 180);
+      }
+    });
+  } catch (e) {}
+}
+
+async function _buildNewEngineContext() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  if (engCtx) {
+    try { await engCtx.close(); } catch (e) {}
+    engCtx = null;
+  }
+  _engWorkletReadyCtx = null;
+  _engLastAudioTime = -1;
+  _engStuckChecks = 0;
+  const ctx = new AC({ latencyHint: 'interactive' });
+  _attachCtxLifecycle(ctx);
+  engCtx = ctx;
+  return ctx;
+}
+
+async function _startSynthNodes(p, forceNewCtx) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { toast('Bu cihaz Web Audio desteklemiyor'); return; }
+
+  let needNewCtx = !!forceNewCtx || !engCtx || engCtx.state === 'closed' || engCtx.state === 'interrupted';
+  if (needNewCtx) {
+    stopEngineAudioNodesOnly();
+    await _buildNewEngineContext();
+  }
+  if (!engCtx) return;
+
+  if (engCtx.state === 'suspended') {
+    try {
+      await Promise.race([
+        engCtx.resume(),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('resume_timeout')), 450))
+      ]);
+    } catch (e) {
+      // Android WebView'de Bluetooth/araç açılışından sonra askıda kalan AudioContext'i sıfırdan aç
+      stopEngineAudioNodesOnly();
+      await _buildNewEngineContext();
+      if (engCtx && engCtx.state === 'suspended') {
+        try { await engCtx.resume(); } catch (_) {}
+      }
+    }
+  }
+  if (!engCtx) return;
+
   stopEngineAudioNodesOnly();
-  ensureNoiseBuffers(engCtx);
-  const master = engCtx.createGain(); master.gain.value = (activeVideoSource || st.activeMediaType === 'tv') ? 0 : (engCfg.vol / 100);
+  const ctx = engCtx;
 
-  const cycleSrc = engCtx.createBufferSource();
-  cycleSrc.buffer = buildEngineCycleBuffer(engCtx, p);
-  cycleSrc.loop = true;
-  cycleSrc.playbackRate.value = Math.max(0.4, engCurRpm / 1200);
+  const sendParamsToWorklet = (node) => {
+    try {
+      node.port.postMessage({
+        type: 'state',
+        rpm: engTargetRpm, thr: engTargetThr, boost: engTargetBoost,
+        gain: _desiredEngGain(), pops: !!engCfg.pops, turbo: !!engCfg.turbo
+      });
+    } catch (e) {}
+  };
 
-  const shaper = engCtx.createWaveShaper(); shaper.curve = makeDriveCurve(p.drive); shaper.oversample = '2x';
-  const bassShelf = engCtx.createBiquadFilter(); bassShelf.type = 'lowshelf'; bassShelf.frequency.value = 95; bassShelf.gain.value = p.bassDb;
-  const peakFilt = engCtx.createBiquadFilter(); peakFilt.type = 'peaking'; peakFilt.frequency.value = p.peakHz; peakFilt.Q.value = 2.4; peakFilt.gain.value = p.peakDb;
-  const lpFilt = engCtx.createBiquadFilter(); lpFilt.type = 'lowpass'; lpFilt.frequency.value = p.lpIdle; lpFilt.Q.value = 1.6;
-  const engGain = engCtx.createGain(); engGain.gain.value = 0.55;
-  cycleSrc.connect(shaper); shaper.connect(bassShelf); bassShelf.connect(peakFilt); peakFilt.connect(lpFilt); lpFilt.connect(engGain); engGain.connect(master);
+  // Önce AudioWorklet (ayrı gerçek zamanlı ses thread'i -> sıfır UI takılması!)
+  let usedWorklet = false;
+  if (ctx.audioWorklet && typeof AudioWorkletNode === 'function') {
+    try {
+      if (_engWorkletReadyCtx !== ctx) {
+        await ctx.audioWorklet.addModule(_getEngineWorkletUrl());
+        _engWorkletReadyCtx = ctx;
+      }
+      const worklet = new AudioWorkletNode(ctx, 'kral-engine-synth', {
+        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]
+      });
+      worklet.port.postMessage({ type: 'profile', profile: p });
+      sendParamsToWorklet(worklet);
+      worklet.connect(ctx.destination);
+      engNodes = {
+        mode: 'worklet', p, node: worklet,
+        sendParams: () => sendParamsToWorklet(worklet)
+      };
+      usedWorklet = true;
+    } catch (e) {
+      usedWorklet = false;
+    }
+  }
 
-  const roarSrc = engCtx.createBufferSource(); roarSrc.buffer = engNoiseBrown; roarSrc.loop = true;
-  const roarFilt = engCtx.createBiquadFilter(); roarFilt.type = 'bandpass'; roarFilt.frequency.value = 180; roarFilt.Q.value = 0.85;
-  const roarGain = engCtx.createGain(); roarGain.gain.value = 0.04;
-  roarSrc.connect(roarFilt); roarFilt.connect(roarGain); roarGain.connect(master);
+  // Yedek: Eski WebView'ler için paylaşılan fiziksel DSP çekirdekli ScriptProcessor
+  if (!usedWorklet) {
+    const dsp = _createFallbackDspInstance(ctx.sampleRate);
+    if (!dsp) { toast('Ses motoru başlatılamadı'); return; }
+    dsp.setProfile(p);
+    dsp.setState({
+      rpm: engTargetRpm, thr: engTargetThr, boost: engTargetBoost,
+      gain: _desiredEngGain(), pops: !!engCfg.pops, turbo: !!engCfg.turbo
+    });
+    const proc = ctx.createScriptProcessor(1024, 0, 2);
+    proc.onaudioprocess = (ev) => {
+      dsp.processBlock(ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1));
+    };
+    proc.connect(ctx.destination);
+    engNodes = {
+      mode: 'script', p, node: proc, dsp,
+      sendParams: () => dsp.setState({
+        rpm: engTargetRpm, thr: engTargetThr, boost: engTargetBoost,
+        gain: _desiredEngGain(), pops: !!engCfg.pops, turbo: !!engCfg.turbo
+      })
+    };
+  }
 
-  const turboSrc = engCtx.createBufferSource(); turboSrc.buffer = engNoiseWhite; turboSrc.loop = true;
-  const turboFilt = engCtx.createBiquadFilter(); turboFilt.type = 'bandpass'; turboFilt.frequency.value = 1650; turboFilt.Q.value = 9.0;
-  const turboGain = engCtx.createGain(); turboGain.gain.value = 0;
-  turboSrc.connect(turboFilt); turboFilt.connect(turboGain); turboGain.connect(master);
-
-  const comp = engCtx.createDynamicsCompressor(); comp.threshold.value = -10; comp.ratio.value = 4;
-  master.connect(comp); comp.connect(engCtx.destination);
-  cycleSrc.start(); roarSrc.start(); turboSrc.start();
-
-  engNodes = { mode: 'synth', p, master, comp, cycleSrc, roarSrc, turboSrc, lpFilt, peakFilt, engGain, roarFilt, roarGain, turboFilt, turboGain, turboMul: p.turboMul };
+  _ensureEngineWatchdog();
+  setTxt('engStatSub', `${p.name} • ${Math.round(engCurRpm)} RPM`);
   if (!engRaf) engineLoop();
 }
 
-function startEngineAudio(rebuild) {
-  try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) { toast('Bu cihaz Web Audio desteklemiyor'); return; }
-    if (!engCtx) engCtx = new AC();
-    if (engCtx.state === 'suspended') engCtx.resume().catch(() => {});
-    ensureFastObdLoop();
-    if (engNodes && !rebuild) return;
-
-    if (engCfg.profile && engCfg.profile.startsWith('real:')) {
-      const pid = engCfg.profile.slice(5);
-      const pack = realEnginePacks.find(x => x.id === pid);
-      if (pack) { startRealEnginePack(pack); return; }
-    }
-    const p = ENGINE_PROFILES.find(x => x.id === engCfg.profile) || ENGINE_PROFILES[0];
-    startSynthEngine(p);
-  } catch (e) { toast('Ses başlatılamadı'); }
+function startEngineAudio(rebuild, forceNewCtx) {
+  if (_engReviveLock && !rebuild && !forceNewCtx) return;
+  ensureFastObdLoop();
+  const p = _resolveEngineProfile(engCfg.profile);
+  if (engNodes && !rebuild && !forceNewCtx && engCtx && engCtx.state === 'running') {
+    if (engNodes.sendParams) engNodes.sendParams();
+    if (!engRaf) engineLoop();
+    return;
+  }
+  _startSynthNodes(p, !!forceNewCtx).catch(() => { toast('Ses başlatılamadı'); });
 }
+
+async function reviveEngineAudio(reason) {
+  if (!engCfg.enabled || _engReviveLock) return;
+  _engReviveLock = true;
+  try {
+    const p = _resolveEngineProfile(engCfg.profile);
+    const dead = !engCtx || engCtx.state === 'closed' || engCtx.state === 'interrupted' ||
+      reason === 'watchdog_clock_frozen' || reason === 'devicechange' || reason === 'ecu_online';
+    if (dead || !engNodes) {
+      await _startSynthNodes(p, true);
+    } else if (engCtx.state === 'suspended') {
+      try {
+        await Promise.race([
+          engCtx.resume(),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 350))
+        ]);
+      } catch (e) {
+        await _startSynthNodes(p, true);
+      }
+      if (engCtx && engCtx.state !== 'running') {
+        await _startSynthNodes(p, true);
+      } else if (engNodes?.sendParams) {
+        engNodes.sendParams();
+      }
+    } else if (engNodes?.sendParams) {
+      engNodes.sendParams();
+    }
+    if (!engRaf && engNodes && engCtx) engineLoop();
+  } catch (e) {
+  } finally {
+    _engReviveLock = false;
+  }
+}
+
+try {
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+    if (engCfg && engCfg.enabled) setTimeout(() => reviveEngineAudio('devicechange'), 260);
+  });
+} catch (e) {}
 
 function stopEngineAudioNodesOnly() {
   if (!engNodes) return;
   try {
-    if (engNodes.mode === 'real') engNodes.layers.forEach(l => l.src.stop());
-    else { engNodes.cycleSrc.stop(); engNodes.roarSrc.stop(); engNodes.turboSrc.stop(); }
-    engNodes.master.disconnect();
-    engNodes.comp.disconnect();
+    if (engNodes.node) {
+      engNodes.node.onaudioprocess = null;
+      engNodes.node.disconnect();
+    }
   } catch (e) {}
   engNodes = null;
 }
-function stopEngineAudio() {
+function stopEngineAudio(closeCtx) {
   if (engRaf) { cancelAnimationFrame(engRaf); engRaf = null; }
   stopEngineAudioNodesOnly();
-}
-
-var engLastFrameMs = 0, engLastBovMs = 0, engLastGaugeDrawMs = 0, engLimiterPhase = 0;
-
-function triggerExhaustPop(intensity) {
-  if (!engCtx || !engNodes || !engCfg.pops || activeVideoSource || st.activeMediaType === 'tv') return;
-  ensureNoiseBuffers(engCtx);
-  const t = engCtx.currentTime;
-  const src = engCtx.createBufferSource(); src.buffer = engNoiseWhite;
-  const bp = engCtx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 210 + Math.random() * 340; bp.Q.value = 1.3;
-  const g = engCtx.createGain();
-  g.gain.setValueAtTime(Math.min(0.36, 0.24 * intensity), t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + 0.055 + Math.random() * 0.06);
-  src.connect(bp); bp.connect(g); g.connect(engNodes.master);
-  src.start(t); src.stop(t + 0.14);
-}
-function triggerBovHiss() {
-  if (!engCtx || !engNodes || !engCfg.turbo || (engNodes.turboMul || 0) <= 0 || activeVideoSource || st.activeMediaType === 'tv') return;
-  const now = performance.now();
-  if (now - engLastBovMs < 420) return;
-  engLastBovMs = now;
-  ensureNoiseBuffers(engCtx);
-  const t = engCtx.currentTime;
-  const src = engCtx.createBufferSource(); src.buffer = engNoiseWhite;
-  const bp = engCtx.createBiquadFilter(); bp.type = 'bandpass';
-  bp.frequency.setValueAtTime(2150, t);
-  bp.frequency.exponentialRampToValueAtTime(860, t + 0.30);
-  bp.Q.value = 2.6;
-  const g = engCtx.createGain();
-  g.gain.setValueAtTime(0.13 * engNodes.turboMul, t);
-  g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
-  src.connect(bp); bp.connect(g); g.connect(engNodes.master);
-  src.start(t); src.stop(t + 0.34);
+  if (closeCtx && engCtx) {
+    try { engCtx.close(); } catch (e) {}
+    engCtx = null;
+    _engWorkletReadyCtx = null;
+  }
+  _engLastAudioTime = -1;
+  _engStuckChecks = 0;
 }
 
 function feedEngineSample(s) {
   const rpm = Number(s.rpm || 0);
-  engTargetRpm = rpm > 200 ? rpm : 850;
+  const p = _resolveEngineProfile(engCfg.profile);
+  engTargetRpm = rpm > 200 ? rpm : (p.idleRpm || 800);
   engTargetThr = Math.min(100, Math.max(0, Number(s.throttle || 0)));
   engTargetBoost = Math.max(0, (Number(s.mapKpa || 100) - 101) / 100);
 }
 
 function engineLoop() {
   if (!engCfg.enabled || !engNodes || !engCtx) { engRaf = null; engLastFrameMs = 0; return; }
-  if (engCtx.state === 'suspended') { engCtx.resume().catch(() => {}); }
   const now = performance.now();
   const dt = engLastFrameMs ? Math.min(0.05, Math.max(0.004, (now - engLastFrameMs) / 1000)) : 0.016;
   engLastFrameMs = now;
-  const t = engCtx.currentTime;
-  const tvBusy = !!(activeVideoSource || st.activeMediaType === 'tv');
-  const muteForAa = _isPhoneClient && !!st.aaConnected && cfgGet('aaAutoSync', true);
-  if (tvBusy || muteForAa) {
-    engNodes.master.gain.setTargetAtTime(0, t, 0.04);
-    engRaf = requestAnimationFrame(engineLoop);
-    return;
-  }
-  engNodes.master.gain.setTargetAtTime(engCfg.vol / 100, t, 0.06);
+  const p = engNodes.p || _resolveEngineProfile(engCfg.profile);
 
-  // FPS'den bağımsız gerçekçi gaz pedalı + volan ataleti (60Hz / 120Hz aynı yumuşak tepki)
+  // Gaz ver testi: gerçekçi devir tırmanma ve yumuşak kesici
   if (engRevActive) {
     engTargetThr = Math.min(100, engTargetThr + 250 * dt);
-    const climbRate = engTargetRpm < 2200 ? 1200 : engTargetRpm < 3800 ? 1500 : engTargetRpm < 4700 ? 1050 : 650;
+    const maxRev = p.diesel ? 4850 : 5400;
+    const climbRate = engTargetRpm < 2200 ? 1280 : engTargetRpm < 3800 ? 1580 : engTargetRpm < 4700 ? 1120 : 720;
     const thrFactor = 0.35 + (engTargetThr / 100) * 0.65;
-    if (engTargetRpm >= 4950) {
-      // Gerçekçi yumuşak devir kesici (4880 - 5120 RPM arası doğal salınım, 6800'e fırlamaz)
+    if (engTargetRpm >= maxRev - 60) {
       engLimiterPhase += dt * 19;
-      engTargetRpm = 5000 + Math.sin(engLimiterPhase) * 110;
+      engTargetRpm = maxRev + Math.sin(engLimiterPhase) * 105;
     } else {
-      engTargetRpm = Math.min(5020, engTargetRpm + climbRate * thrFactor * dt);
+      engTargetRpm = Math.min(maxRev + 40, engTargetRpm + climbRate * thrFactor * dt);
     }
     engTargetBoost = Math.min(1.25, Math.max(0.05, ((engTargetRpm - 1350) / 3100) * (engTargetThr / 100) * 1.25));
   } else if (!spDemoRunning && Number(st.rpm || 0) < 250) {
-    const prevThr = engTargetThr;
+    const idleRpm = p.idleRpm || 800;
     engTargetThr = Math.max(0, engTargetThr - 340 * dt);
-    // Gazdan çekince gerçekçi motor freni & doğal devir düşüşü
-    const decayRate = engTargetRpm > 2500 ? 1180 : engTargetRpm > 1400 ? 860 : 520;
-    engTargetRpm = Math.max(850, engTargetRpm - decayRate * dt);
+    const decayRate = engTargetRpm > 2500 ? 1220 : engTargetRpm > 1400 ? 880 : 540;
+    engTargetRpm = Math.max(idleRpm, engTargetRpm - decayRate * dt);
     engTargetBoost = Math.max(0, engTargetBoost - 2.2 * dt);
-    if (prevThr >= 35 && engTargetThr < 35 && engCurRpm > 2200) {
-      triggerBovHiss();
-      if (engCfg.pops && now - engLastPopMs > 220) {
-        engLastPopMs = now;
-        triggerExhaustPop(Math.min(1, (engCurRpm - 1800) / 2600));
-      }
-    }
   }
 
+  // Canlı OBD verisi akarken neredeyse sıfır gecikmeli ses takibi; AudioWorklet ayrıca sample-accurate slew uygular
   const liveObdTracking = !engRevActive && !spDemoRunning && Number(st.rpm || 0) >= 250;
-  const rpmSmooth = 1 - Math.exp(-dt * (liveObdTracking ? 22 : 8.5));
-  const thrSmooth = 1 - Math.exp(-dt * (liveObdTracking ? 20 : 9.5));
+  const rpmSmooth = 1 - Math.exp(-dt * (liveObdTracking ? 32 : 10));
+  const thrSmooth = 1 - Math.exp(-dt * (liveObdTracking ? 28 : 11));
   engCurRpm += (engTargetRpm - engCurRpm) * rpmSmooth;
   engCurThr += (engTargetThr - engCurThr) * thrSmooth;
-  const rpmN = Math.min(1, Math.max(0, (engCurRpm - 800) / 4400));
-  const thrN = Math.min(1, Math.max(0, engCurThr / 100));
-
-  if (engNodes.mode === 'real') {
-    const layers = engNodes.layers;
-    if (layers.length === 1) {
-      const l = layers[0];
-      l.src.playbackRate.setTargetAtTime(Math.max(0.62, Math.min(1.75, engCurRpm / l.rpm)), t, 0.035);
-      l.gain.gain.setTargetAtTime(0.55 + thrN * 0.38, t, 0.04);
-    } else {
-      let lo = 0, hi = layers.length - 1;
-      for (let i = 0; i < layers.length - 1; i++) {
-        if (engCurRpm >= layers[i].rpm && engCurRpm <= layers[i + 1].rpm) { lo = i; hi = i + 1; break; }
-      }
-      if (engCurRpm < layers[0].rpm) { lo = 0; hi = 0; }
-      else if (engCurRpm > layers[layers.length - 1].rpm) { lo = layers.length - 1; hi = lo; }
-      const frac = lo === hi ? 0 : (engCurRpm - layers[lo].rpm) / Math.max(1, layers[hi].rpm - layers[lo].rpm);
-      layers.forEach((l, idx) => {
-        let w = 0;
-        if (idx === lo && idx === hi) w = 1;
-        else if (idx === lo) w = Math.cos(frac * Math.PI * 0.5);
-        else if (idx === hi) w = Math.sin(frac * Math.PI * 0.5);
-        l.gain.gain.setTargetAtTime(w * (0.55 + thrN * 0.38), t, 0.045);
-        l.src.playbackRate.setTargetAtTime(Math.max(0.65, Math.min(1.68, engCurRpm / l.rpm)), t, 0.035);
-      });
-    }
-    engNodes.lpFilt.frequency.setTargetAtTime(1150 + thrN * 2600 + rpmN * 1850, t, 0.05);
-  } else {
-    const p = engNodes.p;
-    // Daha sıcak, kulak tırmalamayan optimize sentetik motor eğrisi
-    const rate = Math.max(0.55, Math.min(3.6, 0.55 + rpmN * 2.65));
-    engNodes.cycleSrc.playbackRate.setTargetAtTime(rate, t, 0.032);
-    engNodes.lpFilt.frequency.setTargetAtTime(p.lpIdle + (p.lpMax - p.lpIdle) * (rpmN * 0.62 + thrN * 0.38), t, 0.04);
-    engNodes.peakFilt.frequency.setTargetAtTime(p.peakHz * (0.82 + rpmN * 0.62), t, 0.05);
-    engNodes.engGain.gain.setTargetAtTime(0.36 + thrN * 0.36 + rpmN * 0.16, t, 0.04);
-    engNodes.roarFilt.frequency.setTargetAtTime(125 + rpmN * 340 + thrN * 140, t, 0.05);
-    engNodes.roarGain.gain.setTargetAtTime(p.roar * (0.18 + thrN * 0.72) * (0.45 + rpmN * 0.55), t, 0.05);
-    if (engCfg.turbo && p.turboMul > 0 && engTargetBoost > 0.20) {
-      const bN = Math.min(1, (engTargetBoost - 0.20) / 1.05);
-      engNodes.turboFilt.frequency.setTargetAtTime(1380 + bN * 1180, t, 0.05);
-      engNodes.turboGain.gain.setTargetAtTime(bN * 0.038 * p.turboMul, t, 0.06);
-    } else {
-      engNodes.turboGain.gain.setTargetAtTime(0, t, 0.07);
-    }
-  }
-
-  // Gazdan çekildikten sonra yüksek devirden düşerken doğal hafif egzoz patlamaları
-  if (engCfg.pops && !engRevActive && engCurRpm > 2450 && engTargetThr < 12 && now - engLastPopMs > 190 + Math.random() * 210) {
-    engLastPopMs = now;
-    triggerExhaustPop(Math.min(0.85, (engCurRpm - 2100) / 2800));
-  }
   engPrevThr = engTargetThr;
-  setTxt('engStatSub', `${engNodes.mode === 'real' ? 'GERÇEK • ' : ''}${Math.round(engCurRpm)} RPM • Gaz %${Math.round(engCurThr)}`);
 
-  // Motor Sesi penceresinde Gaz Ver yapılırken arkadaki kadran devir ibresini canlı hareket ettir
-  if (spOpen && !spDemoRunning && Number(st.rpm || 0) < 250 && (engRevActive || engCurRpm > 880) && now - engLastGaugeDrawMs > 40) {
+  if (engNodes.sendParams) engNodes.sendParams();
+
+  setTxt('engStatSub', `${p.tag} • ${Math.round(engCurRpm)} RPM • Gaz %${Math.round(engCurThr)}`);
+
+  // Motor Sesi penceresinde Gaz Ver yapılırken arkadaki kadran devir ibresini canlı ve sıfır innerHTML ile hareket ettir
+  if (spOpen && !spDemoRunning && Number(st.rpm || 0) < 250 && (engRevActive || engCurRpm > (p.idleRpm || 800) + 60) && now - engLastGaugeDrawMs > 16) {
     engLastGaugeDrawMs = now;
     renderGaugeFrame(Object.assign({}, st, {
       rpm: Math.round(engCurRpm),

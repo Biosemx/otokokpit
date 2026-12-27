@@ -23,7 +23,8 @@ class ObdEngine(
     private val prefs: SharedPreferences,
     private val onAlertCheck: () -> Unit,
     private val onDiagComplete: (String, String) -> Unit,
-    private val onLog: (String) -> Unit = {}
+    private val onLog: (String) -> Unit = {},
+    private val onFastUpdate: () -> Unit = {}
 ) {
     data class DtcItem(val code: String, val desc: String, val pending: Boolean, val permanent: Boolean = false)
     data class DiagRequest(val cmd: String, val fromVoice: Boolean, val codes: List<String> = emptyList())
@@ -49,6 +50,8 @@ class ObdEngine(
     @Volatile var obdSeq = 0L
     @Volatile var ecuLive = false
     @Volatile var lastEcuOkMs = 0L
+    @Volatile var ecuRttMs = 0L
+    @Volatile var ecuHz = 0.0
     @Volatile var dtcList: List<DtcItem> = emptyList()
     @Volatile var healthReportJson: JSONObject = JSONObject()
 
@@ -149,6 +152,7 @@ class ObdEngine(
                 obdSeq++
             }
         }
+        onFastUpdate()
     }
 
     private fun hasPerm(p: String) =
@@ -224,6 +228,7 @@ class ObdEngine(
                         }
                     }
                     if (!wrote) continue
+                    onFastUpdate()
                     if (diag != null) {
                         handleDemoDiag(diag)
                     }
@@ -373,6 +378,8 @@ class ObdEngine(
                     var slowIdx = 0
                     var consecutiveMiss = 0
                     var lockAttempt = 0
+                    var prevRpmVal = rpm
+                    var prevFastMs = 0L
                     val slowPids = intArrayOf(0x11, 0x0B, 0x10, 0x23, 0x05, 0x0F, 0x01, -1) // -1 = ATRV
 
                     while (alive.get() && !demoMode && sock.isConnected) {
@@ -404,18 +411,29 @@ class ObdEngine(
                         val rpmTimeout = if (fastSuffix.isNotEmpty()) 500L else 750L
                         val fastTimeout = if (fastSuffix.isNotEmpty()) 450L else 650L
 
-                        // 1) Her döngüde öncelikli RPM (010C)
+                        // 1) Her döngüde öncelikli RPM (010C) + canlı RTT/Hz ölçümü
+                        val t0 = System.currentTimeMillis()
                         val rRpm = sendAt(out, inp, "010C$fastSuffix", rpmTimeout)
                         val pRpm = parseHexBytes(rRpm, "410C", 2)
+                        val nowMs = System.currentTimeMillis()
                         if (pRpm != null) {
-                            rpm = ((pRpm[0] * 256) + pRpm[1]) / 4
+                            val newRpm = ((pRpm[0] * 256) + pRpm[1]) / 4
+                            val rtt = (nowMs - t0).coerceAtLeast(1L)
+                            ecuRttMs = if (ecuRttMs <= 0L) rtt else ((ecuRttMs * 3L + rtt) / 4L)
+                            if (prevFastMs > 0L && nowMs > prevFastMs) {
+                                val instHz = 1000.0 / (nowMs - prevFastMs).coerceAtLeast(10L)
+                                ecuHz = if (ecuHz <= 0.1) instHz else (ecuHz * 0.72 + instHz * 0.28)
+                            }
+                            prevFastMs = nowMs
+                            rpm = newRpm
                             ecuLive = true
-                            lastEcuOkMs = System.currentTimeMillis()
+                            lastEcuOkMs = nowMs
                             obdSeq++
                             consecutiveMiss = 0
                             if (!statusText.startsWith("Bağlı", true)) {
                                 statusText = "Bağlı ($devLabel)"
                             }
+                            onFastUpdate()
                         } else {
                             consecutiveMiss++
                             if (consecutiveMiss == 6 && (atstTight || fastSuffix.isNotEmpty())) {
@@ -427,15 +445,24 @@ class ObdEngine(
                                 }
                                 fastSuffix = ""
                             } else if (consecutiveMiss >= 14) {
+                                // Kontak kapatıldığında eski devir/hız asılı kalmasın, temiz sıfırla
+                                rpm = 0
+                                speed = 0
+                                throttle = 0
                                 ecuLive = false
+                                ecuHz = 0.0
+                                prevFastMs = 0L
                                 obdSeq++
                                 statusText = "Vgate bağlı • ECU bekleniyor..."
+                                onFastUpdate()
                                 locked = false
                                 consecutiveMiss = 0
                                 continue
                             }
                         }
 
+                        val rpmDelta = kotlin.math.abs(rpm - prevRpmVal)
+                        prevRpmVal = rpm
                         tick++
 
                         // 2) Her 2. döngüde Hız (010D)
@@ -444,11 +471,12 @@ class ObdEngine(
                             parseHexBytes(rSpd, "410D", 1)?.let {
                                 speed = it[0]
                                 obdSeq++
+                                onFastUpdate()
                             }
                         }
 
-                        // 3) Her 5. döngüde yalnızca 1 yavaş sensör (round-robin)
-                        if (tick % 5 == 0) {
+                        // 3) Yavaş sensörler yalnızca devir sabitken ve her 12. döngüde 1 adet (RPM/Hız bant genişliğini maksimuma çıkar)
+                        if (tick % 12 == 0 && rpmDelta < 150) {
                             var tries = 0
                             while (tries < slowPids.size) {
                                 val pid = slowPids[slowIdx % slowPids.size]
@@ -462,7 +490,7 @@ class ObdEngine(
                                 val hex = "%02X".format(Locale.US, pid)
                                 val raw = sendAt(out, inp, "01$hex$fastSuffix", fastTimeout)
                                 val ok = when (pid) {
-                                    0x11 -> parseHexBytes(raw, "4111", 1)?.also { throttle = (it[0] * 100) / 255; obdSeq++ } != null
+                                    0x11 -> parseHexBytes(raw, "4111", 1)?.also { throttle = (it[0] * 100) / 255; obdSeq++; onFastUpdate() } != null
                                     0x0B -> parseHexBytes(raw, "410B", 1)?.also { mapKpa = it[0] } != null
                                     0x10 -> parseHexBytes(raw, "4110", 2)?.also { mafGs = ((it[0] * 256) + it[1]) / 100.0 } != null
                                     0x23 -> parseHexBytes(raw, "4123", 2)?.also { railBar = ((it[0] * 256) + it[1]) / 10 } != null
@@ -476,28 +504,37 @@ class ObdEngine(
                             }
                         }
 
-                        if (tick % 8 == 0) onAlertCheck()
-                        try { Thread.sleep(5) } catch (_: InterruptedException) { break }
+                        if (tick % 10 == 0) onAlertCheck()
+                        if (consecutiveMiss > 0) {
+                            try { Thread.sleep(2) } catch (_: InterruptedException) { break }
+                        }
                     }
                 } catch (_: InterruptedException) {
                     break
                 } catch (_: Exception) {
                     if (!alive.get()) break
+                    rpm = 0
+                    speed = 0
+                    throttle = 0
                     ecuLive = false
+                    ecuHz = 0.0
                     obdSeq++
                     statusText = "Vgate bekleniyor..."
+                    onFastUpdate()
                     if (pendingDiagCmd.get() != null) {
                         pendingDiagCmd.set(null)
                         finishDiagError("Vgate Pro 2S bağlantısı kurulamadı")
                     }
                     stop()
-                    try { Thread.sleep(3000) } catch (_: InterruptedException) { break }
+                    try { Thread.sleep(2500) } catch (_: InterruptedException) { break }
                 }
             }
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             } finally {
                 ecuLive = false
+                ecuHz = 0.0
+                onFastUpdate()
                 stop()
             }
         }
