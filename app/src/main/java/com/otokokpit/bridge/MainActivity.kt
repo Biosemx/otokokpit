@@ -19,6 +19,9 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -28,6 +31,7 @@ import android.provider.Settings
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -51,6 +55,12 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -67,6 +77,16 @@ class MainActivity : Activity() {
     private lateinit var loadingText: TextView
     private lateinit var retryButton: Button
     private lateinit var extHomeBtn: View
+    private var dashcamOverlay: FrameLayout? = null
+    private var dashcamSurface: SurfaceView? = null
+    private var dashcamTitleTxt: TextView? = null
+    private var dashcamStatusTxt: TextView? = null
+    private var dashcamSwitchBtn: Button? = null
+    private var dashcamPlayer: ExoPlayer? = null
+    private var dashcamCurUrl: String = ""
+    private var dashcamAltUrl: String = ""
+    private var dashcamCurTitle: String = "Ön Kamera"
+    private var dashcamTriedUdpFallback: Boolean = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serverWaitRunning = AtomicBoolean(false)
@@ -1657,6 +1677,7 @@ class MainActivity : Activity() {
         extBgActive = false
         if (::splashCrest.isInitialized) splashCrest.stopAnim()
         mainHandler.removeCallbacksAndMessages(null)
+        try { closeDashcamLive() } catch (_: Exception) {}
         try { CookieManager.getInstance().flush() } catch (_: Exception) {}
         try {
             extWebView.stopLoading()
@@ -1998,5 +2019,207 @@ class MainActivity : Activity() {
         fun installCachedUpdate() {
             AppUpdater.installCachedApk(this@MainActivity) { pushUpdateState(it) }
         }
+
+        @JavascriptInterface
+        fun openDashcamLive(rtspUrl: String, title: String, altRtspUrl: String) {
+            mainHandler.post { openDashcamLiveOverlay(rtspUrl, title, altRtspUrl) }
+        }
+
+        @JavascriptInterface
+        fun closeDashcamLive() {
+            mainHandler.post { this@MainActivity.closeDashcamLive() }
+        }
+    }
+
+    private fun findWifiNetworkForDashcam(): Network? {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.allNetworks.firstOrNull { net ->
+                val caps = cm.getNetworkCapabilities(net)
+                caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun ensureDashcamOverlay() {
+        if (dashcamOverlay != null) return
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        val wrap = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#EE05070C"))
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val sv = SurfaceView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER)
+        }
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#B80A0F1A"))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
+        }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val tView = TextView(this).apply {
+            text = "📹 Canlı Kamera"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        val sView = TextView(this).apply {
+            text = "Bağlanıyor..."
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#94A3B8"))
+        }
+        titleCol.addView(tView)
+        titleCol.addView(sView)
+
+        val swBtn = Button(this).apply {
+            text = "🔄 Arka / Ön"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener {
+                if (dashcamAltUrl.isNotBlank()) {
+                    val nextUrl = dashcamAltUrl
+                    val prevUrl = dashcamCurUrl
+                    val nextTitle = if (dashcamCurTitle.contains("Arka", true)) "Ön Kamera (Canlı)" else "Arka Kamera (Canlı)"
+                    openDashcamLiveOverlay(nextUrl, nextTitle, prevUrl)
+                }
+            }
+        }
+        val closeBtn = Button(this).apply {
+            text = "✕ Kapat"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#991B1B"))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener { closeDashcamLive() }
+        }
+        val btnParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            leftMargin = dp(8)
+        }
+        topBar.addView(titleCol)
+        topBar.addView(swBtn, btnParams)
+        topBar.addView(closeBtn, btnParams)
+
+        wrap.addView(sv)
+        wrap.addView(topBar)
+        rootLayout.addView(wrap)
+
+        dashcamOverlay = wrap
+        dashcamSurface = sv
+        dashcamTitleTxt = tView
+        dashcamStatusTxt = sView
+        dashcamSwitchBtn = swBtn
+    }
+
+    private fun openDashcamLiveOverlay(rtspUrl: String, title: String, altRtspUrl: String) {
+        if (rtspUrl.isBlank()) {
+            showToast("Canlı RTSP akışı bulunamadı")
+            return
+        }
+        ensureDashcamOverlay()
+        dashcamCurUrl = rtspUrl
+        dashcamAltUrl = altRtspUrl
+        dashcamCurTitle = title.ifBlank { "Canlı Kamera" }
+        dashcamTriedUdpFallback = false
+
+        dashcamTitleTxt?.text = "📹 $dashcamCurTitle"
+        dashcamStatusTxt?.text = "RTSP bağlanıyor ($rtspUrl)..."
+        dashcamSwitchBtn?.visibility = if (altRtspUrl.isNotBlank()) View.VISIBLE else View.GONE
+        dashcamOverlay?.visibility = View.VISIBLE
+
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            findWifiNetworkForDashcam()?.let { cm.bindProcessToNetwork(it) }
+        } catch (_: Exception) {}
+
+        startRtspPlayer(rtspUrl, useTcp = true)
+    }
+
+    private fun startRtspPlayer(rtspUrl: String, useTcp: Boolean) {
+        try {
+            dashcamPlayer?.release()
+            dashcamPlayer = null
+        } catch (_: Exception) {}
+
+        val player = ExoPlayer.Builder(this).build()
+        dashcamPlayer = player
+        dashcamSurface?.let { player.setVideoSurfaceView(it) }
+
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> dashcamStatusTxt?.text = "Görüntü yükleniyor (${if (useTcp) "TCP" else "UDP"})..."
+                    Player.STATE_READY -> dashcamStatusTxt?.text = "● CANLI YAYIN"
+                    Player.STATE_ENDED -> dashcamStatusTxt?.text = "Yayın sonlandı"
+                }
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                val sv = dashcamSurface ?: return
+                val parent = dashcamOverlay ?: return
+                if (videoSize.width <= 0 || videoSize.height <= 0 || parent.width <= 0 || parent.height <= 0) return
+                val pw = parent.width.toFloat()
+                val ph = parent.height.toFloat()
+                val vr = videoSize.width.toFloat() / videoSize.height.toFloat()
+                val pr = pw / ph
+                val lp = sv.layoutParams as FrameLayout.LayoutParams
+                if (vr > pr) {
+                    lp.width = pw.toInt()
+                    lp.height = (pw / vr).toInt()
+                } else {
+                    lp.height = ph.toInt()
+                    lp.width = (ph * vr).toInt()
+                }
+                lp.gravity = Gravity.CENTER
+                sv.layoutParams = lp
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (useTcp && !dashcamTriedUdpFallback) {
+                    dashcamTriedUdpFallback = true
+                    dashcamStatusTxt?.text = "UDP modu deneniyor..."
+                    startRtspPlayer(rtspUrl, useTcp = false)
+                } else {
+                    dashcamStatusTxt?.text = "Akış açılamadı: ${error.errorCodeName}"
+                }
+            }
+        })
+
+        try {
+            val mediaSource = RtspMediaSource.Factory()
+                .setForceUseRtpTcp(useTcp)
+                .setTimeoutMs(5000L)
+                .createMediaSource(MediaItem.fromUri(rtspUrl))
+            player.setMediaSource(mediaSource)
+            player.prepare()
+            player.playWhenReady = true
+        } catch (e: Exception) {
+            dashcamStatusTxt?.text = "RTSP başlatılamadı: ${e.message ?: "hata"}"
+        }
+    }
+
+    private fun closeDashcamLive() {
+        try {
+            dashcamPlayer?.release()
+            dashcamPlayer = null
+        } catch (_: Exception) {}
+        dashcamOverlay?.visibility = View.GONE
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.bindProcessToNetwork(null)
+        } catch (_: Exception) {}
     }
 }

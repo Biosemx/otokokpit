@@ -326,6 +326,7 @@ class BridgeService : Service() {
     private lateinit var eqManager: AudioEqManager
     private lateinit var localMedia: LocalMediaProvider
     private lateinit var ytEngine: YouTubeEngine
+    private lateinit var dashcam: DashcamManager
     private lateinit var mwv: MediaWeatherVoice
 
     @Volatile private var voiceAlertsEnabled = true
@@ -519,6 +520,7 @@ class BridgeService : Service() {
         eqManager = AudioEqManager(prefs)
         localMedia = LocalMediaProvider(this)
         ytEngine = YouTubeEngine()
+        dashcam = DashcamManager(this, prefs, pool)
 
         drivingCoach = DrivingCoach(this, prefs, { obd.speed }) { msg -> mwv.speak(msg) }
 
@@ -1395,6 +1397,16 @@ class BridgeService : Service() {
                         writeJsonOk(out)
                     }
                     "/api/media/stream" -> streamLocalMedia(out, query["type"] ?: "video", query["id"]?.toLongOrNull() ?: 0L, headers["range"])
+                    "/api/dashcam/status" -> writeJson(out, dashcam.getStatusJson(query["probe"] == "1"))
+                    "/api/dashcam/config" -> {
+                        query["ip"]?.let { if (it.isNotBlank()) dashcam.setIp(it) }
+                        writeJson(out, dashcam.getStatusJson(true))
+                    }
+                    "/api/dashcam/files" -> writeJson(out, dashcam.listFilesJson(query["cat"] ?: "all", query["refresh"] == "1"))
+                    "/api/dashcam/video" -> dashcam.streamFile(out, query["path"] ?: "", headers["range"])
+                    "/api/dashcam/mjpeg" -> dashcam.streamMjpeg(out, query["cam"] ?: "front")
+                    "/api/dashcam/download" -> writeJson(out, dashcam.startDownload(query["path"] ?: "", query["name"] ?: ""))
+                    "/api/dashcam/cmd" -> writeJson(out, dashcam.sendCommand(query["cmd"] ?: "", query["path"] ?: ""))
                     "/api/eq/get" -> writeJson(out, eqManager.toJson())
                     "/api/eq/set" -> { applyEqJson(bodyStr); bumpPrefsVersion(); writeJson(out, eqManager.toJson()) }
                     "/api/nav/go" -> {

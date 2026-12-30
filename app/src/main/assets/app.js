@@ -13,6 +13,7 @@ const DASH_DEFS = [
   { id: 'tod', ico: '⚽', lbl: 'TOD', sub: 'todtv.com.tr', tint: 'rgba(254, 188, 17, 0.18)', edge: '#FEBC11', icoBg: 'rgba(0,0,0,0.42)' },
   { id: 'nav', ico: '🧭', lbl: 'Yol Tarifi', sub: 'Ev, iş ve kayıtlı yerler', tint: 'rgba(34, 197, 94, 0.16)', edge: '#22C55E', icoBg: 'rgba(34, 197, 94, 0.22)' },
   { id: 'park', ico: '🅿️', lbl: 'Arabam nerede?', sub: 'Park yeri kaydı & rota', tint: 'rgba(14, 165, 233, 0.16)', edge: '#0EA5E9', icoBg: 'rgba(14, 165, 233, 0.22)' },
+  { id: 'dashcam', ico: '📹', lbl: 'Kamera', sub: 'Torima canlı & SD kayıtlar', tint: 'rgba(239, 68, 68, 0.16)', edge: '#F87171', icoBg: 'rgba(239, 68, 68, 0.24)' },
   { id: 'fav', ico: '❤️', lbl: 'Favoriler', sub: 'Kayıtlı kanal & şarkılar', tint: 'rgba(244, 63, 94, 0.17)', edge: '#F43F5E', icoBg: 'rgba(244, 63, 94, 0.22)' },
   { id: 'short', ico: '⚡', lbl: 'Kısayollar', sub: 'Özel web bağlantıları', tint: 'rgba(245, 158, 11, 0.16)', edge: '#F59E0B', icoBg: 'rgba(245, 158, 11, 0.22)' },
   { id: 'sync', ico: '🔗', lbl: 'Canlı Senkronizasyon', sub: 'AA & Telefon bağlantısı', tint: 'rgba(56, 189, 248, 0.17)', edge: '#38BDF8', icoBg: 'rgba(56, 189, 248, 0.24)' },
@@ -352,7 +353,7 @@ async function initApp() {
   updateClockAndGreet();
   setInterval(updateClockAndGreet, 10000);
 
-  const validViews = new Set(['home','getz','tv','yt','ytm','radio','media','web','nav','park','fav','short','phone_apps','mirror','settings']);
+  const validViews = new Set(['home','getz','tv','yt','ytm','radio','media','web','nav','park','dashcam','fav','short','phone_apps','mirror','settings']);
   let savedView = 'home';
   try {
     const sv = sessionStorage.getItem('kral_cur_view');
@@ -1231,13 +1232,13 @@ function goView(v) {
   const titles = {
     home: 'Ana ekran', getz: 'Hyundai Getz', tv: 'Canlı TV', yt: 'YouTube', ytm: 'YouTube Music',
     radio: 'Radyo', media: 'Telefon Medyası', web: 'Web Tarayıcı', nav: 'Yol Tarifi', park: 'Arabam Nerede?',
-    fav: 'Favoriler', short: 'Kısayollar', phone_apps: 'Telefon Uygulamaları', mirror: 'Ekran Yansıtma', settings: 'Ayarlar'
+    dashcam: 'Araç Kamerası', fav: 'Favoriler', short: 'Kısayollar', phone_apps: 'Telefon Uygulamaları', mirror: 'Ekran Yansıtma', settings: 'Ayarlar'
   };
   setTxt('botTitle', titles[v] || 'KRAL');
   const map = {
     home: renderHome, getz: renderGetz, tv: renderTvView, radio: renderRadioView,
     yt: () => renderYtView(false), ytm: () => renderYtView(true), media: renderMediaView,
-    web: renderWebView, nav: renderNavView, park: renderParkView, fav: renderFavView,
+    web: renderWebView, nav: renderNavView, park: renderParkView, dashcam: renderDashcamView, fav: renderFavView,
     short: renderShortcutsView, phone_apps: renderPhoneAppsView, mirror: renderMirrorView,
     settings: () => typeof renderSettings === 'function' && renderSettings()
   };
@@ -3093,6 +3094,240 @@ async function renderPhoneAppsView() {
 function renderMirrorView() {
   const box = document.getElementById('viewBox'); if (!box) return;
   box.innerHTML = `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">Ekran Yansıtma</div></div><div class="set-card"><h4>Android Auto Ekran Yansıtma</h4><p style="font-size:12px;color:var(--muted)">Torima Android Auto ekranında KRAL Tam Ekran (Fermata Fork) üzerinden tam yetkili kokpit projeksiyonu aktiftir.</p><div class="row-actions" style="margin-top:6px"><button class="p-btn" onclick="openSettings('repair_root')">🔧 Onarım &amp; Kurulum</button><button class="s-btn" onclick="hostCall('openOverlaySettings')">🪟 Üstte Göster İzni</button></div></div>`;
+}
+
+var dashcamStatus = null, dashcamFiles = [], dashcamCat = 'all', _dashcamDlTimer = null;
+
+function renderDashcamView() {
+  const box = document.getElementById('viewBox'); if (!box) return;
+  const cats = [
+    { id: 'all', lbl: 'Tümü' },
+    { id: 'front', lbl: 'Ön Kamera' },
+    { id: 'rear', lbl: 'Arka Kamera' },
+    { id: 'locked', lbl: 'Kilitli / Olay' },
+    { id: 'photo', lbl: 'Fotoğraflar' }
+  ];
+  box.innerHTML =
+    `<div class="sub-hdr">${uiBackBtn()}<div class="sub-ttl">📹 Araç Kamerası</div>${uiRefreshBtn('refreshDashcamAll(this)', 'Tara', 'btnCamRefresh')}</div>` +
+    `<div class="cam-status-card">` +
+      `<div class="cam-st-top">` +
+        `<div><b id="camStatTitle">Torima V85x DVR taranıyor...</b><div id="camStatSub" class="cam-st-sub">Wi-Fi: v85x_... • IP: 192.168.1.1</div></div>` +
+        `<span id="camBadge" class="cam-badge wait">Bekleniyor</span>` +
+      `</div>` +
+      `<div class="row-actions" style="margin-top:8px">` +
+        `<input id="camIpIn" class="inp" style="flex:1;min-width:120px" value="${esc(dashcamStatus?.ip || '192.168.1.1')}" placeholder="192.168.1.1">` +
+        `<button class="p-btn" onclick="applyDashcamIp()">🔌 Bağlan</button>` +
+      `</div>` +
+      `<div class="cam-live-row">` +
+        `<button id="camLiveFrontBtn" class="s-btn" onclick="launchDashcamLive('front')">📹 Ön Canlı İzle</button>` +
+        `<button id="camLiveRearBtn" class="s-btn" onclick="launchDashcamLive('rear')">🔄 Arka Canlı İzle</button>` +
+        `<button class="s-btn" onclick="sendDashcamCmd('snap')">📸 Fotoğraf</button>` +
+        `<button class="s-btn" onclick="sendDashcamCmd('rec_start')">⏺️ Kayıt</button>` +
+        `<button class="s-btn" onclick="sendDashcamCmd('rec_stop')">⏹️ Durdur</button>` +
+      `</div>` +
+      `<div id="camDlBar" class="cam-dl-bar" style="display:none"></div>` +
+      `<div class="cam-tip">💡 Android Auto açıkken Torima SD karta arka planda kayıt alır. Canlı izlemek veya kayıtları indirmek için telefonun Wi-Fi'ını <b>v85x_893500</b> ağına bağlayın.</div>` +
+    `</div>` +
+    `<div id="camCatStrip" class="tab-strip" style="margin-top:8px">${cats.map(c => `<button class="tab-pill${dashcamCat === c.id ? ' on' : ''}" data-cat="${c.id}" onclick="selectDashcamCat('${c.id}')"><span class="tp-txt">${c.lbl}</span></button>`).join('')}</div>` +
+    `<div id="camFileList" class="cam-file-list"><small style="color:var(--muted)">SD kart kayıtları taranıyor...</small></div>`;
+
+  refreshDashcamAll();
+}
+
+async function refreshDashcamAll(btn) {
+  btn?.classList.add('spinning');
+  try {
+    const res = await fetch('/api/dashcam/status?probe=1', { cache: 'no-store' });
+    dashcamStatus = await res.json();
+    updateDashcamStatusUi();
+    await loadDashcamFiles(true);
+  } catch (e) {
+    setTxt('camStatTitle', 'Kamera servisine ulaşılamadı');
+  } finally {
+    btn?.classList.remove('spinning');
+  }
+}
+
+async function applyDashcamIp() {
+  const ip = (document.getElementById('camIpIn')?.value || '').trim();
+  if (!ip) { toast('IP adresi girin'); return; }
+  toast(`Kamera taranıyor (${ip})...`);
+  try {
+    const res = await fetch(`/api/dashcam/config?ip=${encodeURIComponent(ip)}`, { cache: 'no-store' });
+    dashcamStatus = await res.json();
+    updateDashcamStatusUi();
+    await loadDashcamFiles(true);
+  } catch (e) { toast('Bağlantı hatası'); }
+}
+
+function updateDashcamStatusUi() {
+  const s = dashcamStatus;
+  if (!s || curView !== 'dashcam') return;
+  const ipIn = document.getElementById('camIpIn');
+  if (ipIn && s.ip && document.activeElement !== ipIn) ipIn.value = s.ip;
+  setTxt('camStatTitle', s.connected ? `📹 ${s.deviceName || 'Torima V85x DVR'}` : 'Kamera Bağlantısı Bekleniyor');
+  const ssidTxt = s.ssid ? `Wi-Fi: ${s.ssid}` : 'Wi-Fi bağlı değil';
+  const sdTxt = s.sdInfo ? ` • ${s.sdInfo}` : '';
+  const apiTxt = s.connected && s.apiStyle ? ` • ${s.apiStyle}` : '';
+  setTxt('camStatSub', s.connected ? `${ssidTxt} • ${s.ip}${sdTxt}${apiTxt}` : (s.statusMessage || `${ssidTxt} • ${s.ip}`));
+  const badge = document.getElementById('camBadge');
+  if (badge) {
+    badge.textContent = s.connected ? 'Bağlı ✓' : 'Bağlı Değil';
+    badge.className = 'cam-badge ' + (s.connected ? 'ok' : 'wait');
+  }
+  const dlBar = document.getElementById('camDlBar');
+  if (dlBar) {
+    if (s.downloadBusy || (s.downloadMessage && s.downloadMessage.length > 0)) {
+      dlBar.style.display = 'block';
+      dlBar.textContent = s.downloadBusy ? `⬇️ ${s.downloadName}: %${s.downloadProgress}` : s.downloadMessage;
+    } else {
+      dlBar.style.display = 'none';
+    }
+  }
+}
+
+function selectDashcamCat(cat) {
+  dashcamCat = cat;
+  document.querySelectorAll('#camCatStrip .tab-pill').forEach(p => p.classList.toggle('on', p.dataset.cat === cat));
+  loadDashcamFiles(false);
+}
+
+async function loadDashcamFiles(forceRefresh) {
+  const listEl = document.getElementById('camFileList');
+  if (!listEl) return;
+  if (!dashcamStatus?.connected) {
+    listEl.innerHTML = `<div class="set-card"><h4>Kameraya Bağlanın</h4><p style="font-size:12px;color:var(--muted)">Torima Wi-Fi ağına (<b>v85x_893500</b>) bağlandıktan sonra <b>Tara / Bağlan</b> düğmesine dokunun.</p></div>`;
+    return;
+  }
+  listEl.innerHTML = `<small style="color:var(--muted)">SD kart dosyaları listeleniyor...</small>`;
+  try {
+    const res = await fetch(`/api/dashcam/files?cat=${encodeURIComponent(dashcamCat)}&refresh=${forceRefresh ? '1' : '0'}`, { cache: 'no-store' });
+    const j = await res.json();
+    dashcamFiles = Array.isArray(j.items) ? j.items : [];
+    if (!dashcamFiles.length) {
+      listEl.innerHTML = `<div class="set-card"><p style="font-size:12px;color:var(--muted)">Bu kategoride kayıt bulunamadı. Kartta test kaydı olduğundan emin olun.</p></div>`;
+      return;
+    }
+    listEl.innerHTML = dashcamFiles.map((f, idx) => {
+      const camLbl = f.cam === 'rear' ? 'ARKA' : 'ÖN';
+      const lockBadge = f.locked ? `<span class="cam-tag lock">🔒 KİLİTLİ</span>` : '';
+      const camBadge = `<span class="cam-tag ${f.cam === 'rear' ? 'rear' : 'front'}">${camLbl}</span>`;
+      const meta = [f.time, f.sizeText].filter(Boolean).join(' • ') || f.path;
+      return `<div class="cam-file-row">` +
+        `<div class="cam-file-ico">${f.type === 'photo' ? '🖼️' : '🎞️'}</div>` +
+        `<div class="cam-file-meta">` +
+          `<div class="cam-file-name">${esc(f.name)}</div>` +
+          `<div class="cam-file-sub">${camBadge}${lockBadge} <span>${esc(meta)}</span></div>` +
+        `</div>` +
+        `<div class="cam-file-acts">` +
+          `<button class="p-btn" style="padding:6px 10px;font-size:11.5px" onclick="playDashcamFile(${idx})">${f.type === 'photo' ? '👁️ Aç' : '▶ İzle'}</button>` +
+          `<button class="s-btn" style="padding:6px 10px;font-size:11.5px" onclick="downloadDashcamFile(${idx})">⬇️</button>` +
+          `<button class="s-btn red" style="padding:6px 9px;font-size:11.5px" onclick="confirmDeleteDashcamFile(${idx})">🗑️</button>` +
+        `</div>` +
+      `</div>`;
+    }).join('');
+  } catch (e) {
+    listEl.innerHTML = `<small style="color:#F87171">Kayıt listesi alınamadı</small>`;
+  }
+}
+
+function launchDashcamLive(cam) {
+  const s = dashcamStatus;
+  if (!s?.connected) { toast('Önce kameraya bağlanın (v85x_893500)'); return; }
+  const isRear = cam === 'rear';
+  const rtsp = isRear ? (s.rearRtspUrl || s.frontRtspUrl) : (s.frontRtspUrl || s.rearRtspUrl);
+  const altRtsp = isRear ? (s.frontRtspUrl || '') : (s.rearRtspUrl || '');
+  const title = isRear ? 'Arka Kamera (Canlı)' : 'Ön Kamera (Canlı)';
+
+  if (rtsp && window.AndroidHost?.openDashcamLive) {
+    window.AndroidHost.openDashcamLive(rtsp, title, altRtsp);
+    return;
+  }
+  if (s.mjpegUrl) {
+    showModal(
+      `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>📹 ${esc(title)}</b><button class="back-btn" onclick="closeModal()">✕</button></div>` +
+      `<img src="/api/dashcam/mjpeg?cam=${encodeURIComponent(cam)}&t=${Date.now()}" style="width:100%;max-height:68vh;object-fit:contain;border-radius:10px;background:#000" onerror="toast('Canlı görüntü akışı alınamadı')">`
+    );
+    return;
+  }
+  toast(rtsp ? 'Canlı RTSP akışı telefon uygulamasında açılır' : 'Bu cihazda canlı akış URL bulunamadı');
+}
+
+function playDashcamFile(idx) {
+  const f = dashcamFiles[idx];
+  if (!f) return;
+  const streamUrl = `/api/dashcam/video?path=${encodeURIComponent(f.path)}`;
+  if (f.type === 'photo') {
+    showModal(
+      `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>🖼️ ${esc(f.name)}</b><div style="display:flex;gap:6px"><button class="s-btn" onclick="downloadDashcamFile(${idx})">⬇️ İndir</button><button class="back-btn" onclick="closeModal()">✕</button></div></div>` +
+      `<img src="${streamUrl}" style="width:100%;max-height:72vh;object-fit:contain;border-radius:10px;background:#000">`
+    );
+    return;
+  }
+  showModal(
+    `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>🎞️ ${esc(f.name)}</b><div style="display:flex;gap:6px"><button class="s-btn" onclick="downloadDashcamFile(${idx})">⬇️ İndir</button><button class="back-btn" onclick="closeModal()">✕</button></div></div>` +
+    `<video src="${streamUrl}" controls autoplay playsinline style="width:100%;max-height:70vh;border-radius:10px;background:#000"></video>`
+  );
+}
+
+async function downloadDashcamFile(idx) {
+  const f = dashcamFiles[idx];
+  if (!f) return;
+  try {
+    const res = await fetch(`/api/dashcam/download?path=${encodeURIComponent(f.path)}&name=${encodeURIComponent(f.name)}`, { cache: 'no-store' });
+    const j = await res.json();
+    if (!j.ok) { toast(j.error || 'İndirilemedi'); return; }
+    toast(`İndiriliyor: ${f.name}`);
+    clearInterval(_dashcamDlTimer);
+    _dashcamDlTimer = setInterval(async () => {
+      try {
+        const sr = await fetch('/api/dashcam/status', { cache: 'no-store' });
+        dashcamStatus = await sr.json();
+        updateDashcamStatusUi();
+        if (!dashcamStatus.downloadBusy) {
+          clearInterval(_dashcamDlTimer);
+          _dashcamDlTimer = null;
+          if (dashcamStatus.downloadMessage) toast(dashcamStatus.downloadMessage);
+        }
+      } catch (e) { clearInterval(_dashcamDlTimer); }
+    }, 650);
+  } catch (e) { toast('İndirme başlatılamadı'); }
+}
+
+function confirmDeleteDashcamFile(idx) {
+  const f = dashcamFiles[idx];
+  if (!f) return;
+  showModal(
+    `<h3 style="margin:0 0 8px">Kaydı Sil</h3>` +
+    `<p style="font-size:13px;color:var(--muted)"><b>${esc(f.name)}</b> SD karttan silinsin mi?</p>` +
+    `<div class="row-actions" style="margin-top:12px"><button class="s-btn red" onclick="deleteDashcamFile(${idx})">🗑️ Evet, Sil</button><button class="s-btn" onclick="closeModal()">Vazgeç</button></div>`
+  );
+}
+
+async function deleteDashcamFile(idx) {
+  const f = dashcamFiles[idx];
+  closeModal();
+  if (!f) return;
+  try {
+    const res = await fetch(`/api/dashcam/cmd?cmd=delete&path=${encodeURIComponent(f.path)}`, { cache: 'no-store' });
+    const j = await res.json();
+    if (j.ok) { toast('Kayıt silindi'); loadDashcamFiles(true); }
+    else toast(j.error || 'Silinemedi');
+  } catch (e) { toast('Silme hatası'); }
+}
+
+async function sendDashcamCmd(cmd) {
+  if (!dashcamStatus?.connected) { toast('Önce kameraya bağlanın'); return; }
+  try {
+    const res = await fetch(`/api/dashcam/cmd?cmd=${encodeURIComponent(cmd)}`, { cache: 'no-store' });
+    const j = await res.json();
+    if (j.ok) {
+      toast(cmd === 'snap' ? 'Fotoğraf çekildi 📸' : cmd === 'rec_start' ? 'Kayıt başlatıldı ⏺️' : 'Kayıt durduruldu ⏹️');
+      if (cmd === 'snap' || cmd === 'rec_stop') setTimeout(() => loadDashcamFiles(true), 800);
+    } else {
+      toast(j.error || 'Komut desteklenmiyor');
+    }
+  } catch (e) { toast('Komut gönderilemedi'); }
 }
 
 function triggerVoice() { fetch('/api/voice/start').then(() => pollState()); }
