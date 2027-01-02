@@ -120,6 +120,48 @@ class DashcamManager(
         }
     }
 
+    private val scanPool: ExecutorService = java.util.concurrent.Executors.newFixedThreadPool(64)
+
+    private fun detectWifiLocalIp(wifiNet: Network?): String {
+        if (wifiNet == null) return ""
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val lp = cm.getLinkProperties(wifiNet) ?: return ""
+            lp.linkAddresses.map { it.address }.firstOrNull { it is java.net.Inet4Address && !it.isLoopbackAddress }?.hostAddress ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun detectDhcpServerIp(): String {
+        return try {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val s = wm.dhcpInfo?.serverAddress ?: 0
+            if (s == 0) "" else "${s and 0xFF}.${(s shr 8) and 0xFF}.${(s shr 16) and 0xFF}.${(s shr 24) and 0xFF}"
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    /** 1 = port açık, 0 = bağlantı reddedildi (cihaz ağda), -1 = yanıt yok. Yalnızca Wi-Fi ağına bağlı soket kullanır. */
+    private fun tcpState(host: String, port: Int, timeoutMs: Int): Int {
+        val wifi = findWifiNetwork() ?: return -1
+        return try {
+            val sock = wifi.socketFactory.createSocket()
+            try {
+                sock.soTimeout = timeoutMs
+                sock.connect(InetSocketAddress(host, port), timeoutMs)
+                1
+            } finally {
+                try { sock.close() } catch (_: Exception) {}
+            }
+        } catch (e: Exception) {
+            val msg = (e.message ?: "") + " " + (e.cause?.message ?: "")
+            if (msg.contains("ECONNREFUSED", true) || msg.contains("refused", true)) 0 else -1
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun currentWifiSsid(): String {
         return try {
@@ -220,36 +262,59 @@ class DashcamManager(
         val wifiNet = findWifiNetwork()
         val ssid = currentWifiSsid()
         val gwIp = detectWifiGatewayIp(wifiNet)
-        // Eğer kullanıcı özel IP girmediyse ve Wi-Fi ağ geçidi 192.168.x.1 ise otomatik uyum sağla
-        if (cameraIp == "192.168.1.1" && gwIp.isNotBlank() && gwIp != "192.168.1.1" && isDashcamSsid(ssid)) {
-            cameraIp = gwIp
-        }
-        val ip = cameraIp
+        val phoneIp = detectWifiLocalIp(wifiNet)
+        val dhcpIp = detectDhcpServerIp()
 
         if (wifiNet == null) {
             connected = false
-            statusMessage = "Telefon Wi-Fi'a bağlı değil — $ip için v85x_893500 ağına bağlanın"
+            statusMessage = "Telefon Wi-Fi'a bağlı değil — v85x_893500 ağına bağlanın"
             return
         }
 
-        // Hızlı paralel TCP port taraması (HTTP + RTSP + MJPEG)
-        val portsToCheck = intArrayOf(80, 8080, 8000, 8888, 8081, 8192, 554, 8554)
-        val openPorts = java.util.Collections.synchronizedList(ArrayList<Int>())
-        val latches = java.util.concurrent.CountDownLatch(portsToCheck.size)
-        for (p in portsToCheck) {
-            pool.execute {
-                try {
-                    if (isTcpPortOpen(ip, p, 900)) openPorts.add(p)
-                } finally {
-                    latches.countDown()
+        // Aday IP listesi: kullanıcı IP'si, ağ geçidi, DHCP sunucusu, telefon alt ağı .1 ve yaygın DVR varsayılanları
+        val candidates = LinkedHashSet<String>()
+        fun addCand(s: String) { if (s.isNotBlank() && s != "0.0.0.0" && s != phoneIp) candidates.add(s) }
+        addCand(cameraIp)
+        addCand(gwIp)
+        addCand(dhcpIp)
+        if (phoneIp.count { it == '.' } == 3) addCand(phoneIp.substringBeforeLast('.') + ".1")
+        listOf("192.168.169.1", "192.168.1.1", "192.168.0.1", "192.168.42.1", "192.168.100.1",
+            "192.168.25.1", "192.168.10.1", "192.168.1.254", "192.168.43.1", "192.168.8.1").forEach { addCand(it) }
+        val candList = candidates.toList()
+
+        // Paralel TCP taraması (tüm aday IP × portlar)
+        val portsToCheck = intArrayOf(80, 8080, 8000, 8888, 8081, 8090, 9000, 8192, 3333, 554, 8554)
+        val openMap = java.util.concurrent.ConcurrentHashMap<String, MutableList<Int>>()
+        val aliveHosts = java.util.Collections.synchronizedSet(HashSet<String>())
+        val total = candList.size * portsToCheck.size
+        val latch = java.util.concurrent.CountDownLatch(total)
+        for (host in candList) {
+            for (p in portsToCheck) {
+                scanPool.execute {
+                    try {
+                        when (tcpState(host, p, 1200)) {
+                            1 -> { openMap.getOrPut(host) { java.util.Collections.synchronizedList(ArrayList()) }.add(p); aliveHosts.add(host) }
+                            0 -> aliveHosts.add(host) // bağlantı reddedildi: cihaz ağda ama port kapalı
+                        }
+                    } finally {
+                        latch.countDown()
+                    }
                 }
             }
         }
-        try { latches.await(1600, TimeUnit.MILLISECONDS) } catch (_: Exception) {}
+        try { latch.await(5000, TimeUnit.MILLISECONDS) } catch (_: Exception) {}
+
+        val ip = candList.firstOrNull { !openMap[it].isNullOrEmpty() } ?: cameraIp
+        val openPorts: List<Int> = openMap[ip]?.toList()?.sorted() ?: emptyList()
+        if (openPorts.isNotEmpty() && ip != cameraIp) {
+            cameraIp = ip
+            baseUrl = "http://$ip"
+            prefs.edit().putString("dashcam_ip", ip).apply()
+        }
 
         val client = buildClient(4L)
         var detectedBase = ""
-        val httpCands = listOf(80, 8080, 8000, 8888, 8081).filter { it in openPorts || openPorts.isEmpty() }
+        val httpCands = listOf(80, 8080, 8000, 8888, 8081, 8090, 9000).filter { it in openPorts }
         for (port in httpCands) {
             val candBase = if (port == 80) "http://$ip" else "http://$ip:$port"
             val (code, _) = httpGetString(client, "$candBase/")
@@ -275,10 +340,17 @@ class DashcamManager(
 
         if (detectedBase.isEmpty() && rtspPort == 0) {
             connected = false
-            val openStr = if (openPorts.isEmpty()) "açık port yok" else "açık: ${openPorts.joinToString(",")}"
             val ssidLabel = if (ssid.isNotBlank()) "Wi-Fi: $ssid" else "Wi-Fi bağlı"
-            val gwNote = if (gwIp.isNotBlank() && gwIp != ip) " (Ağ geçidi: $gwIp)" else ""
-            statusMessage = "$ssidLabel • $ip yanıt vermiyor ($openStr)$gwNote"
+            val phoneNote = if (phoneIp.isNotBlank()) " • Telefon: $phoneIp" else ""
+            val gwNote = if (gwIp.isNotBlank()) " • Ağ geçidi: $gwIp" else ""
+            val openNote = if (openPorts.isNotEmpty()) " • $ip açık port: ${openPorts.joinToString(",")} (tanınmayan servis)" else ""
+            val alive = candList.filter { it in aliveHosts }
+            val hint = when {
+                openPorts.isNotEmpty() -> ""
+                alive.isNotEmpty() -> " • ${alive.joinToString(",")} ağda yanıt veriyor ama kamera/dosya servisi kapalı. Kablosuz Android Auto/CarPlay açıkken cihaz dosya servisini kapatıyor olabilir — Android Auto'yu kesip tekrar deneyin."
+                else -> " • Hiçbir adres yanıt vermedi (${candList.size} adres tarandı). Telefonun 'İnternet yok' uyarısında 'Bu ağda kal' seçin ve Mobil veri/VPN/Özel DNS'i kapatıp tekrar deneyin."
+            }
+            statusMessage = "$ssidLabel$phoneNote$gwNote$openNote$hint"
             return
         }
 
