@@ -3156,6 +3156,11 @@ async function applyDashcamIp() {
     const res = await fetch(`/api/dashcam/config?ip=${encodeURIComponent(ip)}`, { cache: 'no-store' });
     dashcamStatus = await res.json();
     updateDashcamStatusUi();
+    if (dashcamStatus?.connected) {
+      toast(`Kamera bağlandı (${dashcamStatus.ip || ip})`);
+    } else {
+      toast(dashcamStatus?.statusMessage || 'Kameraya ulaşılamadı');
+    }
     await loadDashcamFiles(true);
   } catch (e) { toast('Bağlantı hatası'); }
 }
@@ -3196,7 +3201,10 @@ async function loadDashcamFiles(forceRefresh) {
   const listEl = document.getElementById('camFileList');
   if (!listEl) return;
   if (!dashcamStatus?.connected) {
-    listEl.innerHTML = `<div class="set-card"><h4>Kameraya Bağlanın</h4><p style="font-size:12px;color:var(--muted)">Torima Wi-Fi ağına (<b>v85x_893500</b>) bağlandıktan sonra <b>Tara / Bağlan</b> düğmesine dokunun.</p></div>`;
+    const diag = dashcamStatus?.statusMessage
+      ? `<p style="font-size:11.5px;color:#FBBF24;margin-top:6px">${esc(dashcamStatus.statusMessage)}</p>`
+      : '';
+    listEl.innerHTML = `<div class="set-card"><h4>Kameraya Bağlanın</h4><p style="font-size:12px;color:var(--muted)">Torima Wi-Fi ağına (<b>v85x_893500</b>) bağlandıktan sonra <b>Bağlan</b> düğmesine dokunun.</p>${diag}</div>`;
     return;
   }
   listEl.innerHTML = `<small style="color:var(--muted)">SD kart dosyaları listeleniyor...</small>`;
@@ -3204,6 +3212,10 @@ async function loadDashcamFiles(forceRefresh) {
     const res = await fetch(`/api/dashcam/files?cat=${encodeURIComponent(dashcamCat)}&refresh=${forceRefresh ? '1' : '0'}`, { cache: 'no-store' });
     const j = await res.json();
     dashcamFiles = Array.isArray(j.items) ? j.items : [];
+    if (j.rtspOnly || dashcamStatus?.apiStyle === 'rtsp_only') {
+      listEl.innerHTML = `<div class="set-card"><h4>RTSP Canlı Akış Hazır</h4><p style="font-size:12px;color:var(--muted)">Kamera RTSP üzerinden bağlandı ancak HTTP dosya sunucusu yanıt vermedi. Yukarıdan <b>Ön Kamera Canlı</b> / <b>Arka Kamera Canlı</b> akışını açabilirsiniz.</p></div>`;
+      return;
+    }
     if (!dashcamFiles.length) {
       listEl.innerHTML = `<div class="set-card"><p style="font-size:12px;color:var(--muted)">Bu kategoride kayıt bulunamadı. Kartta test kaydı olduğundan emin olun.</p></div>`;
       return;

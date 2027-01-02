@@ -79,12 +79,44 @@ class DashcamManager(
     private fun findWifiNetwork(): Network? {
         return try {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            cm.allNetworks.firstOrNull { net ->
-                val caps = cm.getNetworkCapabilities(net)
-                caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+            val nets = cm.allNetworks
+            // Öncelik: dashcam SSID veya interneti olmayan (captive/local) Wi-Fi ağı
+            var anyWifi: Network? = null
+            for (net in nets) {
+                val caps = cm.getNetworkCapabilities(net) ?: continue
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    if (anyWifi == null) anyWifi = net
+                    if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                        return net
+                    }
+                }
             }
+            anyWifi
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun detectWifiGatewayIp(wifiNet: Network?): String {
+        if (wifiNet == null) return ""
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val lp = cm.getLinkProperties(wifiNet) ?: return ""
+            for (route in lp.routes) {
+                val gw = route.gateway
+                if (route.isDefaultRoute && gw is java.net.Inet4Address && !gw.isLoopbackAddress) {
+                    return gw.hostAddress ?: ""
+                }
+            }
+            for (route in lp.routes) {
+                val gw = route.gateway
+                if (gw is java.net.Inet4Address && !gw.isLoopbackAddress && gw.hostAddress != "0.0.0.0") {
+                    return gw.hostAddress ?: ""
+                }
+            }
+            ""
+        } catch (_: Exception) {
+            ""
         }
     }
 
@@ -132,10 +164,26 @@ class DashcamManager(
 
     private fun openBoundSocket(host: String, port: Int, timeoutMs: Int = 1200): Socket {
         val wifi = findWifiNetwork()
-        val sock = wifi?.socketFactory?.createSocket() ?: Socket()
+        if (wifi != null) {
+            try {
+                val sock = wifi.socketFactory.createSocket()
+                sock.soTimeout = timeoutMs
+                sock.connect(InetSocketAddress(host, port), timeoutMs)
+                return sock
+            } catch (_: Exception) {}
+        }
+        val sock = Socket()
         sock.soTimeout = timeoutMs
         sock.connect(InetSocketAddress(host, port), timeoutMs)
         return sock
+    }
+
+    private fun isTcpPortOpen(host: String, port: Int, timeoutMs: Int = 750): Boolean {
+        return try {
+            openBoundSocket(host, port, timeoutMs).use { true }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun probeRtspPath(host: String, port: Int, path: String): Boolean {
@@ -154,7 +202,7 @@ class DashcamManager(
                 sock.getOutputStream().write(descReq.toByteArray(Charsets.US_ASCII))
                 sock.getOutputStream().flush()
                 val n2 = sock.getInputStream().read(buf)
-                if (n2 <= 0) return true // OPTIONS 200 yeterli olabilir
+                if (n2 <= 0) return true
                 val dHead = String(buf, 0, n2, Charsets.US_ASCII)
                 dHead.contains("RTSP/1.0 200") || dHead.contains("v=0")
             }
@@ -166,80 +214,113 @@ class DashcamManager(
     @Synchronized
     fun probe(force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastProbeMs < 4000L && connected) return
+        if (!force && now - lastProbeMs < 3000L && connected) return
         lastProbeMs = now
 
-        val ip = cameraIp
-        val ssid = currentWifiSsid()
         val wifiNet = findWifiNetwork()
+        val ssid = currentWifiSsid()
+        val gwIp = detectWifiGatewayIp(wifiNet)
+        // Eğer kullanıcı özel IP girmediyse ve Wi-Fi ağ geçidi 192.168.x.1 ise otomatik uyum sağla
+        if (cameraIp == "192.168.1.1" && gwIp.isNotBlank() && gwIp != "192.168.1.1" && isDashcamSsid(ssid)) {
+            cameraIp = gwIp
+        }
+        val ip = cameraIp
+
         if (wifiNet == null) {
             connected = false
-            statusMessage = "Telefon Wi-Fi'a bağlı değil — $ip için v85x ağına bağlanın"
+            statusMessage = "Telefon Wi-Fi'a bağlı değil — $ip için v85x_893500 ağına bağlanın"
             return
         }
+
+        // Hızlı paralel TCP port taraması (HTTP + RTSP + MJPEG)
+        val portsToCheck = intArrayOf(80, 8080, 8000, 8888, 8081, 8192, 554, 8554)
+        val openPorts = java.util.Collections.synchronizedList(ArrayList<Int>())
+        val latches = java.util.concurrent.CountDownLatch(portsToCheck.size)
+        for (p in portsToCheck) {
+            pool.execute {
+                try {
+                    if (isTcpPortOpen(ip, p, 900)) openPorts.add(p)
+                } finally {
+                    latches.countDown()
+                }
+            }
+        }
+        try { latches.await(1600, TimeUnit.MILLISECONDS) } catch (_: Exception) {}
 
         val client = buildClient(4L)
         var detectedBase = ""
-        for (port in intArrayOf(80, 8080)) {
+        val httpCands = listOf(80, 8080, 8000, 8888, 8081).filter { it in openPorts || openPorts.isEmpty() }
+        for (port in httpCands) {
             val candBase = if (port == 80) "http://$ip" else "http://$ip:$port"
             val (code, _) = httpGetString(client, "$candBase/")
-            if (code in 200..499) {
+            if (code in 100..599) {
                 detectedBase = candBase
                 break
             }
-        }
-        if (detectedBase.isEmpty()) {
-            // Bazı V85x yazılımları '/' yerine sadece CGI endpoint açar
             for (ep in listOf("/app/getdeviceattr", "/cgi-bin/hisnet/getdeviceattr.cgi", "/app/getfilelist", "/?custom=1&cmd=3015")) {
-                val (code, _) = httpGetString(client, "http://$ip$ep")
-                if (code in 200..499) {
-                    detectedBase = "http://$ip"
+                val (c2, _) = httpGetString(client, "$candBase$ep")
+                if (c2 in 100..599) {
+                    detectedBase = candBase
                     break
                 }
             }
+            if (detectedBase.isNotEmpty()) break
         }
 
-        if (detectedBase.isEmpty()) {
+        val rtspPort = when {
+            554 in openPorts -> 554
+            8554 in openPorts -> 8554
+            else -> 0
+        }
+
+        if (detectedBase.isEmpty() && rtspPort == 0) {
             connected = false
-            statusMessage = if (ssid.isNotBlank()) "Wi-Fi: $ssid • $ip yanıt vermiyor" else "$ip kamera sunucusu bulunamadı"
+            val openStr = if (openPorts.isEmpty()) "açık port yok" else "açık: ${openPorts.joinToString(",")}"
+            val ssidLabel = if (ssid.isNotBlank()) "Wi-Fi: $ssid" else "Wi-Fi bağlı"
+            val gwNote = if (gwIp.isNotBlank() && gwIp != ip) " (Ağ geçidi: $gwIp)" else ""
+            statusMessage = "$ssidLabel • $ip yanıt vermiyor ($openStr)$gwNote"
             return
         }
 
-        baseUrl = detectedBase
-        connected = true
+        if (detectedBase.isNotEmpty()) {
+            baseUrl = detectedBase
+            connected = true
 
-        // Cihaz bilgisi ve API tipi tespiti (Allwinner V85x / Viidure / GoLook / Hisnet / Novatek)
-        val (cAttr, bAttr) = httpGetString(client, "$baseUrl/app/getdeviceattr")
-        if (cAttr == 200 && bAttr.isNotBlank()) {
-            apiStyle = "allwinner_app"
-            parseDeviceInfo(bAttr)
-        } else {
-            val (cHis, bHis) = httpGetString(client, "$baseUrl/cgi-bin/hisnet/getdeviceattr.cgi")
-            if (cHis == 200 && bHis.isNotBlank()) {
-                apiStyle = "hisnet"
-                parseDeviceInfo(bHis)
+            // Cihaz bilgisi ve API tipi tespiti (Allwinner V85x / Viidure / GoLook / Hisnet / Novatek)
+            val (cAttr, bAttr) = httpGetString(client, "$baseUrl/app/getdeviceattr")
+            if (cAttr == 200 && bAttr.isNotBlank()) {
+                apiStyle = "allwinner_app"
+                parseDeviceInfo(bAttr)
             } else {
-                val (cNvt, bNvt) = httpGetString(client, "$baseUrl/?custom=1&cmd=3012")
-                if (cNvt == 200 && bNvt.contains("<Function", true)) {
-                    apiStyle = "novatek"
+                val (cHis, bHis) = httpGetString(client, "$baseUrl/cgi-bin/hisnet/getdeviceattr.cgi")
+                if (cHis == 200 && bHis.isNotBlank()) {
+                    apiStyle = "hisnet"
+                    parseDeviceInfo(bHis)
                 } else {
-                    apiStyle = "http_dir"
+                    val (cNvt, bNvt) = httpGetString(client, "$baseUrl/?custom=1&cmd=3012")
+                    if (cNvt == 200 && bNvt.contains("<Function", true)) {
+                        apiStyle = "novatek"
+                    } else {
+                        apiStyle = "http_dir"
+                    }
                 }
             }
-        }
 
-        // SD Kart bilgisi
-        val (cSd, bSd) = httpGetString(client, "$baseUrl/app/getsdinfo")
-        if (cSd == 200 && bSd.isNotBlank()) {
-            sdInfo = parseSdInfo(bSd)
+            val (cSd, bSd) = httpGetString(client, "$baseUrl/app/getsdinfo")
+            if (cSd == 200 && bSd.isNotBlank()) {
+                sdInfo = parseSdInfo(bSd)
+            }
+        } else {
+            connected = true
+            apiStyle = "rtsp_only"
         }
 
         // RTSP Canlı Akış Keşfi (port 554 veya 8554)
         var fRtsp = ""
         var rRtsp = ""
-        for (rPort in intArrayOf(554, 8554)) {
-            val portOpen = try { openBoundSocket(ip, rPort, 700).use { true } } catch (_: Exception) { false }
-            if (!portOpen) continue
+        val rtspPortsToTry = if (rtspPort > 0) intArrayOf(rtspPort) else intArrayOf(554, 8554)
+        for (rPort in rtspPortsToTry) {
+            if (rPort !in openPorts && !isTcpPortOpen(ip, rPort, 700)) continue
             val frontCands = listOf("/live/0", "/ch0", "/livestream/11", "/stream0", "/0", "/h264", "/")
             val rearCands = listOf("/live/1", "/ch1", "/livestream/12", "/livestream/21", "/stream1", "/1")
             for (p in frontCands) {
@@ -263,7 +344,15 @@ class DashcamManager(
 
         // HTTP MJPEG yedeği
         var mjpeg = ""
-        for (mUrl in listOf("http://$ip:8192/", "$baseUrl/live", "$baseUrl/mjpeg", "$baseUrl/stream.mjpg")) {
+        val mjpegCands = buildList {
+            if (8192 in openPorts) add("http://$ip:8192/")
+            if (detectedBase.isNotEmpty()) {
+                add("$baseUrl/live")
+                add("$baseUrl/mjpeg")
+                add("$baseUrl/stream.mjpg")
+            }
+        }
+        for (mUrl in mjpegCands) {
             try {
                 val req = Request.Builder().url(mUrl).get().build()
                 client.newCall(req).execute().use { resp ->
@@ -348,6 +437,14 @@ class DashcamManager(
             return JSONObject().apply {
                 put("ok", false)
                 put("error", statusMessage)
+                put("items", JSONArray())
+            }
+        }
+        if (apiStyle == "rtsp_only" || baseUrl.isBlank()) {
+            return JSONObject().apply {
+                put("ok", true)
+                put("rtspOnly", true)
+                put("total", 0)
                 put("items", JSONArray())
             }
         }
