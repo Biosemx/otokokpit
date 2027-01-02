@@ -120,7 +120,9 @@ class DashcamManager(
         }
     }
 
-    private val scanPool: ExecutorService = java.util.concurrent.Executors.newFixedThreadPool(64)
+    private fun pauseQuiet(ms: Long) {
+        try { Thread.sleep(ms) } catch (_: Exception) {}
+    }
 
     private fun detectWifiLocalIp(wifiNet: Network?): String {
         if (wifiNet == null) return ""
@@ -162,30 +164,6 @@ class DashcamManager(
         }
     }
 
-    /** Cihazın tüm TCP portlarını (1-65535) paralel tarar; en fazla ~15 sn sürer. */
-    private fun deepPortScan(host: String): List<Int> {
-        val found = java.util.Collections.synchronizedList(ArrayList<Int>())
-        val next = java.util.concurrent.atomic.AtomicInteger(1)
-        val deadline = System.currentTimeMillis() + 15000L
-        val workers = 64
-        val done = java.util.concurrent.CountDownLatch(workers)
-        repeat(workers) {
-            scanPool.execute {
-                try {
-                    while (System.currentTimeMillis() < deadline && found.size < 20) {
-                        val p = next.getAndIncrement()
-                        if (p > 65535) break
-                        if (tcpState(host, p, 350) == 1) found.add(p)
-                    }
-                } finally {
-                    done.countDown()
-                }
-            }
-        }
-        try { done.await(16000, TimeUnit.MILLISECONDS) } catch (_: Exception) {}
-        return found.toList().sorted()
-    }
-
     @Suppress("DEPRECATION")
     private fun currentWifiSsid(): String {
         return try {
@@ -209,6 +187,8 @@ class DashcamManager(
             .connectTimeout(2500, TimeUnit.MILLISECONDS)
             .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .connectionPool(okhttp3.ConnectionPool(1, 3, TimeUnit.SECONDS))
             .followRedirects(true)
         findWifiNetwork()?.let { net ->
             try { b.socketFactory(net.socketFactory) } catch (_: Exception) {}
@@ -218,7 +198,11 @@ class DashcamManager(
 
     private fun httpGetString(client: OkHttpClient, url: String): Pair<Int, String> {
         return try {
-            val req = Request.Builder().url(url).get().build()
+            val req = Request.Builder()
+                .url(url)
+                .header("Connection", "close")
+                .get()
+                .build()
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string() ?: ""
                 resp.code to body
@@ -294,55 +278,49 @@ class DashcamManager(
             statusMessage = "Telefon Wi-Fi'a bağlı değil — v85x_893500 ağına bağlanın"
             return
         }
+        apiStyle = "unknown"
+        sdInfo = ""
 
-        // Aday IP listesi: kullanıcı IP'si, ağ geçidi, DHCP sunucusu, telefon alt ağı .1 ve yaygın DVR varsayılanları
+        // Öncelikli aday IP listesi (nazik ve sıralı kontrol)
         val candidates = LinkedHashSet<String>()
         fun addCand(s: String) { if (s.isNotBlank() && s != "0.0.0.0" && s != phoneIp) candidates.add(s) }
         addCand(cameraIp)
         addCand(gwIp)
         addCand(dhcpIp)
         if (phoneIp.count { it == '.' } == 3) addCand(phoneIp.substringBeforeLast('.') + ".1")
-        listOf("192.168.169.1", "192.168.1.1", "192.168.0.1", "192.168.42.1", "192.168.100.1",
-            "192.168.25.1", "192.168.10.1", "192.168.1.254", "192.168.43.1", "192.168.8.1").forEach { addCand(it) }
+        listOf("192.168.169.1", "192.168.1.1", "192.168.0.1", "192.168.42.1").forEach { addCand(it) }
         val candList = candidates.toList()
 
-        // Paralel TCP taraması (tüm aday IP × portlar)
-        val portsToCheck = intArrayOf(80, 8080, 8000, 8888, 8081, 8090, 9000, 5000, 8192, 3333, 554, 8554)
-        val openMap = java.util.concurrent.ConcurrentHashMap<String, MutableList<Int>>()
-        val aliveHosts = java.util.Collections.synchronizedSet(HashSet<String>())
-        val total = candList.size * portsToCheck.size
-        val latch = java.util.concurrent.CountDownLatch(total)
+        // Nazik sıralı TCP kontrolü: ilk yanıt veren adreste hemen dur (64 paralel soket yok, watchdog güvenli)
+        val portsToCheck = intArrayOf(80, 554, 8080, 8000, 8888, 8081, 8192, 8554)
+        var foundIp = ""
+        val openPorts = ArrayList<Int>()
+        val aliveHosts = ArrayList<String>()
         for (host in candList) {
+            var hostResponded = false
             for (p in portsToCheck) {
-                scanPool.execute {
-                    try {
-                        when (tcpState(host, p, 1200)) {
-                            1 -> { openMap.getOrPut(host) { java.util.Collections.synchronizedList(ArrayList()) }.add(p); aliveHosts.add(host) }
-                            0 -> aliveHosts.add(host) // bağlantı reddedildi: cihaz ağda ama port kapalı
-                        }
-                    } finally {
-                        latch.countDown()
-                    }
+                val st = tcpState(host, p, 650)
+                if (st == 1) {
+                    openPorts.add(p)
+                    hostResponded = true
+                    // Port 80 veya 554 bulunduysa diğer portları hemen sorgulamadan bitir
+                    if (p == 80 || p == 554) break
+                } else if (st == 0) {
+                    hostResponded = true
                 }
+                pauseQuiet(25)
             }
-        }
-        try { latch.await(5000, TimeUnit.MILLISECONDS) } catch (_: Exception) {}
-
-        // Cihaz ağda (RST) ama bilinen portların hiçbiri açık değilse: tüm portları (1-65535) derin tara
-        var deepScanned = ""
-        if (openMap.values.all { it.isEmpty() }) {
-            val aliveFirst = candList.firstOrNull { it in aliveHosts }
-            if (aliveFirst != null) {
-                deepScanned = aliveFirst
-                val found = deepPortScan(aliveFirst)
-                if (found.isNotEmpty()) {
-                    openMap[aliveFirst] = java.util.Collections.synchronizedList(ArrayList(found))
-                }
+            if (hostResponded) aliveHosts.add(host)
+            if (openPorts.isNotEmpty()) {
+                foundIp = host
+                break
             }
+            // Host hiç yanıt vermediyse (timeout) sonraki adayda gereksiz beklememek için devam et;
+            // ilk portta bile RST aldıysa ağdaki gerçek cihaz odur
+            if (hostResponded) break
         }
 
-        val ip = candList.firstOrNull { !openMap[it].isNullOrEmpty() } ?: cameraIp
-        val openPorts: List<Int> = openMap[ip]?.toList()?.sorted() ?: emptyList()
+        val ip = foundIp.ifBlank { cameraIp }
         if (openPorts.isNotEmpty() && ip != cameraIp) {
             cameraIp = ip
             baseUrl = "http://$ip"
@@ -351,24 +329,24 @@ class DashcamManager(
 
         val client = buildClient(4L)
         var detectedBase = ""
-        val knownHttp = listOf(80, 8080, 8000, 8888, 8081, 8090, 9000, 5000)
-        val httpCands = knownHttp.filter { it in openPorts } +
-            openPorts.filter { it !in knownHttp && it != 554 && it != 8554 && it != 3333 }.take(6)
+        val httpCands = listOf(80, 8080, 8000, 8888, 8081).filter { it in openPorts }
         for (port in httpCands) {
             val candBase = if (port == 80) "http://$ip" else "http://$ip:$port"
-            val (code, _) = httpGetString(client, "$candBase/")
-            if (code in 100..599) {
+            val (cAttr, bAttr) = httpGetString(client, "$candBase/app/getdeviceattr")
+            if (cAttr in 100..599) {
+                detectedBase = candBase
+                if (cAttr == 200 && bAttr.isNotBlank()) {
+                    apiStyle = "allwinner_app"
+                    parseDeviceInfo(bAttr)
+                }
+                break
+            }
+            pauseQuiet(80)
+            val (cRoot, _) = httpGetString(client, "$candBase/")
+            if (cRoot in 100..599) {
                 detectedBase = candBase
                 break
             }
-            for (ep in listOf("/app/getdeviceattr", "/cgi-bin/hisnet/getdeviceattr.cgi", "/app/getfilelist", "/?custom=1&cmd=3015")) {
-                val (c2, _) = httpGetString(client, "$candBase$ep")
-                if (c2 in 100..599) {
-                    detectedBase = candBase
-                    break
-                }
-            }
-            if (detectedBase.isNotEmpty()) break
         }
 
         val rtspPort = when {
@@ -383,14 +361,10 @@ class DashcamManager(
             val phoneNote = if (phoneIp.isNotBlank()) " • Telefon: $phoneIp" else ""
             val gwNote = if (gwIp.isNotBlank()) " • Ağ geçidi: $gwIp" else ""
             val openNote = if (openPorts.isNotEmpty()) " • $ip açık port: ${openPorts.joinToString(",")} (tanınmayan servis)" else ""
-            val alive = candList.filter { it in aliveHosts }
             val hint = when {
                 openPorts.isNotEmpty() -> ""
-                alive.isNotEmpty() -> {
-                    val deepNote = if (deepScanned.isNotBlank()) " ($deepScanned üzerinde 65535 port tarandı, hiçbiri açık değil)" else ""
-                    " • ${alive.joinToString(",")} ağda yanıt veriyor ama kamera dosya servisi kapalı$deepNote. Torima ekranında 'Telefon Bağlantısı / Mobile Link' menüsünden 'WiFi Bilgisi (WiFi Info)' modunu seçin; cihaz kayıt servisini yalnızca bu modda açıyor. Sonra tekrar Bağlan'a dokunun."
-                }
-                else -> " • Hiçbir adres yanıt vermedi (${candList.size} adres tarandı). Telefonun 'İnternet yok' uyarısında 'Bu ağda kal' seçin ve Mobil veri/VPN/Özel DNS'i kapatıp tekrar deneyin."
+                aliveHosts.isNotEmpty() -> " • ${aliveHosts.joinToString(",")} ağda yanıt veriyor ama kamera dosya servisi kapalı. Torima ekranında 'Telefon Bağlantısı / Mobile Link' menüsünden 'WiFi Bilgisi (WiFi Info)' modunu seçip tekrar Bağlan'a dokunun."
+                else -> " • Hiçbir adres yanıt vermedi. Telefonun 'İnternet yok' uyarısında 'Bu ağda kal' seçin ve Mobil veri/VPN/Özel DNS'i kapatıp tekrar deneyin."
             }
             statusMessage = "$ssidLabel$phoneNote$gwNote$openNote$hint"
             return
@@ -400,87 +374,46 @@ class DashcamManager(
             baseUrl = detectedBase
             connected = true
 
-            // Cihaz bilgisi ve API tipi tespiti (Allwinner V85x / Viidure / GoLook / Hisnet / Novatek)
-            val (cAttr, bAttr) = httpGetString(client, "$baseUrl/app/getdeviceattr")
-            if (cAttr == 200 && bAttr.isNotBlank()) {
-                apiStyle = "allwinner_app"
-                parseDeviceInfo(bAttr)
-                // RTSP sunucusu bu çağrıdan sonra açılıyor (Allwinner/eeasytech firmware)
-                httpGetString(client, "$baseUrl/app/enterrecorder")
-            } else {
+            // API tipi henüz belirlenmediyse nazikçe tespit et (yazma/mod-değiştirme komutu gönderilmez)
+            if (apiStyle != "allwinner_app") {
+                pauseQuiet(100)
                 val (cHis, bHis) = httpGetString(client, "$baseUrl/cgi-bin/hisnet/getdeviceattr.cgi")
                 if (cHis == 200 && bHis.isNotBlank()) {
                     apiStyle = "hisnet"
                     parseDeviceInfo(bHis)
                 } else {
+                    pauseQuiet(100)
                     val (cNvt, bNvt) = httpGetString(client, "$baseUrl/?custom=1&cmd=3012")
-                    if (cNvt == 200 && bNvt.contains("<Function", true)) {
-                        apiStyle = "novatek"
-                    } else {
-                        apiStyle = "http_dir"
-                    }
+                    apiStyle = if (cNvt == 200 && bNvt.contains("<Function", true)) "novatek" else "http_dir"
                 }
             }
 
-            val (cSd, bSd) = httpGetString(client, "$baseUrl/app/getsdinfo")
-            if (cSd == 200 && bSd.isNotBlank()) {
-                sdInfo = parseSdInfo(bSd)
+            if (apiStyle == "allwinner_app") {
+                pauseQuiet(120)
+                val (cSd, bSd) = httpGetString(client, "$baseUrl/app/getsdinfo")
+                if (cSd == 200 && bSd.isNotBlank()) {
+                    sdInfo = parseSdInfo(bSd)
+                }
             }
         } else {
             connected = true
             apiStyle = "rtsp_only"
         }
 
-        // RTSP Canlı Akış Keşfi (port 554 veya 8554)
-        var fRtsp = ""
-        var rRtsp = ""
-        val rtspPortsToTry = if (rtspPort > 0) intArrayOf(rtspPort) else intArrayOf(554, 8554)
-        for (rPort in rtspPortsToTry) {
-            if (rPort !in openPorts && !isTcpPortOpen(ip, rPort, 700)) continue
-            val frontCands = listOf("/live/0", "/ch0", "/livestream/11", "/stream0", "/0", "/h264", "/")
-            val rearCands = listOf("/live/1", "/ch1", "/livestream/12", "/livestream/21", "/stream1", "/1")
-            for (p in frontCands) {
-                if (probeRtspPath(ip, rPort, p)) {
-                    fRtsp = if (rPort == 554) "rtsp://$ip$p" else "rtsp://$ip:$rPort$p"
-                    break
-                }
-            }
-            for (p in rearCands) {
-                if (probeRtspPath(ip, rPort, p)) {
-                    rRtsp = if (rPort == 554) "rtsp://$ip$p" else "rtsp://$ip:$rPort$p"
-                    break
-                }
-            }
-            if (fRtsp.isEmpty()) fRtsp = if (rPort == 554) "rtsp://$ip/live/0" else "rtsp://$ip:$rPort/live/0"
-            if (rRtsp.isEmpty()) rRtsp = if (rPort == 554) "rtsp://$ip/live/1" else "rtsp://$ip:$rPort/live/1"
-            break
+        // Bağlantı anında RTSP/MJPEG yoklaması ve enterrecorder gönderilmez (yeniden başlatmayı önler)
+        val rPort = if (rtspPort > 0) rtspPort else 554
+        if (apiStyle == "allwinner_app") {
+            frontRtspUrl = if (rPort == 554) "rtsp://$ip/track2" else "rtsp://$ip:$rPort/track2"
+            rearRtspUrl = ""
+        } else if (rtspPort > 0) {
+            frontRtspUrl = if (rPort == 554) "rtsp://$ip/live/0" else "rtsp://$ip:$rPort/live/0"
+            rearRtspUrl = if (rPort == 554) "rtsp://$ip/live/1" else "rtsp://$ip:$rPort/live/1"
+        } else {
+            frontRtspUrl = ""
+            rearRtspUrl = ""
         }
-        frontRtspUrl = fRtsp
-        rearRtspUrl = rRtsp
 
-        // HTTP MJPEG yedeği
-        var mjpeg = ""
-        val mjpegCands = buildList {
-            if (8192 in openPorts) add("http://$ip:8192/")
-            if (detectedBase.isNotEmpty()) {
-                add("$baseUrl/live")
-                add("$baseUrl/mjpeg")
-                add("$baseUrl/stream.mjpg")
-            }
-        }
-        for (mUrl in mjpegCands) {
-            try {
-                val req = Request.Builder().url(mUrl).get().build()
-                client.newCall(req).execute().use { resp ->
-                    val ct = resp.header("Content-Type") ?: ""
-                    if (resp.isSuccessful && (ct.contains("multipart", true) || ct.contains("jpeg", true))) {
-                        mjpeg = mUrl
-                    }
-                }
-            } catch (_: Exception) {}
-            if (mjpeg.isNotEmpty()) break
-        }
-        mjpegUrl = mjpeg
+        mjpegUrl = if (8192 in openPorts) "http://$ip:8192/" else ""
 
         statusMessage = buildString {
             append("Bağlı: $deviceName ($ip)")
@@ -492,8 +425,9 @@ class DashcamManager(
     private fun parseDeviceInfo(raw: String) {
         try {
             if (raw.trim().startsWith("{")) {
-                val j = JSONObject(raw)
-                val model = j.optString("model").ifBlank { j.optString("devname") }.ifBlank { j.optString("name") }
+                val root = JSONObject(raw)
+                val j = root.optJSONObject("info") ?: root
+                val model = j.optString("model").ifBlank { j.optString("devname") }.ifBlank { j.optString("name") }.ifBlank { j.optString("ssid") }
                 if (model.isNotBlank()) deviceName = model
                 return
             }
@@ -505,7 +439,8 @@ class DashcamManager(
     private fun parseSdInfo(raw: String): String {
         return try {
             if (raw.trim().startsWith("{")) {
-                val j = JSONObject(raw)
+                val root = JSONObject(raw)
+                val j = root.optJSONObject("info") ?: root
                 val totalMb = j.optLong("total", j.optLong("totalSpace", 0L))
                 val freeMb = j.optLong("free", j.optLong("freeSpace", 0L))
                 if (totalMb > 0) {
@@ -644,66 +579,71 @@ class DashcamManager(
             }
         }
 
-        // 1) Allwinner / Viidure / GoLook / ELooK CGI file list endpoints
-        if (apiStyle == "allwinner_app") httpGetString(client, "$baseUrl/app/playback?param=enter")
-        val apiEndpoints = listOf(
-            "/app/getfilelist?folder=loop&start=0&end=299",
-            "/app/getfilelist?folder=event&start=0&end=199",
-            "/app/getfilelist?folder=emr&start=0&end=199",
-            "/app/getfilelist?folder=park&start=0&end=199",
-            "/app/getfilelist?folder=photo&start=0&end=199",
-            "/app/getfilelist",
-            "/app/getfilelist?type=0&start=0&end=200",
-            "/app/getfilelist?type=1&start=0&end=200",
-            "/cgi-bin/hisnet/getfilelist.cgi",
-            "/cgi-bin/hisnet/getcamfile.cgi?cam=0&type=0&start=0&end=150",
-            "/cgi-bin/hisnet/getcamfile.cgi?cam=1&type=0&start=0&end=150",
-            "/cgi-bin/hisnet/getcamfile.cgi?cam=0&type=1&start=0&end=150",
-            "/cgi-bin/Config.cgi?action=dir&property=Normal&format=all&count=150&from=0",
-            "/cgi-bin/Config.cgi?action=dir&property=Event&format=all&count=100&from=0",
-            "/cgi-bin/Config.cgi?action=dir&property=Photo&format=all&count=100&from=0",
-            "/?custom=1&cmd=3015"
-        )
+        // 1) Yalnızca algılanan API tipine uygun uç noktaları nazikçe sorgula (mod değiştirme/playback enter-exit yok)
+        val apiEndpoints = when (apiStyle) {
+            "allwinner_app" -> listOf(
+                "/app/getfilelist?folder=loop&start=0&end=99",
+                "/app/getfilelist?folder=emr&start=0&end=99",
+                "/app/getfilelist?folder=event&start=0&end=99",
+                "/app/getfilelist?folder=photo&start=0&end=99"
+            )
+            "hisnet" -> listOf(
+                "/cgi-bin/hisnet/getcamfile.cgi?cam=0&type=0&start=0&end=100",
+                "/cgi-bin/hisnet/getcamfile.cgi?cam=1&type=0&start=0&end=100",
+                "/cgi-bin/hisnet/getcamfile.cgi?cam=0&type=1&start=0&end=100"
+            )
+            "novatek" -> listOf("/?custom=1&cmd=3015")
+            else -> listOf("/app/getfilelist")
+        }
+        var gotAnyValidJson = false
         for (ep in apiEndpoints) {
             val (code, body) = httpGetString(client, "$baseUrl$ep")
+            pauseQuiet(150)
             if (code != 200 || body.isBlank()) continue
+            if (body.trim().startsWith("{")) gotAnyValidJson = true
             val camHint = if (ep.contains("cam=1")) "rear" else ""
             val lockHint = ep.contains("Event", true) || ep.contains("type=1") || ep.contains("folder=emr")
             parseApiFileList(body, camHint, lockHint) { p, sz, tm, cH, lH ->
                 addPath(p, sz, tm, cH, lH)
             }
         }
-        // Kaydın kesintisiz sürmesi için oynatma modundan çık
-        if (apiStyle == "allwinner_app") httpGetString(client, "$baseUrl/app/playback?param=exit")
+        if (apiStyle == "allwinner_app" && map.isEmpty() && !gotAnyValidJson) {
+            val (code, body) = httpGetString(client, "$baseUrl/app/getfilelist")
+            if (code == 200 && body.isNotBlank()) {
+                parseApiFileList(body, "", false) { p, sz, tm, cH, lH ->
+                    addPath(p, sz, tm, cH, lH)
+                }
+            }
+        }
 
-        // 2) HTTP Autoindex dizin taraması (özellikle Allwinner V85x web kökü /DCIM/... için)
-        val dirRoots = listOf(
-            "/", "/DCIM/", "/DCIM/Movie/", "/DCIM/Front/", "/DCIM/Rear/", "/DCIM/Lock/", "/DCIM/Event/",
-            "/DCIM/Photo/", "/sd/", "/mnt/extsd/", "/video/", "/normal/", "/event/", "/lock/", "/front/", "/rear/", "/photo/"
-        )
-        val visitedDirs = HashSet<String>()
-        val queue = ArrayDeque<Pair<String, Int>>()
-        dirRoots.forEach { queue.add(it to 0) }
+        // 2) Yalnızca http_dir modunda (veya API dosya döndürmediyse) sınırlı HTTP autoindex taraması
+        if (apiStyle == "http_dir") {
+            val dirRoots = listOf("/", "/DCIM/", "/DCIM/Movie/", "/DCIM/Front/", "/DCIM/Rear/", "/DCIM/Lock/", "/DCIM/Photo/")
+            val visitedDirs = HashSet<String>()
+            val queue = ArrayDeque<Pair<String, Int>>()
+            dirRoots.forEach { queue.add(it to 0) }
 
-        while (queue.isNotEmpty() && visitedDirs.size < 45) {
-            val (dir, depth) = queue.removeFirst()
-            val normDir = if (dir.endsWith("/")) dir else "$dir/"
-            if (!visitedDirs.add(normDir)) continue
-            val (code, html) = httpGetString(client, "$baseUrl$normDir")
-            if (code != 200 || html.isBlank() || !html.contains("<a ", true)) continue
-            val hrefRegex = Regex("""href\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-            for (m in hrefRegex.findAll(html)) {
-                var href = m.groupValues[1].trim()
-                if (href.isEmpty() || href.startsWith("?") || href.startsWith("#") || href == "../" || href == "./" || href == "/") continue
-                if (href.startsWith("http://", true) || href.startsWith("https://", true)) continue
-                href = try { URLDecoder.decode(href, "UTF-8") } catch (_: Exception) { href }
-                val full = if (href.startsWith("/")) href else "$normDir$href"
-                if (full.endsWith("/")) {
-                    if (depth < 2 && !full.contains("..", true)) {
-                        queue.add(full to (depth + 1))
+            while (queue.isNotEmpty() && visitedDirs.size < 12) {
+                val (dir, depth) = queue.removeFirst()
+                val normDir = if (dir.endsWith("/")) dir else "$dir/"
+                if (!visitedDirs.add(normDir)) continue
+                val (code, html) = httpGetString(client, "$baseUrl$normDir")
+                pauseQuiet(120)
+                if (code != 200 || html.isBlank() || !html.contains("<a ", true)) continue
+                val hrefRegex = Regex("""href\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                for (m in hrefRegex.findAll(html)) {
+                    var href = m.groupValues[1].trim()
+                    if (href.isEmpty() || href.startsWith("?") || href.startsWith("#") || href == "../" || href == "./" || href == "/") continue
+                    if (href.startsWith("http://", true) || href.startsWith("https://", true)) continue
+                    href = try { URLDecoder.decode(href, "UTF-8") } catch (_: Exception) { href }
+                    val full = if (href.startsWith("/")) href else "$normDir$href"
+                    if (full.endsWith("/")) {
+                        if (depth < 1 && !full.contains("..", true)) {
+                            queue.add(full to (depth + 1))
+                        }
+                    } else {
+                        addPath(full)
                     }
-                } else {
-                    addPath(full)
                 }
             }
         }
@@ -718,13 +658,22 @@ class DashcamManager(
         emit: (String, Long, String, String, Boolean) -> Unit
     ) {
         val t = body.trim()
-        // JSON format
+        // JSON format (Allwinner {"result":0,"info":[...]} dahil)
         if (t.startsWith("{") || t.startsWith("[")) {
             try {
                 val arr = if (t.startsWith("[")) JSONArray(t) else {
                     val o = JSONObject(t)
-                    o.optJSONArray("files") ?: o.optJSONArray("filelist") ?: o.optJSONArray("list")
-                        ?: o.optJSONArray("data") ?: JSONArray()
+                    if (o.has("result") && o.optInt("result", 0) != 0) return
+                    val infoObj = o.optJSONObject("info")
+                    o.optJSONArray("files")
+                        ?: o.optJSONArray("filelist")
+                        ?: o.optJSONArray("list")
+                        ?: o.optJSONArray("data")
+                        ?: o.optJSONArray("info")
+                        ?: infoObj?.optJSONArray("files")
+                        ?: infoObj?.optJSONArray("filelist")
+                        ?: infoObj?.optJSONArray("list")
+                        ?: JSONArray()
                 }
                 for (i in 0 until arr.length()) {
                     val item = arr.opt(i)
@@ -737,8 +686,8 @@ class DashcamManager(
                         emit(p, sz, tm, camHint, lockHint)
                     }
                 }
-                return
             } catch (_: Exception) {}
+            return
         }
 
         // XML format (Novatek / Config.cgi)
