@@ -3151,7 +3151,7 @@ async function refreshDashcamAll(btn) {
 async function applyDashcamIp() {
   const ip = (document.getElementById('camIpIn')?.value || '').trim();
   if (!ip) { toast('IP adresi girin'); return; }
-  toast(`Kamera taranıyor (${ip})...`);
+  toast(`Kamera taranıyor (${ip})... en fazla 20 sn sürebilir`);
   try {
     const res = await fetch(`/api/dashcam/config?ip=${encodeURIComponent(ip)}`, { cache: 'no-store' });
     dashcamStatus = await res.json();

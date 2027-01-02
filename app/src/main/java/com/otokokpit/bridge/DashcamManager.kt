@@ -162,6 +162,30 @@ class DashcamManager(
         }
     }
 
+    /** Cihazın tüm TCP portlarını (1-65535) paralel tarar; en fazla ~15 sn sürer. */
+    private fun deepPortScan(host: String): List<Int> {
+        val found = java.util.Collections.synchronizedList(ArrayList<Int>())
+        val next = java.util.concurrent.atomic.AtomicInteger(1)
+        val deadline = System.currentTimeMillis() + 15000L
+        val workers = 64
+        val done = java.util.concurrent.CountDownLatch(workers)
+        repeat(workers) {
+            scanPool.execute {
+                try {
+                    while (System.currentTimeMillis() < deadline && found.size < 20) {
+                        val p = next.getAndIncrement()
+                        if (p > 65535) break
+                        if (tcpState(host, p, 350) == 1) found.add(p)
+                    }
+                } finally {
+                    done.countDown()
+                }
+            }
+        }
+        try { done.await(16000, TimeUnit.MILLISECONDS) } catch (_: Exception) {}
+        return found.toList().sorted()
+    }
+
     @Suppress("DEPRECATION")
     private fun currentWifiSsid(): String {
         return try {
@@ -283,7 +307,7 @@ class DashcamManager(
         val candList = candidates.toList()
 
         // Paralel TCP taraması (tüm aday IP × portlar)
-        val portsToCheck = intArrayOf(80, 8080, 8000, 8888, 8081, 8090, 9000, 8192, 3333, 554, 8554)
+        val portsToCheck = intArrayOf(80, 8080, 8000, 8888, 8081, 8090, 9000, 5000, 8192, 3333, 554, 8554)
         val openMap = java.util.concurrent.ConcurrentHashMap<String, MutableList<Int>>()
         val aliveHosts = java.util.Collections.synchronizedSet(HashSet<String>())
         val total = candList.size * portsToCheck.size
@@ -304,6 +328,19 @@ class DashcamManager(
         }
         try { latch.await(5000, TimeUnit.MILLISECONDS) } catch (_: Exception) {}
 
+        // Cihaz ağda (RST) ama bilinen portların hiçbiri açık değilse: tüm portları (1-65535) derin tara
+        var deepScanned = ""
+        if (openMap.values.all { it.isEmpty() }) {
+            val aliveFirst = candList.firstOrNull { it in aliveHosts }
+            if (aliveFirst != null) {
+                deepScanned = aliveFirst
+                val found = deepPortScan(aliveFirst)
+                if (found.isNotEmpty()) {
+                    openMap[aliveFirst] = java.util.Collections.synchronizedList(ArrayList(found))
+                }
+            }
+        }
+
         val ip = candList.firstOrNull { !openMap[it].isNullOrEmpty() } ?: cameraIp
         val openPorts: List<Int> = openMap[ip]?.toList()?.sorted() ?: emptyList()
         if (openPorts.isNotEmpty() && ip != cameraIp) {
@@ -314,7 +351,9 @@ class DashcamManager(
 
         val client = buildClient(4L)
         var detectedBase = ""
-        val httpCands = listOf(80, 8080, 8000, 8888, 8081, 8090, 9000).filter { it in openPorts }
+        val knownHttp = listOf(80, 8080, 8000, 8888, 8081, 8090, 9000, 5000)
+        val httpCands = knownHttp.filter { it in openPorts } +
+            openPorts.filter { it !in knownHttp && it != 554 && it != 8554 && it != 3333 }.take(6)
         for (port in httpCands) {
             val candBase = if (port == 80) "http://$ip" else "http://$ip:$port"
             val (code, _) = httpGetString(client, "$candBase/")
@@ -347,7 +386,10 @@ class DashcamManager(
             val alive = candList.filter { it in aliveHosts }
             val hint = when {
                 openPorts.isNotEmpty() -> ""
-                alive.isNotEmpty() -> " • ${alive.joinToString(",")} ağda yanıt veriyor ama kamera/dosya servisi kapalı. Kablosuz Android Auto/CarPlay açıkken cihaz dosya servisini kapatıyor olabilir — Android Auto'yu kesip tekrar deneyin."
+                alive.isNotEmpty() -> {
+                    val deepNote = if (deepScanned.isNotBlank()) " ($deepScanned üzerinde 65535 port tarandı, hiçbiri açık değil)" else ""
+                    " • ${alive.joinToString(",")} ağda yanıt veriyor ama kamera dosya servisi kapalı$deepNote. Torima ekranında 'Telefon Bağlantısı / Mobile Link' menüsünden 'WiFi Bilgisi (WiFi Info)' modunu seçin; cihaz kayıt servisini yalnızca bu modda açıyor. Sonra tekrar Bağlan'a dokunun."
+                }
                 else -> " • Hiçbir adres yanıt vermedi (${candList.size} adres tarandı). Telefonun 'İnternet yok' uyarısında 'Bu ağda kal' seçin ve Mobil veri/VPN/Özel DNS'i kapatıp tekrar deneyin."
             }
             statusMessage = "$ssidLabel$phoneNote$gwNote$openNote$hint"
@@ -363,6 +405,8 @@ class DashcamManager(
             if (cAttr == 200 && bAttr.isNotBlank()) {
                 apiStyle = "allwinner_app"
                 parseDeviceInfo(bAttr)
+                // RTSP sunucusu bu çağrıdan sonra açılıyor (Allwinner/eeasytech firmware)
+                httpGetString(client, "$baseUrl/app/enterrecorder")
             } else {
                 val (cHis, bHis) = httpGetString(client, "$baseUrl/cgi-bin/hisnet/getdeviceattr.cgi")
                 if (cHis == 200 && bHis.isNotBlank()) {
@@ -600,8 +644,14 @@ class DashcamManager(
             }
         }
 
-        // 1) Allwinner / Viidure / GoLook CGI file list endpoints
+        // 1) Allwinner / Viidure / GoLook / ELooK CGI file list endpoints
+        if (apiStyle == "allwinner_app") httpGetString(client, "$baseUrl/app/playback?param=enter")
         val apiEndpoints = listOf(
+            "/app/getfilelist?folder=loop&start=0&end=299",
+            "/app/getfilelist?folder=event&start=0&end=199",
+            "/app/getfilelist?folder=emr&start=0&end=199",
+            "/app/getfilelist?folder=park&start=0&end=199",
+            "/app/getfilelist?folder=photo&start=0&end=199",
             "/app/getfilelist",
             "/app/getfilelist?type=0&start=0&end=200",
             "/app/getfilelist?type=1&start=0&end=200",
@@ -618,11 +668,13 @@ class DashcamManager(
             val (code, body) = httpGetString(client, "$baseUrl$ep")
             if (code != 200 || body.isBlank()) continue
             val camHint = if (ep.contains("cam=1")) "rear" else ""
-            val lockHint = ep.contains("Event", true) || ep.contains("type=1")
+            val lockHint = ep.contains("Event", true) || ep.contains("type=1") || ep.contains("folder=emr")
             parseApiFileList(body, camHint, lockHint) { p, sz, tm, cH, lH ->
                 addPath(p, sz, tm, cH, lH)
             }
         }
+        // Kaydın kesintisiz sürmesi için oynatma modundan çık
+        if (apiStyle == "allwinner_app") httpGetString(client, "$baseUrl/app/playback?param=exit")
 
         // 2) HTTP Autoindex dizin taraması (özellikle Allwinner V85x web kökü /DCIM/... için)
         val dirRoots = listOf(
